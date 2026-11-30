@@ -389,3 +389,54 @@ fn a_signer_that_generated_its_own_key_can_sign() {
          can sign"
     );
 }
+
+/// Bytes from a hexadecimal string, for the known answer below.
+fn from_hex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).expect("valid hex"))
+        .collect()
+}
+
+/// The first test vector of RFC 8032, section 7.1: a fixed secret key, the
+/// public key it must derive and the signature it must produce over the empty
+/// message.
+///
+/// Every checkpoint on a host is signed with a key this library reads from
+/// disk, and verified against signatures an earlier release wrote. A release
+/// of the library that derived a different public key from the same 32 bytes,
+/// or signed differently, would make every stored checkpoint fail
+/// verification, and nothing else in this file would notice: the other tests
+/// sign and verify with the same build. This one compares against bytes the
+/// standard fixes, so it holds across a change of library version, which is
+/// when it was written (RUSTSEC-2026-0620, the move to curve25519-dalek 5).
+#[test]
+fn signing_matches_the_rfc_8032_known_answer() {
+    let secret: [u8; 32] =
+        from_hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+            .try_into()
+            .expect("32 bytes");
+    let public = from_hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
+    let expected = from_hex(
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e3970\
+         1cf9b46bd25bf5f0595bbe24655141438e7a100b",
+    );
+
+    let signing_key = SigningKey::from_bytes(&secret);
+    assert_eq!(
+        signing_key.verifying_key().as_bytes().as_slice(),
+        public.as_slice(),
+        "the public key derived from a stored secret must not change between releases"
+    );
+
+    let signature: Signature = signing_key.sign(b"");
+    assert_eq!(
+        signature.to_bytes().as_slice(),
+        expected.as_slice(),
+        "Ed25519 signing is deterministic, so the signature is fixed by the standard"
+    );
+    signing_key
+        .verifying_key()
+        .verify(b"", &Signature::from_bytes(&signature.to_bytes()))
+        .expect("the standard's own signature must verify");
+}

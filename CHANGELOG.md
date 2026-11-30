@@ -171,6 +171,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Checkpoint signing moves to `ed25519-dalek` 3 (#208, RUSTSEC-2026-0620).**
+  The advisory, published on 2026-11-29, reports an arithmetic bug in the
+  AVX-512 code of `curve25519-dalek` 4.1.3, which the checkpoint signer reached
+  through `ed25519-dalek` 2.2.0. The workspace and the fuzz lockfile now build
+  `ed25519-dalek` 3.0.0 on `curve25519-dalek` 5.1.0, where it is fixed. No
+  code changed. The key files, the signatures and the public key format are
+  what they were, so checkpoints signed by an earlier release still verify,
+  and a new test pins the signer to the first test vector of RFC 8032 so that
+  a later library change cannot quietly break that.
 - **A password no longer gets in through keyboard-interactive on a host the
   scan calls hardened (#186).** sshd has two methods a typed password
   satisfies, `password` and `keyboard-interactive`, and
@@ -8461,4 +8470,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [0.2.0]: https://github.com/tidynest/linux-hardener/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tidynest/linux-hardener/releases/tag/v0.1.0
 
-**Last Updated**: 2026-11-26
+**Last Updated**: 2026-11-30
