@@ -1,6 +1,6 @@
 # What This Release Does Not Prove
 
-**Last Updated**: 2026-11-24
+**Last Updated**: 2026-11-30
 
 This release does not claim to be proven bug-free, and no release of anything
 ever has been. It claims something narrower and checkable: every capability it
@@ -504,6 +504,38 @@ neither was booted with it, because no container this project builds can run
 under its own default rule. Both forms of the rule reach the same decision in
 the kernel's `audit_alloc`, which is a reason to expect the same result and not
 a measurement of it.
+
+**The edit `apply` makes to that rule has only ever run against a mock.** Since
+#204 the apply comments out a stock `never,task` line in the distribution's own
+rules file. Every test of it, the rollback that puts the file back included,
+runs on `MockExecutor`, where a write is a map insert and `augenrules --load`
+is a canned exit code. No Fedora or openSUSE host has been through it, booted
+or not. These follow, and an operator should know them:
+
+- A later run cannot tell whether the reboot happened. The run that makes the
+  edit reports itself incomplete. The next one finds no rule on disk and
+  reports clean, whether or not the processes that were exempt have restarted.
+- The reload takes the rule out of the running kernel because the stock file
+  opens with `-D`, which empties the loaded set first. A file that held the
+  rule with no `-D` anywhere in the directory could leave it loaded until the
+  next boot. The advice to reboot covers that case, and nothing measures it.
+- The scan and the apply read different things. The scan asks the kernel and
+  the apply reads the files. A rule somebody loaded by hand with `auditctl`,
+  with no file behind it, is reported by the scan and never found by the
+  apply.
+- Only a line that is exactly `-a task,never` or `-a never,task` is edited. A
+  rule spelt `-A`, or with a filter or a key, fails the run and stays where it
+  is, by design. So does a stock rule in a file that is a symbolic link.
+- A reload that fails is not retried by the next run. If the edit lands and
+  `augenrules --load` then fails, that run says so. The run after it finds no
+  rule on disk and a rules file that already matches, loads nothing, and
+  reports clean with the rule still in the kernel. The scan goes on raising
+  the finding, and `augenrules --load` by hand or a reboot is what clears it.
+  The same was already true of the plugin's own rules file.
+- Over SSH as a user who is not root, the rules directory cannot be read and
+  the executor reports it as empty, not as unreadable. The dry run and the
+  apply then say nothing about the rule at all. A local run reports the
+  directory as one it could not read.
 
 **`mac-hardening` has an oracle for its no-op case only, and the safety point
 below is unchanged by it.** The differential suite proves the apply writes

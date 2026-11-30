@@ -1148,6 +1148,25 @@ async fn a_loaded_never_task_rule_is_reported() {
     );
 }
 
+/// The finding told an operator to find the line and remove it by hand, which
+/// was the only way until the apply learned to comment the stock rule out
+/// (#204). Steps that leave the apply out send somebody to edit a file the
+/// tool would have edited for them, with a checkpoint behind it.
+#[tokio::test]
+async fn the_never_task_finding_says_what_apply_does_about_it() {
+    let result = scan_with_also_loaded("-a never,task\n").await;
+
+    let steps = &result.scan_findings[0].finding_remediation_steps;
+    assert!(
+        steps[0].contains("hardener apply"),
+        "the first step must be the one the tool can take: {steps:?}"
+    );
+    assert!(
+        steps.iter().any(|step| step.contains("reboot")),
+        "what the apply cannot do, restarting what already runs, must stay: {steps:?}"
+    );
+}
+
 /// The control for the test above: the same host without the rule has nothing
 /// to report. It passes before the check exists and must still pass after it,
 /// or the check is firing on rules it has no business with.

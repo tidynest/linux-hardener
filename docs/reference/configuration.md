@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last Updated**: 2026-11-26
+**Last Updated**: 2026-11-30
 
 Complete reference for the hardener's configuration files. Configuration
 controls which plugins run, tightens directive targets beyond the built-in
@@ -694,7 +694,8 @@ only that the run left the setting alone. Printing the advisory field there
 would present text the operator wrote as a reading taken from the host, and it
 would be wrong exactly when the declaration has gone stale. `[firewall]` says
 `not applied` instead, because a rule that was never added is a different
-statement from a state left as it was found.
+statement from a state left as it was found. One `[audit]` key is the
+exception, `auditd-never-task`, and the end of this section says why.
 
 The exception key is check-specific: an sshd directive name for `[ssh]`, a
 sysctl name for `[kernel]`, a PAM directive name for `[pam]` (for example
@@ -725,6 +726,22 @@ different decision from accepting one whose firewall does not survive a
 restart, and declaring one does not declare the other. The keys deliberately do
 not carry the detected backend: an exception written on a host running ufw goes
 on being honoured when the same policy reaches a host running firewalld.
+
+`auditd-never-task` also decides what an apply does with the rule. Without the
+exception, the apply reads the `*.rules` files in `/etc/audit/rules.d/` and
+comments out a line that is exactly `-a task,never` or `-a never,task`, the
+line Fedora and openSUSE ship. The original text stays in the file behind a
+`#`. A rule with anything more on the line, a filter or a key, is left in
+place and the run fails, because a person wrote it. So is a stock rule in a
+file that is a symbolic link, since a write would land on the link's target or
+replace the link. The run that makes the
+edit also exits non-zero, and `apply --dry-run` does too: a process that was
+already running stays exempt until it restarts, so a reboot or a restart of
+long-running services finishes the job and the next run is clean. With the
+exception declared, the apply writes to none of those files and lists the rule
+as skipped. Its preview line quotes the rule as the file holds it, for example
+`left at '-a task,never'`, and not `left at 'unchanged'`: this is one case where the
+plugin has a reading from the host to print.
 
 ---
 

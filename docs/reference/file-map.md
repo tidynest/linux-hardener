@@ -225,12 +225,14 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/permissions/mod.rs` | FileSystem | Critical paths, SUID/SGID, world-writable. Where `/etc` holds nothing at all, `scan` reads the `/usr/etc` copy through `vendor_path_for()` and reports a violating vendor mode as a finding keyed on the `/etc` path, so the id stays `perm--etc-sudoers` while the title names the file in force. The vendor file is never written, so that finding's remediation is an install into `/etc`; `apply` is unchanged and still leaves a path absent from `/etc` alone | `PermissionCheck::VendorOnly`, `check_vendor_layer_permissions()`, `effective_directive()` |
 | `src/audit/mod.rs` | Audit | auditd rules for time, users, permissions |
 | `src/audit/divergence.rs` | Audit | What an audit rollback left the kernel's loaded rule set disagreeing with, on a host where that can be read at all (#142). Loading a kernel audit rule set is host-global, like an LSM policy, and `auditctl` cannot run in any container this project builds, measured twice (booted and unbooted) on 2026-08-10; even where it could, the comparison against a restored rules file is not implemented. Always reports one `Unverifiable` row naming #18, never `Diverged` and never an empty vector. That row is marked `divergence_expected` (#152): a stated ceiling rather than a probe that failed. Reporting only: shells out to `auditctl -l`, which lists the loaded rule set; nothing here loads, deletes or alters a rule | `audit_divergences()` |
+| `src/audit/never_task.rs` | Audit | The `never` rule on the audit task list as it sits in the files under `/etc/audit/rules.d/` (#204). The scan reads that rule from the kernel; the apply and the dry run read it from disk through this module, so the two cannot disagree about which line is which. Classifies a line as the stock rule Fedora and openSUSE ship or as one somebody customised, surveys every `*.rules` file but the plugin's own, and comments out only the stock line, keeping the original text behind a `#`. `is_never_task_rule()` in `mod.rs` asks the same classifier | `classify_never_task_line()`, `survey_never_task_rules()`, `estimate_never_task()`, `apply_never_task()` |
 | `src/mac/mod.rs` | MAC | SELinux/AppArmor status |
 | `src/mac/divergence.rs` | MAC | What a MAC rollback left enforcing that its restored files do not ask for, on a host where that can be read at all (#142). Loading an LSM policy is host-global, so no container on the development machine can be given MAC enforcement. A detected SELinux or AppArmor system reports one `Unverifiable` row naming #18, never `Diverged`: an empty vector means "everything checkable came back" in this codebase, and this probe has not earned that claim there. That row is marked `divergence_expected` too (#152). A host with no MAC system detected reports nothing at all, the same way `firewall/divergence.rs` treats no firewall backend installed: genuinely nothing installed is not a divergence | `mac_divergences()` |
 | `src/tests.rs` | Tests | Unit tests for the crate root | Test-only; reached the crate through `crate::` already, so no import changed |
 | `src/reload_tests.rs` | Tests | Unit tests for `reconcile_plugins_after_rollback()` in `src/lib.rs`, against four stub plugins rather than any real plugin's `scan`/`apply`/`validate` | Test-only; reached the crate through `crate::` already, so no import changed |
 | `src/audit/tests.rs` | Tests | Unit tests for `src/audit/mod.rs` | Test-only; `super` resolves to `crate::audit` |
 | `src/audit/divergence/tests.rs` | Tests | Unit tests for `src/audit/divergence.rs` | Test-only; `super` resolves to `crate::audit::divergence` |
+| `src/audit/never_task/tests.rs` | Tests | Unit tests for `src/audit/never_task.rs`: the line classifier and the rewrite of a file's content | Test-only; `super` resolves to `crate::audit::never_task` |
 | `src/firewall/tests.rs` | Tests | Unit tests for `src/firewall/mod.rs`, 77 of them | Test-only; `super` resolves to `crate::firewall` |
 | `src/kernel/tests.rs` | Tests | Unit tests for `src/kernel/mod.rs` | Test-only; `super` resolves to `crate::kernel` |
 | `src/kernel/persistence/tests.rs` | Tests | Unit tests for `src/kernel/persistence.rs` | Test-only; `super` resolves to `crate::kernel::persistence` |
@@ -1013,9 +1015,9 @@ compares every row with the tree on each run. Treat them as the size of each
 crate's declared test surface, and read the workspace run itself for what
 passed.
 
-The table covers the ten crates under `crates/` and sums to 2289. The eleventh
+The table covers the ten crates under `crates/` and sums to 2311. The eleventh
 workspace member, `src-tauri`, carries 194 more, which is why the tree total the
-evidence ledger records is 2483 and not this table's sum.
+evidence ledger records is 2505 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
@@ -1025,7 +1027,7 @@ evidence ledger records is 2483 and not this table's sum.
 | hardener-distro | `lib.rs` | - | 5 |
 | hardener-scheduler | `config.rs`, `db.rs`, `json_store.rs`, `runner.rs`, `daemon.rs`, `systemd.rs`, `schedule.rs`, `notification/*.rs` | - | 131 |
 | hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and thirteen of `commands/`: `apply.rs`, `batch.rs`, `checkpoint.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 343 |
-| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and all eight plugin modules (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs` and `audit/divergence.rs` also carry their own) | `*_tests.rs` (8 files), `*_mock_tests.rs` (8 files), `ssh_integration_tests.rs`, `common/mod.rs` | 881 |
+| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and all eight plugin modules (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (8 files), `*_mock_tests.rs` (8 files), `ssh_integration_tests.rs`, `common/mod.rs` | 903 |
 | hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `executor/local.rs`, `executor/ssh.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 246 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 89 |
 | hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs` | - | 154 |
@@ -1040,7 +1042,7 @@ counts measured the same way and on the same date as the table above.
 | `hardener-core/tests/inventory_shared_path.rs` | `load`/`save` against the shared inventory path | 2 |
 | `hardener-core/tests/mock_executor_tests.rs` | MockExecutor unit tests | 15 |
 | `hardener-core/tests/ssh_executor_tests.rs` | SshExecutor unit/integration tests | 17 |
-| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (8 files) | 439 |
+| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (8 files) | 456 |
 | `hardener-plugins/tests/ssh_integration_tests.rs` | Plugin SSH integration tests | 14 |
 
 ---
