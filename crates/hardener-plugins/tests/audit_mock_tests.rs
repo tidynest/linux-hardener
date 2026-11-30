@@ -2738,3 +2738,667 @@ async fn a_no_op_apply_still_prunes_the_backups_it_did_not_add() {
         );
     }
 }
+
+// =============================================================================
+// THE DEFAULT never,task RULE (#204)
+// =============================================================================
+
+/// The rules file the audit packages install next to this plugin's own.
+const DISTRO_RULES: &str = "/etc/audit/rules.d/audit.rules";
+
+/// A stand-in for what Fedora 44 and openSUSE Leap 16.0 ship there. The real
+/// file carries more comment lines and the same two active ones, read from
+/// both packages on 2026-11-24.
+const STOCK_NEVER_TASK: &str = "## No audit rules are loaded by default\n-D\n-a task,never\n";
+
+/// The same rule as an administrator might narrow it: one a person wrote.
+const CUSTOMISED_NEVER_TASK: &str = "-a task,never -F auid>=1000\n";
+
+/// A configuration that accepts the rule, under the key the scan finding
+/// names.
+fn never_task_excepted() -> PluginConfig {
+    let mut config = PluginConfig::default();
+    config.exceptions.insert(
+        "auditd-never-task".to_string(),
+        PolicyException {
+            value: "loaded".to_string(),
+            allowed: true,
+            reason: "Syscall auditing is collected by the hypervisor".to_string(),
+            approved_by: None,
+            approved_date: None,
+            ticket: None,
+            expires: None,
+        },
+    );
+    config
+}
+
+/// The dry run for a host whose rules directory holds `content` in the
+/// distribution's file.
+async fn validate_with_distro_rules(
+    content: &str,
+    config: &PluginConfig,
+) -> hardener_core::ValidationReport {
+    let executor = fully_configured_audit_executor()
+        .with_directory(RULES_DIR)
+        .with_file(DISTRO_RULES, content);
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    AuditHardeningPlugin::new()
+        .validate(&ctx, config)
+        .await
+        .expect("audit validate should not error")
+}
+
+/// The dry run has to name the edit before the apply makes it, file and line
+/// included, because this is the one place the plugin writes to a file it did
+/// not create. It also has to exit non-zero: the apply it previews reports the
+/// run as incomplete, and a dry run that reads clean where its apply fails is
+/// the divergence `has_blocking_issue` exists to prevent.
+#[tokio::test]
+async fn audit_validate_names_the_never_task_edit_and_blocks() {
+    let report = validate_with_distro_rules(STOCK_NEVER_TASK, &PluginConfig::default()).await;
+
+    assert!(
+        report
+            .validation_report_estimated_changes
+            .contains(&format!("Comment out `-a task,never` at {DISTRO_RULES}:3")),
+        "the dry run must name the edit, its file and its line: {:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        report.has_blocking_issue(),
+        "the apply reports this run as incomplete until processes restart, so its dry \
+         run must not exit clean: {:?}",
+        report.validation_report_issues
+    );
+    assert!(
+        report
+            .validation_report_issues
+            .iter()
+            .any(|issue| issue.validation_issue_message.contains("reboot")),
+        "the issue must say what finishes the job: {:?}",
+        report.validation_report_issues
+    );
+}
+
+/// A rule with a filter is somebody's decision. The dry run must not promise
+/// an edit the apply will refuse to make, and must say what the operator can
+/// do instead.
+#[tokio::test]
+async fn audit_validate_blocks_on_a_never_task_rule_somebody_customised() {
+    let report = validate_with_distro_rules(CUSTOMISED_NEVER_TASK, &PluginConfig::default()).await;
+
+    assert!(
+        !report
+            .validation_report_estimated_changes
+            .iter()
+            .any(|change| change.contains("Comment out")),
+        "a customised rule is never edited, so no edit may be previewed: {:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        report.has_blocking_issue(),
+        "the apply fails on a rule it will not touch, so the dry run must too: {:?}",
+        report.validation_report_issues
+    );
+    assert!(
+        report.validation_report_issues.iter().any(|issue| {
+            issue.validation_issue_message.contains("audit.rules:1")
+                && issue.validation_issue_message.contains("auditd-never-task")
+        }),
+        "the issue must name the line and the exception that accepts it: {:?}",
+        report.validation_report_issues
+    );
+}
+
+/// The rules files are 0640, so a dry run without root cannot read any of
+/// them. That is the ordinary case and not a fault: a blocking issue here
+/// would fail every unprivileged dry run on a host with a rules file. The dry
+/// run still has to say it could not look, or the check reads as run and
+/// clean.
+#[tokio::test]
+async fn audit_validate_does_not_block_on_a_rules_file_it_cannot_read() {
+    let executor = fully_configured_audit_executor()
+        .with_directory(RULES_DIR)
+        .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+        .with_read_permission_denied(DISTRO_RULES);
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let report = AuditHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .expect("audit validate should not error");
+
+    assert!(
+        !report.has_blocking_issue(),
+        "an unreadable rules file must not fail the dry run: {:?}",
+        report.validation_report_issues
+    );
+    assert!(
+        report
+            .validation_report_issues
+            .iter()
+            .any(|issue| issue.validation_issue_message.contains(DISTRO_RULES)),
+        "the dry run must say which file it could not check: {:?}",
+        report.validation_report_issues
+    );
+}
+
+/// An operator who declared the exception chose to keep the rule. The dry run
+/// records that as a documented deviation, quoting the rule the host keeps,
+/// and previews no edit and no failure.
+#[tokio::test]
+async fn audit_validate_records_the_never_task_exception() {
+    let report = validate_with_distro_rules(STOCK_NEVER_TASK, &never_task_excepted()).await;
+
+    assert!(
+        report.validation_report_exceptions.iter().any(|line| {
+            line.starts_with("auditd-never-task") && line.contains("-a task,never")
+        }),
+        "an excepted rule must still be previewed, with the rule it leaves in place: {:?}",
+        report.validation_report_exceptions
+    );
+    assert!(
+        !report
+            .validation_report_estimated_changes
+            .iter()
+            .any(|change| change.contains("Comment out")),
+        "an excepted rule is left alone: {:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        !report.has_blocking_issue(),
+        "an accepted rule is not a failure: {:?}",
+        report.validation_report_issues
+    );
+}
+
+/// `augenrules` compiles only `*.rules` files, so nothing else in the
+/// directory can load a rule. This plugin's own backups live there under
+/// names ending in a timestamp, and reading one as a rules file would report,
+/// and later edit, a file no load ever reads.
+#[tokio::test]
+async fn audit_validate_reads_only_rules_files() {
+    let executor = fully_configured_audit_executor()
+        .with_directory(RULES_DIR)
+        .with_file(
+            "/etc/audit/rules.d/audit.rules.backup.20261124_101500",
+            STOCK_NEVER_TASK,
+        );
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let report = AuditHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .expect("audit validate should not error");
+
+    assert!(
+        !report
+            .validation_report_estimated_changes
+            .iter()
+            .any(|change| change.contains("Comment out")),
+        "a file augenrules never loads must not be edited: {:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        report.validation_report_issues.is_empty(),
+        "a file augenrules never loads has nothing to report: {:?}",
+        report.validation_report_issues
+    );
+}
+
+/// What the stock file must read after the apply: every line it had, with the
+/// one rule behind a `#` under a line saying who put it there and why.
+const STOCK_NEVER_TASK_COMMENTED: &str = "## No audit rules are loaded by default\n-D\n\
+     # Disabled by Linux Hardening Tool: this rule exempts new processes from auditing\n\
+     # -a task,never\n";
+
+/// The apply on a host whose rules directory holds `content` in the
+/// distribution's file, with the executor it ran on so a test can read the
+/// host back.
+async fn apply_with_distro_rules(
+    content: &str,
+    config: &PluginConfig,
+) -> (Arc<MockExecutor>, hardener_core::ApplyResult) {
+    let executor = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_file(DISTRO_RULES, content),
+    );
+    let result = apply_again(&executor, config).await;
+    (executor, result)
+}
+
+/// One more apply on a host a test already has.
+async fn apply_again(
+    executor: &Arc<MockExecutor>,
+    config: &PluginConfig,
+) -> hardener_core::ApplyResult {
+    let mut ctx = Context::with_executor(executor.clone());
+    AuditHardeningPlugin::new()
+        .apply(&mut ctx, config)
+        .await
+        .expect("audit apply should not error")
+}
+
+/// What `path` holds on the mock host now.
+async fn host_file(executor: &MockExecutor, path: &str) -> String {
+    executor
+        .read_file(Path::new(path))
+        .await
+        .unwrap_or_else(|e| panic!("{path} must be readable on the mock host: {e}"))
+}
+
+/// Whether the apply wrote to `path` at all.
+fn wrote_to(executor: &MockExecutor, path: &str) -> bool {
+    executor
+        .log()
+        .files_written
+        .iter()
+        .any(|(written, _)| written.to_str() == Some(path))
+}
+
+/// How many times the apply asked `augenrules` to load the rules directory.
+fn reload_count(executor: &MockExecutor) -> usize {
+    executor
+        .log()
+        .commands_executed
+        .iter()
+        .filter(|(command, args)| command == "augenrules" && args == &["--load".to_string()])
+        .count()
+}
+
+/// The apply has to clear the finding the scan raises (#204). The whole file
+/// is compared, not one line of it, because the file belongs to the
+/// distribution: an edit that also dropped the `-D` or the comment above it
+/// would pass a check for the commented rule alone.
+#[tokio::test]
+async fn audit_apply_comments_out_the_stock_never_task_rule() {
+    let (executor, result) =
+        apply_with_distro_rules(STOCK_NEVER_TASK, &PluginConfig::default()).await;
+
+    assert_eq!(
+        host_file(&executor, DISTRO_RULES).await,
+        STOCK_NEVER_TASK_COMMENTED
+    );
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            change.change_success
+                && change.change_type == hardener_core::ChangeType::ConfigFile
+                && change.change_description.contains("audit.rules:3")
+        }),
+        "the edit must be listed as a change naming the file and the line: {:?}",
+        result.apply_changes
+    );
+}
+
+/// Removing the rule does not bring auditing back for a process that is
+/// already running: the kernel decided when the process was created. So the
+/// run that makes the edit is not a finished job and must not say it is. The
+/// run after it has nothing left to do and is clean, which is what stops this
+/// being a failure that never goes away.
+#[tokio::test]
+async fn audit_apply_is_incomplete_on_the_run_that_comments_the_rule_out() {
+    let (executor, first) =
+        apply_with_distro_rules(STOCK_NEVER_TASK, &PluginConfig::default()).await;
+
+    assert!(
+        !first.apply_success,
+        "processes created under the rule are still exempt, so the run is not complete: {:?}",
+        first.apply_changes
+    );
+    assert!(
+        first
+            .apply_error
+            .as_deref()
+            .is_some_and(|error| error.contains("reboot")),
+        "the reason must say what finishes the job: {:?}",
+        first.apply_error
+    );
+
+    let second = apply_again(&executor, &PluginConfig::default()).await;
+    assert!(
+        second.apply_success,
+        "with the rule already commented out there is nothing left to report: {:?}",
+        second.apply_changes
+    );
+}
+
+/// The hosts #201 was about are already hardened: their rules file matches,
+/// and an apply that finds it matching used to skip the reload. Commenting
+/// the rule out on disk and loading nothing would leave it in the kernel
+/// until the next boot, with the apply having said it was dealt with.
+#[tokio::test]
+async fn audit_apply_reloads_for_the_never_task_edit_alone() {
+    let executor = Arc::new(audit_apply_executor().with_directory(RULES_DIR));
+    apply_again(&executor, &PluginConfig::default()).await;
+    assert_eq!(
+        reload_count(&executor),
+        1,
+        "the first apply writes the rules file and loads it"
+    );
+
+    // A clone shares the registry, so this lands on the same mock host.
+    let _ = (*executor)
+        .clone()
+        .with_file(DISTRO_RULES, STOCK_NEVER_TASK);
+    apply_again(&executor, &PluginConfig::default()).await;
+
+    assert_eq!(
+        reload_count(&executor),
+        2,
+        "an apply that only commented the rule out must still load the result"
+    );
+    assert_eq!(
+        executor
+            .log()
+            .files_written
+            .iter()
+            .filter(|(path, _)| path.to_str() == Some(RULES_FILE))
+            .count(),
+        1,
+        "the rules file already matched, so the second apply must not rewrite it"
+    );
+}
+
+/// An operator who declared the exception has chosen to keep the rule, and an
+/// apply that edited the file anyway would overrule a documented decision.
+#[tokio::test]
+async fn audit_apply_leaves_the_never_task_rule_alone_under_an_exception() {
+    let (executor, result) =
+        apply_with_distro_rules(STOCK_NEVER_TASK, &never_task_excepted()).await;
+
+    assert_eq!(host_file(&executor, DISTRO_RULES).await, STOCK_NEVER_TASK);
+    assert!(
+        !wrote_to(&executor, DISTRO_RULES),
+        "an excepted rule's file must not be written at all"
+    );
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            change.change_type == hardener_core::ChangeType::Skipped
+                && change.change_description.contains("never,task")
+        }),
+        "a rule left in place under an exception must be reported as skipped: {:?}",
+        result.apply_changes
+    );
+    assert!(
+        result.apply_success,
+        "an accepted rule is not a failure: {:?}",
+        result.apply_changes
+    );
+}
+
+/// A rule with a filter was written by a person, for a reason this tool
+/// cannot know. It is left exactly as found, and the run fails so the
+/// operator has to decide: remove it or declare it.
+#[tokio::test]
+async fn audit_apply_leaves_a_customised_never_task_rule_in_place_and_fails() {
+    let (executor, result) =
+        apply_with_distro_rules(CUSTOMISED_NEVER_TASK, &PluginConfig::default()).await;
+
+    assert_eq!(
+        host_file(&executor, DISTRO_RULES).await,
+        CUSTOMISED_NEVER_TASK
+    );
+    assert!(
+        !result.apply_success,
+        "a never,task rule the apply will not touch is still loaded, so the run is not \
+         a success: {:?}",
+        result.apply_changes
+    );
+    assert!(
+        result
+            .apply_error
+            .as_deref()
+            .is_some_and(|error| error.contains("auditd-never-task")),
+        "the reason must name the exception that accepts the rule: {:?}",
+        result.apply_error
+    );
+}
+
+/// `augenrules` merges every rules file, so the rule in any one of them is
+/// loaded. Stopping at the first file would report the job done with the rule
+/// still coming from the second.
+#[tokio::test]
+async fn audit_apply_comments_out_the_rule_in_every_file_that_holds_it() {
+    const SECOND_FILE: &str = "/etc/audit/rules.d/10-no-audit.rules";
+    let executor = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+            .with_file(SECOND_FILE, STOCK_NEVER_TASK),
+    );
+
+    let result = apply_again(&executor, &PluginConfig::default()).await;
+
+    for path in [DISTRO_RULES, SECOND_FILE] {
+        assert_eq!(
+            host_file(&executor, path).await,
+            STOCK_NEVER_TASK_COMMENTED,
+            "{path} must have its rule commented out"
+        );
+    }
+    assert_eq!(
+        result
+            .apply_changes
+            .iter()
+            .filter(|change| change.change_success
+                && change.change_description.contains("Commented out"))
+            .count(),
+        2,
+        "each edit must be listed: {:?}",
+        result.apply_changes
+    );
+}
+
+/// Four of the six distributions ship a rules file with no such rule. Theirs
+/// must not be written, and their apply must stay the clean run it was.
+#[tokio::test]
+async fn audit_apply_leaves_a_rules_file_without_the_rule_untouched() {
+    let (executor, result) =
+        apply_with_distro_rules("-D\n-b 8192\n-f 1\n", &PluginConfig::default()).await;
+
+    assert!(
+        !wrote_to(&executor, DISTRO_RULES),
+        "a file with no never,task rule is none of this plugin's business"
+    );
+    assert!(
+        result.apply_success,
+        "a host without the rule has nothing to report: {:?}",
+        result.apply_changes
+    );
+}
+
+/// The apply runs as root, where a rules file that cannot be read is a real
+/// fault and not the ordinary case it is for a dry run. A file nobody looked
+/// at is not a file without the rule, so the run must not read as clean.
+#[tokio::test]
+async fn audit_apply_reports_a_rules_file_it_could_not_check() {
+    let executor = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+            .with_read_permission_denied(DISTRO_RULES),
+    );
+
+    let result = apply_again(&executor, &PluginConfig::default()).await;
+
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            !change.change_success && change.change_description.contains(DISTRO_RULES)
+        }),
+        "the file that could not be checked must be named in a failed change: {:?}",
+        result.apply_changes
+    );
+    assert!(!result.apply_success);
+}
+
+/// The apply now edits a file it did not create, so the checkpoint has to
+/// hold that file's bytes. Nothing leaned on the recursive capture of the
+/// rules directory for a file like this before (#204).
+///
+/// The assertion is on the stored row, because the row is what a rollback
+/// reads. The test below runs the rollback itself.
+#[tokio::test]
+async fn audit_apply_checkpoints_the_distribution_rules_file_it_edits() {
+    let executor = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_file(DISTRO_RULES, STOCK_NEVER_TASK),
+    );
+    let mut ctx =
+        Context::with_executor_and_checkpoint(executor.clone(), test_checkpoint_manager().await);
+
+    let result = AuditHardeningPlugin::new()
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .expect("audit apply should not error");
+
+    let checkpoint_id = result
+        .apply_checkpoint_id
+        .clone()
+        .expect("the apply must take a checkpoint on a host with auditd");
+    let (_, captured) = ctx
+        .checkpoint_manager()
+        .expect("the context carries a checkpoint manager")
+        .get_checkpoint(&hardener_state::CheckpointId::new(checkpoint_id))
+        .await
+        .expect("the checkpoint just taken must be readable");
+
+    let row = captured
+        .iter()
+        .find(|state| state.file_path == DISTRO_RULES)
+        .unwrap_or_else(|| {
+            panic!(
+                "the checkpoint must carry a row for the distribution's rules file, \
+                 otherwise a rollback leaves the edit in place. Captured: {captured:?}"
+            )
+        });
+    assert_eq!(
+        row.file_content.as_deref(),
+        Some(STOCK_NEVER_TASK.as_bytes()),
+        "the row must hold the bytes the file had before the apply, taken before the \
+         edit and not after it. Captured: {captured:?}"
+    );
+}
+
+/// The stored row is half the proof. This runs the rollback and reads the
+/// file back, so a restore that skipped the file, or wrote the edited bytes,
+/// fails here whatever the row says.
+#[tokio::test]
+async fn a_rollback_restores_the_distribution_rules_file_the_apply_edited() {
+    // The restore removes what the apply created and puts modes and owners
+    // back, each through a command the apply itself never runs.
+    let executor = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+            .with_command_program("rm", command_output("", 0))
+            .with_command_program("chmod", command_output("", 0))
+            .with_command_program("chown", command_output("", 0)),
+    );
+    let mut ctx =
+        Context::with_executor_and_checkpoint(executor.clone(), test_checkpoint_manager().await);
+
+    let result = AuditHardeningPlugin::new()
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .expect("audit apply should not error");
+    assert_eq!(
+        host_file(&executor, DISTRO_RULES).await,
+        STOCK_NEVER_TASK_COMMENTED,
+        "the apply must have edited the file, or the rollback below proves nothing"
+    );
+
+    let checkpoint_id = hardener_state::CheckpointId::new(
+        result
+            .apply_checkpoint_id
+            .clone()
+            .expect("the apply must take a checkpoint on a host with auditd"),
+    );
+    let rollback = ctx
+        .checkpoint_manager()
+        .expect("the context carries a checkpoint manager")
+        .rollback(executor.as_ref(), &checkpoint_id)
+        .await
+        .expect("the rollback should not error");
+
+    assert!(
+        rollback.rollback_success,
+        "the rollback reported failure: {:?}",
+        rollback.rollback_files
+    );
+    assert_eq!(
+        host_file(&executor, DISTRO_RULES).await,
+        STOCK_NEVER_TASK,
+        "a rollback must return the distribution's file byte for byte"
+    );
+}
+
+/// Where a packaged sample file sits behind a link in the rules directory.
+const SAMPLE_RULES: &str = "/usr/share/audit-rules/10-no-audit.rules";
+
+/// A host whose rules file is a symbolic link to a packaged sample holding
+/// the stock rule, which is how the audit manual tells an administrator to
+/// pick a rule set.
+fn symlinked_rules(executor: MockExecutor) -> MockExecutor {
+    executor
+        .with_directory(RULES_DIR)
+        .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+        .with_symlink(DISTRO_RULES, SAMPLE_RULES)
+}
+
+/// A write to a link does not edit a file in the rules directory. Over SSH it
+/// goes through the link and rewrites the target, which can sit under /usr
+/// where no checkpoint holds its bytes; locally the rename replaces the link
+/// with a regular file. Neither is the edit the operator was shown, so a
+/// linked file is reported and left alone.
+#[tokio::test]
+async fn audit_apply_does_not_write_through_a_symlinked_rules_file() {
+    let executor = Arc::new(symlinked_rules(audit_apply_executor()));
+
+    let result = apply_again(&executor, &PluginConfig::default()).await;
+
+    assert!(
+        !wrote_to(&executor, DISTRO_RULES),
+        "a linked rules file must not be written"
+    );
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            !change.change_success && change.change_description.contains("symbolic link")
+        }),
+        "the rule the apply would not reach must be a failed change saying why: {:?}",
+        result.apply_changes
+    );
+    assert!(!result.apply_success);
+}
+
+/// The dry run must not promise the edit the apply above refuses to make.
+#[tokio::test]
+async fn audit_validate_previews_no_edit_to_a_symlinked_rules_file() {
+    let ctx = Context::with_executor(Arc::new(symlinked_rules(fully_configured_audit_executor())));
+
+    let report = AuditHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .expect("audit validate should not error");
+
+    assert!(
+        !report
+            .validation_report_estimated_changes
+            .iter()
+            .any(|change| change.contains("Comment out")),
+        "no edit may be previewed for a linked file: {:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        report.has_blocking_issue()
+            && report
+                .validation_report_issues
+                .iter()
+                .any(|issue| issue.validation_issue_message.contains("symbolic link")),
+        "the apply fails on a linked file, so the dry run must block and say why: {:?}",
+        report.validation_report_issues
+    );
+}

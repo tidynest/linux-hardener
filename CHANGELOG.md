@@ -165,9 +165,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   started afterwards. The scan now raises `audit_never_task_rule` at High,
   quoting the rule as the kernel lists it, with or without a filter. A scan
   that cannot list the rules, for want of root or of `auditctl`, reports the
-  check as unchecked instead of saying nothing. `apply` leaves the rule alone,
-  because it sits in a file the distribution ships. A host that keeps it on
-  purpose can declare the exception key `auditd-never-task`.
+  check as unchecked instead of saying nothing. A host that keeps the rule on
+  purpose can declare the exception key `auditd-never-task`. What `apply` does
+  about the rule is the next entry.
+- **`apply` comments out the stock `never,task` rule (#204).** The finding
+  above came straight back after every `apply`, because the rule sits in a
+  file the distribution ships and the plugin wrote only its own. `apply` now
+  looks through the `*.rules` files in `/etc/audit/rules.d/` and comments out
+  a line that is exactly `-a task,never`, leaving the original text in the
+  file behind a `#`, then reloads. `apply --dry-run` names the file and the
+  line first. A rule with a filter or a key was written by a person, so it is
+  left in place and the run fails until it is removed or the
+  `auditd-never-task` exception is declared. A rules file that is a symbolic
+  link is treated the same way and never written. With that exception `apply`
+  writes to none of those files. The run that makes the edit exits non-zero,
+  and so does its dry run: a process that was already running stays exempt
+  until it restarts, so the job is not finished until the host is rebooted or
+  its long-running services are restarted. The next run is clean. A rollback
+  puts the distribution's file back as it was, which loads the rule again.
 
 ### Security
 

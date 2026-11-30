@@ -13,6 +13,7 @@
 //! - Kernel module operations
 
 mod divergence;
+mod never_task;
 
 use async_trait::async_trait;
 use hardener_common::{
@@ -511,9 +512,12 @@ async fn read_current_audit_rules(ctx: &Context) -> AuditRulesResult {
 /// packages of Fedora 44 and openSUSE Leap 16.0 installed one with no filter
 /// on that date, written `-a task,never` in the file and printed
 /// `-a never,task` by the kernel.
+///
+/// The words are read by [`never_task::classify_never_task_line`], the parser
+/// the apply uses on the rules files, so the scan and the apply cannot come to
+/// disagree about what such a rule looks like.
 fn is_never_task_rule(rule: &str) -> bool {
-    let mut words = rule.split_whitespace();
-    words.next() == Some("-a") && matches!(words.next(), Some("never,task" | "task,never"))
+    never_task::classify_never_task_line(rule).is_some()
 }
 
 /// The id the `never,task` check reports under, as a finding when the rule is
@@ -555,9 +559,13 @@ fn never_task_finding(rules: &[&str], config: &PluginConfig) -> Finding {
             .to_string(),
         finding_recommended_value: "no never rule on the task list".to_string(),
         finding_remediation_steps: vec![
-            "Find the rule: grep -rnE -- '-a (task,never|never,task)' /etc/audit/rules.d/"
+            "Run hardener apply --plugin audit-hardening: it comments out the rule where a file \
+             in /etc/audit/rules.d/ holds it with no filter, and reloads the rules"
                 .to_string(),
-            "Remove that line, then reload the rules: augenrules --load".to_string(),
+            "A rule with a filter or a key is left for you. Find it: grep -rnE -- \
+             '-[aA] (task,never|never,task)' /etc/audit/rules.d/ and remove the line, then \
+             reload: augenrules --load"
+                .to_string(),
             "Restart long-running services, or reboot: a process created while the rule was \
              loaded stays exempt"
                 .to_string(),
@@ -1752,9 +1760,15 @@ impl HardeningPlugin for AuditHardeningPlugin {
             });
         }
 
+        // A stock `never,task` rule in one of the distribution's own rules
+        // files is commented out here (#204). Below the checkpoint, which
+        // holds every file in AUDIT_RULES_DIR, and above the reload, which is
+        // what takes the rule out of the running kernel.
+        let never_task_edited = never_task::apply_never_task(ctx, config, &mut changes).await;
+
         // Idempotency guard mirroring the kernel plugin's persistent-config
-        // drift guard: only back up, rewrite and reload when the rules file we
-        // would write differs from what is already on disk. Reading the current
+        // drift guard: only back up and rewrite when the rules file we would
+        // write differs from what is already on disk. Reading the current
         // file fails safe toward "differs" (write): a needed rule set is never
         // skipped because the current state could not be read.
         let current_rules_file = ctx
@@ -1762,11 +1776,10 @@ impl HardeningPlugin for AuditHardeningPlugin {
             .read_file(Path::new(AUDIT_RULES_PATH))
             .await
             .ok();
+        let rules_file_current = current_rules_file.as_deref() == Some(rules_content.as_str());
 
-        if current_rules_file.as_deref() == Some(rules_content.as_str()) {
-            info!(
-                "Audit rules file already matches desired content; skipped backup, rewrite and reload"
-            );
+        if rules_file_current {
+            info!("Audit rules file already matches desired content; skipped backup and rewrite");
             changes.push(Change {
                 change_type: ChangeType::Skipped,
                 change_description: "Audit rules already up to date - unchanged".to_string(),
@@ -1810,17 +1823,24 @@ impl HardeningPlugin for AuditHardeningPlugin {
                     });
                 }
             }
+        }
 
-            // Reload audit rules into running daemon.
-            //
-            // On Arch the systemd auditd unit ships `RefuseManualStop=yes`, so
-            // the `systemctl restart` fallback inside reload_audit_rules can
-            // never succeed there and augenrules is the only viable leg. When
-            // both legs fail it is not necessarily a broken audit setup: the
-            // kernel audit config may be immutable (-e 2) until the next
-            // reboot, in which case the rules file is already written and
-            // correct, it just cannot be loaded live. Probe for that before
-            // deciding whether this is a genuine failure.
+        // Reload audit rules into running daemon, when either file changed.
+        // The rules file alone used to decide this, which is right for a
+        // host this tool hardened and then left: nothing changed, so nothing
+        // is loaded. It is wrong for the same host once a `never,task` rule
+        // has been commented out beside an unchanged rules file, because the
+        // rule stays in the kernel until something re-reads the directory.
+        //
+        // On Arch the systemd auditd unit ships `RefuseManualStop=yes`, so
+        // the `systemctl restart` fallback inside reload_audit_rules can
+        // never succeed there and augenrules is the only viable leg. When
+        // both legs fail it is not necessarily a broken audit setup: the
+        // kernel audit config may be immutable (-e 2) until the next
+        // reboot, in which case the rules file is already written and
+        // correct, it just cannot be loaded live. Probe for that before
+        // deciding whether this is a genuine failure.
+        if !rules_file_current || never_task_edited {
             match reload_audit_rules(ctx).await {
                 Ok(_) => {
                     changes.push(Change {
@@ -2024,6 +2044,17 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 // #180 was a host with every category loaded and a stale file.
                 let (desired, _) = rendered_rules_file(config);
                 estimated_changes.extend(rules_file_estimate(ctx, &desired).await);
+
+                // The one edit the apply makes outside its own file (#204),
+                // previewed by the function the apply itself acts through.
+                never_task::estimate_never_task(
+                    ctx,
+                    config,
+                    &mut estimated_changes,
+                    &mut exceptions,
+                    &mut issues,
+                )
+                .await;
             }
             AuditdPresence::Absent => {
                 issues.push(ValidationIssue {

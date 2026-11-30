@@ -248,7 +248,7 @@ PLUGIN_SRC = Path("crates/hardener-plugins/src")
 # cannot see. Not the same as the raw number of matched calls: two call sites
 # sharing one pattern, as the two writes to NFTABLES_CHECK_PATH now do, are
 # one pattern and answer to one registry entry.
-EXPECTED_SITE_COUNT = 13
+EXPECTED_SITE_COUNT = 14
 
 # The raw number of `.write_file(`/`.execute_command(` matches, before any of
 # them are folded into a (file, key) pattern. Pinned separately from
@@ -262,7 +262,7 @@ EXPECTED_SITE_COUNT = 13
 # pattern arrives; edited alone when an existing pattern gains or loses a
 # call site that deliberately shares its key, as NFTABLES_CHECK_PATH's two
 # sites do.
-EXPECTED_RAW_SITE_COUNT = 14
+EXPECTED_RAW_SITE_COUNT = 15
 
 # `execute_command` is the escape hatch: it can materialise a path without ever
 # touching `write_file`. Only a literal argv[0] is recognised, and only these.
@@ -498,6 +498,26 @@ REGISTRY = {
         # rollback has to remove it, so the directory is not the answer and the
         # path has to be named in its own right.
         ("declared", ("AUDIT_RULES_PATH",)),
+    ),
+    ("audit/never_task.rs", "write_file(&file.path"): (
+        # The rewrite that comments out a stock `never,task` rule in one of the
+        # distribution's own rules files (#204). It never creates a file: the
+        # path comes from `survey_never_task_rules`, which listed the directory
+        # and read this file's content a moment earlier in the same call.
+        (
+            "exempt",
+            "the write lands on a file the survey has just read out of "
+            "AUDIT_RULES_DIR and shown not to be a symbolic link, so the file "
+            "and its parent both exist; nothing is created",
+        ),
+        # The opposite case from AUDIT_RULES_PATH above, and the reason the
+        # directory is the right token here where it was the wrong one there.
+        # A recursive capture holds exactly the children present at capture
+        # time, and this file is always one of them, because a file that was
+        # not there could not have been read and rewritten. The restore is
+        # pinned end to end by
+        # `a_rollback_restores_the_distribution_rules_file_the_apply_edited`.
+        ("declared", ("AUDIT_RULES_DIR",)),
     ),
     ("audit/mod.rs", 'execute_command("cp"'): (
         (
