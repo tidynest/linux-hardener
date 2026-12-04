@@ -40,6 +40,11 @@ hardener \- comprehensive Linux security automation tool with multi-distribution
 .B hardener plugins
 .
 .br
+.B hardener audit verify
+.RB [ \-\-path
+.IR FILE ]
+.
+.br
 .B hardener exception add
 .I PLUGIN_ID
 .I KEY
@@ -221,6 +226,20 @@ host it has ever reached.
 .TP
 .B plugins
 List all available security plugins with their metadata.
+.TP
+.B audit
+Inspect the audit log. Subcommand:
+.BR verify ,
+which walks the log's hash chain, prints how many entries verified, names the
+first line that fails and exits with status 1 when one does.
+.B \-\-path
+.I FILE
+verifies that file in place of your own log.
+It cannot detect entries removed from the end of the log, because the chain
+has no expected length and no anchor outside the file.
+Not host-scoped, and refuses
+.BR \-\-ssh :
+it reads a log file on this host.
 .TP
 .B exception
 Accept a single finding as a documented deviation, without hand-editing

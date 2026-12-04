@@ -1,6 +1,6 @@
 # What This Release Does Not Prove
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-04
 
 This release does not claim to be proven bug-free, and no release of anything
 ever has been. It claims something narrower and checkable: every capability it
@@ -562,6 +562,20 @@ anywhere reads the host back after that apply. **If you run
 `hardener apply --all`, MAC hardening is included**, on a plugin whose live
 behaviour no reading has ever confirmed. `disabled_plugins = ["mac-hardening"]`
 in the configuration is how you decline it.
+
+**The audit log cannot show that it is complete.** `hardener audit verify`
+walks the hash chain and catches an entry that was edited or reordered, and a
+log with entries removed from the front. It does not catch entries removed
+from the end. The chain starts from a fixed first value and holds no expected
+length and no anchor outside the file, so a prefix of a valid chain is itself
+a valid chain. This is pinned by a test,
+`an_entry_removed_from_the_end_is_not_detected`, so the limit cannot be closed
+or widened without that test changing. The command prints the number of
+entries it verified, and comparing that with a count kept somewhere the log's
+owner cannot rewrite is the only check available today. An unprivileged run
+also writes its log under the user's own data directory, where that user can
+rewrite the whole chain from the start. Until 1.10.0 the README said a deleted
+entry does not verify, with no exception for the end of the log.
 
 **Extending the oracle to the remaining plugins is tracked as
 [issue #47](https://github.com/tidynest/linux-hardener/issues/47).** Read it for

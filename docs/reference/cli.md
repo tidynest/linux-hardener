@@ -478,6 +478,53 @@ database, which holds the rows of every host it has ever reached.
 
 ---
 
+## audit
+
+Inspect the audit log.
+
+### audit verify
+
+Walk the audit log's hash chain and say whether it still holds.
+
+```
+hardener audit verify [--path <FILE>]
+```
+
+| Flag | Description |
+|------|-------------|
+| `--path <FILE>` | Verify this log file. Without it the command reads your own log: `/var/log/linux-hardener/audit.log` as root, `$XDG_DATA_HOME/linux-hardener/audit.log` otherwise |
+
+Root's log sits in a directory only root can read, so verifying the host's
+trail needs `sudo`.
+
+The command prints how many entries verified. When the chain is broken it
+names the first line that fails and why, and exits with status 1, so a script
+can act on it. The three reasons it can give:
+
+- the entry's hash does not follow from the entry before it, which means the
+  entry was edited or reordered, or an earlier entry was removed
+- a failure entry carries a detail other than `error`, which its hash does not
+  cover and no writer in this tool produces
+- the line is not an audit entry at all
+
+A missing log is an error that names the path, and the command does not create
+one.
+
+**It cannot detect entries removed from the end of the log.** The chain starts
+at a fixed first value and has no expected length and no anchor outside the
+file, so a shortened log verifies like a whole one. The printed entry count is
+the only hint: compare it with a count you recorded earlier. Both the text and
+the JSON output say this on every run, a passing one included.
+
+With `--format json` the output has `path`, `intact`, `entries_verified`,
+`first_break` (`null`, or an object with `line` and `reason`) and
+`detects_removal_from_end`, which is always `false`.
+
+**Not host-scoped, and it refuses `--ssh`**: it reads a log file on this host.
+A remote host keeps its own trail, and verifying that one is run on that host.
+
+---
+
 ## plugins
 
 List all available security plugins with their descriptions.
@@ -1293,4 +1340,4 @@ hardener history export <SESSION_ID> [FLAGS]
 | `SESSION_ID` | UUID of the session to export | |
 | `-o`, `--output <FILE>` | Output file path. JSON is the only document this command produces, so a path ending in one of the report formats this tool renders elsewhere (`.csv`, `.htm`, `.html`, `.pdf`, `.txt`) is refused rather than filled with JSON. Any other path is written as given, including one with no extension and one whose name merely contains dots, such as `backups.2026.08.03` | `session-<first 8 chars of id>.json` |
 
-**Last Updated**: 2026-11-20
+**Last Updated**: 2026-12-04

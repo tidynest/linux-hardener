@@ -8,8 +8,8 @@ mod ssh_config;
 use anyhow::Result;
 use clap::Parser;
 use cli::{
-    BatchAction, CheckpointAction, Cli, Command, DaemonAction, ExceptionAction, HistoryAction,
-    OutputFormat, ScopeAction, SystemdAction,
+    AuditAction, BatchAction, CheckpointAction, Cli, Command, DaemonAction, ExceptionAction,
+    HistoryAction, OutputFormat, ScopeAction, SystemdAction,
 };
 use commands::scan::ScanOptions;
 use hardener_core::{LocalExecutor, SshExecutor, executor::SystemExecutor};
@@ -119,6 +119,9 @@ async fn main() -> Result<()> {
             )
             .await
         }
+        Command::Audit { action } => match action {
+            AuditAction::Verify { path } => commands::audit::verify(path, format).await,
+        },
         Command::Rollback { checkpoint_id } => {
             commands::checkpoint::rollback(
                 &checkpoint_id,

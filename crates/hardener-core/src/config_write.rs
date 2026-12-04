@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 
 /// Root audit log directory for privileged operations.
 const SYSTEM_LOG_DIR: &str = "/var/log/linux-hardener";
+const AUDIT_LOG_FILE: &str = "audit.log";
 
 /// Returns the effective username for audit logging.
 pub fn effective_user() -> String {
@@ -57,7 +58,7 @@ async fn audit_logger_in(dir: &Path, mode: Option<u32>) -> Result<AuditLogger> {
         let _ = fs::set_permissions(dir, fs::Permissions::from_mode(mode));
     }
 
-    let path = dir.join("audit.log");
+    let path = dir.join(AUDIT_LOG_FILE);
     AuditLogger::new(&path.to_string_lossy())
         .await
         .with_context(|| format!("opening audit log {}", path.display()))
@@ -68,16 +69,30 @@ async fn audit_logger_in(dir: &Path, mode: Option<u32>) -> Result<AuditLogger> {
 /// Root: `/var/log/linux-hardener/audit.log` (0700 directory)
 /// Non-root: `$XDG_DATA_HOME/linux-hardener/audit.log`
 pub async fn audit_logger() -> Result<AuditLogger> {
+    let (dir, mode) = audit_log_dir();
+    audit_logger_in(&dir, mode).await
+}
+
+/// The directory this user's audit log lives in, and the mode it is held to.
+///
+/// The user data directory holds more than this log, so its mode is left to
+/// whatever created it.
+fn audit_log_dir() -> (PathBuf, Option<u32>) {
     if nix::unistd::getuid().is_root() {
-        audit_logger_in(Path::new(SYSTEM_LOG_DIR), Some(0o700)).await
+        (PathBuf::from(SYSTEM_LOG_DIR), Some(0o700))
     } else {
-        // The user data directory holds more than this log, so its mode is
-        // left to whatever created it.
         let dir = dirs::data_local_dir()
             .map(|p| p.join("linux-hardener"))
             .unwrap_or_else(|| PathBuf::from(".linux-hardener"));
-        audit_logger_in(&dir, None).await
+        (dir, None)
     }
+}
+
+/// Where [`audit_logger`] writes for this user, without opening or creating
+/// anything. For a reader such as `hardener audit verify`, which must not
+/// leave an empty log behind on a host that never had one.
+pub fn audit_log_path() -> PathBuf {
+    audit_log_dir().0.join(AUDIT_LOG_FILE)
 }
 
 /// The audit logger, or `None` after telling the operator there will be no

@@ -24,7 +24,9 @@ pub mod scan_history;
 pub mod scan_manager;
 pub mod signing;
 
-pub use audit::{ActionResult, ActionType, AuditEntry, AuditLogger};
+pub use audit::{
+    ActionResult, ActionType, AuditEntry, AuditLogger, ChainBreak, ChainBreakReason, ChainReport,
+};
 pub use checkpoint::{
     Checkpoint, CheckpointCreated, CheckpointId, FileRestoreAction, FileRestoreResult, FileState,
     RollbackResult,

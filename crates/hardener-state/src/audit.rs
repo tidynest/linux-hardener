@@ -23,6 +23,60 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
 };
 
+/// Why one line of an audit log does not link into the chain.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ChainBreakReason {
+    /// The line is not an audit entry at all. Holds the parser's own words.
+    Unreadable(String),
+    /// A failure entry carries a detail other than `error`. Only `error` is
+    /// inside a failure's hash, so no writer here could have produced it.
+    UnhashedDetail,
+    /// The entry's hash does not follow from the entry before it: the entry
+    /// was edited, reordered, or lost a predecessor.
+    HashMismatch,
+}
+
+impl std::fmt::Display for ChainBreakReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable(why) => write!(f, "the line is not an audit entry ({why})"),
+            Self::UnhashedDetail => f.write_str(
+                "a failure entry carries a detail other than `error`, which its hash does not cover",
+            ),
+            Self::HashMismatch => f.write_str(
+                "the entry's hash does not follow from the entry before it, \
+                 so it was edited, reordered, or an earlier entry was removed",
+            ),
+        }
+    }
+}
+
+/// The first place a log stops verifying.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChainBreak {
+    /// 1-based line number in the log file.
+    pub line: usize,
+    pub reason: ChainBreakReason,
+}
+
+/// What walking a log's chain found.
+///
+/// `entries` counts the lines that verified, so with a break it is also the
+/// number of entries ahead of the break. An intact report still says nothing
+/// about entries removed from the end: see the module header.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChainReport {
+    pub entries: usize,
+    pub first_break: Option<ChainBreak>,
+}
+
+impl ChainReport {
+    /// True when every entry present links back to the genesis.
+    pub fn is_intact(&self) -> bool {
+        self.first_break.is_none()
+    }
+}
+
 /// Type of action being audited.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum ActionType {
@@ -589,82 +643,120 @@ impl AuditLogger {
     ///
     /// # Returns
     /// `true` if every entry present links correctly, `false` if one was altered,
-    /// reordered, removed from the front, or carries a detail outside its own hash
+    /// reordered, removed from the front, carries a detail outside its own hash,
+    /// or is not an entry at all. That last case was an `Err` until #213;
+    /// [`verify_chain`](Self::verify_chain) reports which line it was.
     pub async fn verify_integrity(log_path: &str) -> Result<bool> {
-        // Open file for reading
+        Ok(Self::verify_chain(log_path).await?.is_intact())
+    }
+
+    /// Walks the chain as [`verify_integrity`](Self::verify_integrity) does
+    /// and says where it first breaks, and why.
+    ///
+    /// The walk stops at the first break, because every entry after it hangs
+    /// off a hash that is already in doubt. A line that is not an entry at all
+    /// is reported as a break at that line, not as an error: a log someone
+    /// wrote garbage into is a broken log, and its line number is the thing an
+    /// operator needs. An `Err` is left for the log that could not be read.
+    ///
+    /// The same limit applies as above. An intact report means no entry present
+    /// was altered. It cannot see entries removed from the end.
+    pub async fn verify_chain(log_path: &str) -> Result<ChainReport> {
         let file = tokio::fs::File::open(log_path).await?;
-        let reader = BufReader::new(file);
-        let mut lines = reader.lines();
+        let mut lines = BufReader::new(file).lines();
 
         // Start with genesis hash
         let mut previous_hash = vec![0u8; 32];
+        let mut entries = 0;
 
-        // Read and verify each entry
         while let Some(line) = lines.next_line().await? {
-            // Parse the entry
-            let entry: AuditEntry = serde_json::from_str(&line)?;
-
-            // Serialise entry data (without hash) for verification
-            // Must match the serialisation used when creating the hash
-            let serialised_data = if entry.entry_result == ActionResult::Failure {
-                // A Failure hashes the legacy six-tuple whose last element is
-                // the `error` string, so every OTHER key of the details map
-                // sits outside the hash and could be added or edited on disk
-                // with the chain arithmetic still checking out. `query` would
-                // return an appended `"approved_by": "security-team"` as part
-                // of an authentic refusal.
-                //
-                // The shape is the evidence. No writer can emit a second key:
-                // `log_failure` builds the map with exactly `error` and
-                // `log_action_with_details` refuses a `Failure` outright. So an
-                // entry carrying one did not come from this program, and the
-                // log is not intact. This is the cheap guard, not the repair -
-                // the repair is hashing the whole map behind a format version,
-                // deferred on `log_action_with_details` where released logs
-                // make it a migration rather than a change.
-                if entry.entry_details.keys().any(|k| k.as_str() != "error") {
-                    return Ok(false);
+            match Self::next_link(&previous_hash, &line)? {
+                Ok(hash) => previous_hash = hash,
+                Err(reason) => {
+                    return Ok(ChainReport {
+                        entries,
+                        first_break: Some(ChainBreak {
+                            line: entries + 1,
+                            reason,
+                        }),
+                    });
                 }
-
-                // For failures, include the error message (matches log_failure)
-                let error_msg = entry
-                    .entry_details
-                    .get("error")
-                    .map(|s| s.as_str())
-                    .unwrap_or("");
-
-                serde_json::to_vec(&(
-                    time::unix_seconds(entry.entry_timestamp),
-                    entry.entry_action_type,
-                    &entry.entry_user,
-                    &entry.entry_target,
-                    entry.entry_result,
-                    error_msg,
-                ))?
-            } else {
-                // Successes hash through the same helper the writer uses, so a
-                // details-bearing entry verifies and a detail-free one keeps
-                // its original five-tuple hash.
-                Self::hashable(
-                    entry.entry_timestamp,
-                    entry.entry_action_type,
-                    &entry.entry_user,
-                    &entry.entry_target,
-                    entry.entry_result,
-                    &entry.entry_details,
-                )?
-            };
-
-            // Verify this entry's hash
-            if !HashChain::verify_entry(&previous_hash, &serialised_data, &entry.entry_hash) {
-                return Ok(false); // Tampering detected!
             }
-
-            // Move to next entry
-            previous_hash = entry.entry_hash;
+            entries += 1;
         }
 
-        Ok(true) // All entries verified successfully
+        Ok(ChainReport {
+            entries,
+            first_break: None,
+        })
+    }
+
+    /// Checks one line against the hash before it. The inner `Ok` is this
+    /// entry's own hash, which the next line must follow from.
+    fn next_link(
+        previous_hash: &[u8],
+        line: &str,
+    ) -> Result<std::result::Result<Vec<u8>, ChainBreakReason>> {
+        let entry: AuditEntry = match serde_json::from_str(line) {
+            Ok(entry) => entry,
+            Err(e) => return Ok(Err(ChainBreakReason::Unreadable(e.to_string()))),
+        };
+
+        // Serialise entry data (without hash) for verification
+        // Must match the serialisation used when creating the hash
+        let serialised_data = if entry.entry_result == ActionResult::Failure {
+            // A Failure hashes the legacy six-tuple whose last element is
+            // the `error` string, so every OTHER key of the details map
+            // sits outside the hash and could be added or edited on disk
+            // with the chain arithmetic still checking out. `query` would
+            // return an appended `"approved_by": "security-team"` as part
+            // of an authentic refusal.
+            //
+            // The shape is the evidence. No writer can emit a second key:
+            // `log_failure` builds the map with exactly `error` and
+            // `log_action_with_details` refuses a `Failure` outright. So an
+            // entry carrying one did not come from this program, and the
+            // log is not intact. This is the cheap guard, not the repair -
+            // the repair is hashing the whole map behind a format version,
+            // deferred on `log_action_with_details` where released logs
+            // make it a migration rather than a change.
+            if entry.entry_details.keys().any(|k| k.as_str() != "error") {
+                return Ok(Err(ChainBreakReason::UnhashedDetail));
+            }
+
+            // For failures, include the error message (matches log_failure)
+            let error_msg = entry
+                .entry_details
+                .get("error")
+                .map(|s| s.as_str())
+                .unwrap_or("");
+
+            serde_json::to_vec(&(
+                time::unix_seconds(entry.entry_timestamp),
+                entry.entry_action_type,
+                &entry.entry_user,
+                &entry.entry_target,
+                entry.entry_result,
+                error_msg,
+            ))?
+        } else {
+            // Successes hash through the same helper the writer uses, so a
+            // details-bearing entry verifies and a detail-free one keeps
+            // its original five-tuple hash.
+            Self::hashable(
+                entry.entry_timestamp,
+                entry.entry_action_type,
+                &entry.entry_user,
+                &entry.entry_target,
+                entry.entry_result,
+                &entry.entry_details,
+            )?
+        };
+
+        if !HashChain::verify_entry(previous_hash, &serialised_data, &entry.entry_hash) {
+            return Ok(Err(ChainBreakReason::HashMismatch));
+        }
+        Ok(Ok(entry.entry_hash))
     }
 
     /// Queries the audit log with optional filters.

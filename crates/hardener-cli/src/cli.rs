@@ -147,6 +147,12 @@ pub enum Command {
     /// List available security plugins.
     Plugins,
 
+    /// Inspect the audit log.
+    Audit {
+        #[command(subcommand)]
+        action: AuditAction,
+    },
+
     /// Accept a single finding as a documented deviation.
     Exception {
         #[command(subcommand)]
@@ -432,6 +438,11 @@ impl Command {
                 "it lists the plugins compiled into this binary and asks no host \
                  anything",
             ),
+            Command::Audit { .. } => refuse(
+                "audit verify",
+                "it reads an audit log file on this host; a remote host keeps \
+                 its own trail, and verifying that one is run on that host",
+            ),
             Command::Exception { .. } => refuse(
                 "exception",
                 "it edits this host's own configuration file, which is the file \
@@ -506,6 +517,24 @@ impl Command {
             },
         }
     }
+}
+
+#[derive(Subcommand)]
+pub enum AuditAction {
+    /// Check that the audit log's hash chain still holds.
+    ///
+    /// Exits non-zero when an entry was edited, reordered or removed from the
+    /// front, and names the first line that fails. It cannot see entries
+    /// removed from the end of the log: the chain has no expected length and
+    /// no anchor outside the file, so a shortened log verifies like a whole
+    /// one. The count of entries it prints is the only hint.
+    Verify {
+        /// Verify this log file. Defaults to your own: root's is
+        /// /var/log/linux-hardener/audit.log, everyone else's is under
+        /// their data directory.
+        #[arg(long)]
+        path: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
