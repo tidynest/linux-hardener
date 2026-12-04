@@ -2,16 +2,18 @@
 
 ---
 
-## Current State (as of 2026-11-03)
+## Current State (as of 2026-12-04)
 
-**Read this first: the last release is v1.9.1, 2026-10-30, a patch for one
-install bug and one security advisory pair.** The month of work that had piled
-up behind v1.5.1 shipped in v1.6.0 and v1.7.0 on 2026-08-29, v1.8.0 to v1.8.2
-followed on 30 and 31 August, and v1.9.0 on 2026-09-04 carried the desktop's
-console redesign. No count of unreleased commits is given here on purpose: it
+**Read this first: the last release is v1.10.0, 2026-12-04, which carries the
+SQLite fix, the move off chrono and a Rust 1.94 floor for source builds.** The
+month of work that had piled up behind v1.5.1 shipped in v1.6.0 and v1.7.0 on
+2026-08-29, v1.8.0 to v1.8.2 followed on 30 and 31 August, v1.9.0 on
+2026-09-04 carried the desktop's console redesign, and v1.9.1 on 2026-10-30
+was a patch for one install bug and one security advisory pair. No count of
+unreleased commits is given here on purpose: it
 changes with every commit, and the figure that used to stand in this sentence
 was stale within days. Read whatever has accumulated since the tag live, with
-`git rev-list --count --no-merges v1.9.1..main`. `CHANGELOG.md` is the
+`git rev-list --count --no-merges v1.10.0..main`. `CHANGELOG.md` is the
 authoritative record of what shipped; this section only orients. The bulk of
 the work behind v1.5.1 was defect repair proved on the five test containers of
 the time: firewall boot persistence (a ufw enable that never asked
@@ -477,11 +479,11 @@ See `docs/plans/archive/2026-02-24-gui-cli-parity.md`: all 6 phases complete.
   quoting it, this number moves most weeks
 - **Multi-Distribution Support**: Debian, Red Hat, Arch, SUSE families
 - **Current Version**: 1.10.0 (code, tag and packaging; the AUR package
-  followed on 2026-10-30). **No count here**,
+  is at 1.9.1 until its own step is done). **No count here**,
   per this file's own opening rule: the pair read "189 commits, 178 excluding
   merges" from 2026-08-02 and measured 819 and 778 on 2026-08-18. Read whatever
   has accumulated since the tag with
-  `git rev-list --count --no-merges v1.9.1..main`
+  `git rev-list --count --no-merges v1.10.0..main`
 - **WASM Support**: GUI frontend compiles to `wasm32-unknown-unknown`
 
 For version history and detailed feature tracking, see [ROADMAP.md](ROADMAP.md).

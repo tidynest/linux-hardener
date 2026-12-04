@@ -120,6 +120,11 @@ systemctl daemon-reload || true
 %dir %{_libdir}/linux-hardener
 
 %changelog
+* Fri Dec 04 2026 Eric Jingryd <tidynest@proton.me> - 1.10.0-1
+- Security: the bundled SQLite moves to 3.54.1 through sqlx 0.9.1, fixing RUSTSEC-2026-0459 (#188); checkpoint signing moves to ed25519-dalek 3 for RUSTSEC-2026-0620 (#208); a password no longer gets in through keyboard-interactive alone; lettre, url, cookie, quinn-udp, rustix and event-listener move to patched releases
+- Changed: building from source needs Rust 1.94; timestamps come from jiff and the daemon reads its schedule with croner 4, so nothing builds chrono or chrono-tz (#197)
+- Added: a reference page that lists every default value with its source (#189)
+- Fixed: the audit scan reports a loaded never,task rule and apply comments it out (#201, #204); a failed apply, rollback or checkpoint delete reaches the audit log; the packages carry the licences of the embedded fonts
 * Fri Oct 30 2026 Eric Jingryd <tidynest@proton.me> - 1.9.1-1
 - Security: rustls-webpki 0.103.16 and webpki-roots 1.0.11 for RUSTSEC-2026-0382 and RUSTSEC-2026-0381, which weakened TLS verification in the scheduler's webhook and email clients (#184), and tokio 1.54.1 for RUSTSEC-2026-0386
 - Fixed: the README's from-source steps build the frontend with trunk before cargo, so a fresh clone builds (#183), and the PKGBUILD's makedepends name rust-musl and rust-wasm, so it builds with Arch's own rust package
