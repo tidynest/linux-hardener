@@ -1,7 +1,7 @@
 //! Which password policy the plugin enforces, and what each one asks of the
 //! directive table (#190).
 //!
-//! `PAM_DIRECTIVES` is the benchmark policy, row for row: character-class
+//! `PAM_DIRECTIVES` is the classic policy, row for row: character-class
 //! rules and a 90-day maximum age, the rules every earlier release enforced.
 //! The NIST SP 800-63B-4 policy is written below as the rows it changes and
 //! the rows it adds, and nothing else, so a directive added to the table is
@@ -240,7 +240,7 @@ pub(super) fn policy_directives(policy: PasswordPolicy) -> Vec<PolicyDirective> 
     let mut directives: Vec<PolicyDirective> = PAM_DIRECTIVES
         .iter()
         .map(|benchmark| match policy {
-            PasswordPolicy::Benchmark => PolicyDirective::benchmark(benchmark),
+            PasswordPolicy::Classic => PolicyDirective::benchmark(benchmark),
             PasswordPolicy::Nist80063b => nist_directive(benchmark),
         })
         .collect();
@@ -391,7 +391,7 @@ pub(super) fn departure_finding(
                  value '{current_display}' under [pam.exceptions]"
             ),
             "Where a framework's control for this rule must pass, set password_policy = \
-             \"benchmark\" under [pam] instead"
+             \"classic\" under [pam] instead"
                 .to_string(),
         ],
         finding_severity: Severity::Info,
@@ -547,11 +547,11 @@ pub(super) fn ignored_override(
     }
     let instead = match relaxation.benchmark {
         Some(_) => format!(
-            "Set password_policy = \"benchmark\" under [pam] to manage {name} through overrides"
+            "Set password_policy = \"classic\" under [pam] to manage {name} through overrides"
         ),
         None => format!(
-            "The benchmark policy does not manage {name}, so set password_policy = \
-             \"benchmark\" under [pam] to keep the value the host has"
+            "The classic policy does not manage {name}, so set password_policy = \
+             \"classic\" under [pam] to keep the value the host has"
         ),
     };
     Some(format!(

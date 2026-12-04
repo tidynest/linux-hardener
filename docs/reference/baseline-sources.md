@@ -1,6 +1,6 @@
 # Where the default values come from
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-04
 
 linux-hardener judges every host against a set of built-in values, called the
 baseline. This page lists each of them and answers three questions about it:
@@ -491,7 +491,7 @@ cipher and MAC rules with these lists as they stand.
 ## PAM and password ageing
 
 The first table is the default password policy, `password_policy =
-"benchmark"`. [#190](https://github.com/tidynest/linux-hardener/issues/190)
+"classic"`. [#190](https://github.com/tidynest/linux-hardener/issues/190)
 asked about password expiry and long passphrases, and the answer is a second
 policy an operator can choose; the rows it changes are under
 [The NIST SP 800-63B-4 password policy](#the-nist-sp-800-63b-4-password-policy).

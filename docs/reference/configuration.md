@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-04
 
 Complete reference for the hardener's configuration files. Configuration
 controls which plugins run, tightens directive targets beyond the built-in
@@ -680,7 +680,7 @@ password_policy = "nist-800-63b"
 
 | Value | What it enforces |
 |---|---|
-| `"benchmark"` (default) | The rules every earlier release enforced: `minlen` 14; one digit, one uppercase letter, one lowercase letter and one other character (`dcredit`, `ucredit`, `lcredit` and `ocredit` at `-1`); and a maximum password age of 90 days for new accounts. |
+| `"classic"` (default) | The rules every earlier release enforced: `minlen` 14; one digit, one uppercase letter, one lowercase letter and one other character (`dcredit`, `ucredit`, `lcredit` and `ocredit` at `-1`); and a maximum password age of 90 days for new accounts. |
 | `"nist-800-63b"` | NIST SP 800-63B-4: `minlen` 15; all four credits at `0`, so no character class is required and none shortens the minimum; `minclass` and `maxclassrepeat` at `0`, because either one at 4, as the CIS and STIG benchmarks set them, refuses every passphrase made of words; and `PASS_MAX_DAYS 99999`, so new accounts are not made to change their password on a schedule. |
 
 Both policies keep the same `maxrepeat`, minimum password age, expiry warning,
@@ -702,7 +702,7 @@ has been compromised. The CIS and DISA STIG benchmarks still require character
 classes and a maximum age, and PCI DSS v4.0.1 asks for a digit and a letter
 (8.3.6) and, where the password is the only factor, for a change at least every
 90 days or for the account's security posture to be analysed dynamically
-instead (8.3.9). No host meets both sides. The default stays `benchmark`, so an
+instead (8.3.9). No host meets both sides. The default stays `classic`, so an
 upgrade changes nothing on a host whose configuration did not ask for a
 change; choose `nist-800-63b` where those frameworks do not apply, or where an
 auditor accepts the deviation.
@@ -738,7 +738,7 @@ number, 3.5.7. An assessment under Revision 2, which CMMC Level 2 uses, reads
 3.5.7 as "Enforce a minimum password complexity and change of characters when
 new passwords are created", with the complexity left to the organisation to
 define. Under such an assessment, record how the 15-character minimum meets it,
-or choose `benchmark`.
+or choose `classic`.
 
 A value that is set and meets neither rule, such as `PASS_MAX_DAYS 0` (every
 password expires at once), `PASS_MAX_DAYS 120` or a positive credit (which lets
@@ -798,7 +798,7 @@ clamped tighten-only, but on the selected policy's own scale. Under
 `nist-800-63b` nothing is stricter than `0` for a credit, `minclass` or
 `maxclassrepeat`, so an override such as `dcredit = "-1"` has no effect; the dry
 run reports that as a Low issue and the scan log says so too. To require a
-character class, choose `benchmark`. `PASS_MAX_DAYS = "-1"` is honoured under
+character class, choose `classic`. `PASS_MAX_DAYS = "-1"` is honoured under
 `nist-800-63b`, because it means no expiry at all. A longer minimum is honoured
 under either policy, because it tightens: `minlen = "24"` under
 `[pam.directives]` asks for passphrase-length passwords.
@@ -863,7 +863,7 @@ password` under these settings. It errs the other way too: on Ubuntu 24.04
 (libpwquality 1.4.5, cracklib 2.9.6), measured on 2026-11-15, it refused
 between 1 and 2 in every 100 random passphrases of four to seven words from
 the EFF long list as "too simplistic/systematic". Picking another phrase is the
-remedy. Under `benchmark` the same test accepted none of them, for want of a
+remedy. Under `classic` the same test accepted none of them, for want of a
 digit. Spaces are accepted and count towards the length. libpwquality counts
 bytes rather than characters, so a character outside ASCII counts as more than
 one, and pam_unix refuses a new password longer than 512 bytes.

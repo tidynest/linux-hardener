@@ -101,7 +101,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for lacking a digit, is accepted, apart from the occasional phrase
   libpwquality's dictionary check refuses, wherever the PAM stack loads
   `pam_pwquality.so` and sets no composition rule on that line itself. The
-  default stays `"benchmark"`, the rules every earlier release enforced, so
+  default stays `"classic"`, the rules every earlier release enforced, so
   nothing changes on a host whose configuration does not ask for it. The report
   stays honest about the choice: a CIS, DISA STIG or PCI DSS control whose rule
   the policy drops reads Fail, through an Info finding that names the policy,
@@ -8568,4 +8568,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [0.2.0]: https://github.com/tidynest/linux-hardener/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tidynest/linux-hardener/releases/tag/v0.1.0
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-04

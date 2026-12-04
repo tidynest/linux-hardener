@@ -356,7 +356,7 @@ async fn report_scan_path_honours_config_exceptions() {
 
 /// A PAM host for the password-policy test below, with every module loaded
 /// so that each value is judged rather than reported unenforced. `minclass`
-/// and `maxclassrepeat` are off on both hosts: the benchmark policy does not
+/// and `maxclassrepeat` are off on both hosts: the classic policy does not
 /// read them, and the NIST policy asks for exactly that.
 ///
 /// Both hosts must meet every PAM check other than the password policy's, or
@@ -453,7 +453,7 @@ async fn a_control_the_password_policy_drops_fails_rather_than_passes() {
         }
     };
 
-    let benchmark = statuses(PasswordPolicy::Benchmark, pam_host("14", "-1", "90")).await;
+    let benchmark = statuses(PasswordPolicy::Classic, pam_host("14", "-1", "90")).await;
     let nist = statuses(PasswordPolicy::Nist80063b, pam_host("15", "0", "99999")).await;
     let status =
         |statuses: &std::collections::HashMap<(ComplianceFramework, String), ControlStatus>,
@@ -493,7 +493,7 @@ async fn a_control_the_password_policy_drops_fails_rather_than_passes() {
         (ComplianceFramework::FedRAMP, "IA-5(1)(a)"),
         (ComplianceFramework::FedRAMP, "IA-5(1)(d)"),
     ] {
-        for (policy, statuses) in [("benchmark", &benchmark), ("nist-800-63b", &nist)] {
+        for (policy, statuses) in [("classic", &benchmark), ("nist-800-63b", &nist)] {
             assert_eq!(
                 status(statuses, framework, control),
                 Some(ControlStatus::Pass),

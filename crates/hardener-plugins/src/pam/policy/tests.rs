@@ -38,11 +38,11 @@ fn benchmark_row(name: &str) -> &'static PamDirective {
         .unwrap_or_else(|| panic!("{name} is in PAM_DIRECTIVES"))
 }
 
-/// The benchmark policy is the table itself, so selecting it, or selecting
+/// The classic policy is the table itself, so selecting it, or selecting
 /// nothing, changes nothing any earlier release did.
 #[test]
-fn the_benchmark_policy_is_the_directive_table_unchanged() {
-    let directives = policy_directives(PasswordPolicy::Benchmark);
+fn the_classic_policy_is_the_directive_table_unchanged() {
+    let directives = policy_directives(PasswordPolicy::Classic);
     assert_eq!(directives.len(), PAM_DIRECTIVES.len());
     for (policy_directive, row) in directives.iter().zip(PAM_DIRECTIVES) {
         assert_eq!(
@@ -54,7 +54,7 @@ fn the_benchmark_policy_is_the_directive_table_unchanged() {
         assert_eq!(policy_directive.rule.pam_severity, row.pam_severity);
         assert!(
             policy_directive.relaxation.is_none(),
-            "{} relaxes nothing under the benchmark policy",
+            "{} relaxes nothing under the classic policy",
             row.pam_directive_name
         );
     }
@@ -513,22 +513,22 @@ fn a_relaxation_note_marks_only_a_write_that_relaxes() {
         );
     }
 
-    let benchmark = policy_directives(PasswordPolicy::Benchmark);
+    let benchmark = policy_directives(PasswordPolicy::Classic);
     assert!(
         relaxation_note(
-            PasswordPolicy::Benchmark,
+            PasswordPolicy::Classic,
             find(&benchmark, "dcredit"),
             Some("0"),
             "-1"
         )
         .is_none(),
-        "the benchmark policy relaxes nothing"
+        "the classic policy relaxes nothing"
     );
 }
 
 /// Under the NIST policy an override cannot put a character class back, and
 /// says so; an override that does take effect, and every override under the
-/// benchmark policy, stays silent as overrides always have.
+/// classic policy, stays silent as overrides always have.
 #[test]
 fn only_a_refused_override_on_a_relaxed_rule_is_called_out() {
     let mut config = PluginConfig::default();
@@ -553,7 +553,7 @@ fn only_a_refused_override_on_a_relaxed_rule_is_called_out() {
         .expect("a refused minclass override is called out");
     assert!(
         minclass.contains("does not manage minclass"),
-        "the benchmark policy has no minclass rule to manage it with: {minclass}"
+        "the classic policy has no minclass rule to manage it with: {minclass}"
     );
 
     assert!(
@@ -570,10 +570,10 @@ fn only_a_refused_override_on_a_relaxed_rule_is_called_out() {
         "a loosening override on a kept rule is refused silently, as it always was"
     );
 
-    let benchmark = policy_directives(PasswordPolicy::Benchmark);
+    let benchmark = policy_directives(PasswordPolicy::Classic);
     assert!(
         ignored_override(
-            PasswordPolicy::Benchmark,
+            PasswordPolicy::Classic,
             find(&benchmark, "dcredit"),
             &config
         )
