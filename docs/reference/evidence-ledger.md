@@ -1,6 +1,6 @@
 # Evidence Ledger
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-04
 
 This release does not claim to be proven bug-free. It claims something narrower
 and checkable: every capability it advertises carries a named piece of evidence
