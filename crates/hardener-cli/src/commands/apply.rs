@@ -11,7 +11,7 @@ use hardener_plugins::create_plugin_registry;
 use hardener_state::{ActionType, AuditLogger, CheckpointManager};
 use std::sync::Arc;
 
-use super::privilege::is_privileged;
+use super::privilege::require_privilege;
 use super::state::{get_checkpoint_manager, record_outcome};
 
 /// Result of running `apply_host` for one executor target.
@@ -206,12 +206,18 @@ pub async fn run(
     executor: Arc<dyn SystemExecutor>,
     audit: Option<AuditLogger>,
 ) -> Result<()> {
-    // Must be privileged (on the target session, local or remote) to apply changes
-    if !dry_run && !is_privileged(executor.as_ref()).await {
-        bail!(
+    // Must be privileged (on the target session, local or remote) to apply
+    // changes. A dry run never reaches the gate, so it files nothing.
+    if !dry_run {
+        require_privilege(
+            executor.as_ref(),
+            audit.as_ref(),
+            ActionType::Apply,
+            format!("apply @ {}", executor.description()),
             "Root privileges required to apply hardening changes. \
-             Use sudo (or connect as root with --ssh) or --dry-run."
-        );
+             Use sudo (or connect as root with --ssh) or --dry-run.",
+        )
+        .await?;
     }
 
     if plugin_filter.is_empty() && !all {

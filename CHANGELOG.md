@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A command refused at the privilege gate now reaches the audit log
+  (#212).** `hardener apply`, `rollback` and `checkpoint create` stopped with
+  "Root privileges required" before anything was recorded, while `batch apply`
+  and `batch rollback` recorded the same refusal. So whether an attempt showed
+  up in the trail depended on which command was typed. The case that matters
+  is `--ssh` from a root shell: the remote session turns out to be
+  unprivileged, and the host's own log in `/var/log/linux-hardener` held no
+  trace of the attempt. All three commands now write a failure entry that
+  names the session that refused. A dry run never reaches the gate, so it
+  still records nothing. An unprivileged local run can only write to its own
+  log, as before, so this gives nobody a way into root's trail.
+
 ## [1.10.0] - 2026-12-04
 
 ### Added

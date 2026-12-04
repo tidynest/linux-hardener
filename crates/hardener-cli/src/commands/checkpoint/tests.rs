@@ -499,3 +499,78 @@ async fn a_checkpoint_that_could_not_be_created_is_still_recorded() {
     assert_eq!(entry.entry_target, "before-upgrade");
     assert!(entry.entry_details.contains_key("error"), "got: {entry:?}");
 }
+
+// ---- a refusal at the privilege gate reaches the trail too (#212) ----
+
+/// The logger half of [`sandbox`], for the verbs that are refused before they
+/// would open a checkpoint database at all.
+async fn trail() -> (tempfile::TempDir, AuditLogger, String) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let audit_path = dir
+        .path()
+        .join("audit.log")
+        .to_str()
+        .expect("utf-8 path")
+        .to_string();
+    let logger = AuditLogger::new(&audit_path).await.expect("logger");
+    (dir, logger, audit_path)
+}
+
+/// `rollback` against a session that is neither root nor a passwordless
+/// sudoer used to stop ahead of the logger, while `batch rollback` recorded
+/// the same refusal. A bare `MockExecutor` answers neither probe, so the gate
+/// refuses before `get_checkpoint_manager` could reach this user's database.
+#[tokio::test]
+async fn a_rollback_refused_at_the_privilege_gate_is_recorded() {
+    let (_dir, logger, audit_path) = trail().await;
+
+    let refused = rollback(
+        "cp-1",
+        OutputFormat::Json,
+        true,
+        Arc::new(hardener_common::executor::MockExecutor::new()),
+        Some(logger),
+    )
+    .await
+    .expect_err("an unprivileged session must be refused");
+    assert!(
+        refused.to_string().contains("Root privileges required"),
+        "unexpected message: {refused}"
+    );
+
+    let entry = only_entry(&audit_path, ActionType::Rollback).await;
+    assert_eq!(entry.entry_result, hardener_state::ActionResult::Failure);
+    assert_eq!(entry.entry_target, "cp-1");
+    assert!(
+        entry.entry_details["error"].starts_with("not privileged on "),
+        "got: {entry:?}"
+    );
+}
+
+/// The same for `checkpoint create`.
+#[tokio::test]
+async fn a_checkpoint_create_refused_at_the_privilege_gate_is_recorded() {
+    let (_dir, logger, audit_path) = trail().await;
+
+    let refused = create(
+        "before-upgrade",
+        OutputFormat::Json,
+        true,
+        Arc::new(hardener_common::executor::MockExecutor::new()),
+        Some(logger),
+    )
+    .await
+    .expect_err("an unprivileged session must be refused");
+    assert!(
+        refused.to_string().contains("Root privileges required"),
+        "unexpected message: {refused}"
+    );
+
+    let entry = only_entry(&audit_path, ActionType::CheckpointCreate).await;
+    assert_eq!(entry.entry_result, hardener_state::ActionResult::Failure);
+    assert_eq!(entry.entry_target, "before-upgrade");
+    assert!(
+        entry.entry_details["error"].starts_with("not privileged on "),
+        "got: {entry:?}"
+    );
+}
