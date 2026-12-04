@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`hardener audit verify` checks the audit log's hash chain (#213).** The
+  code that walks the chain had tests but no command, so nobody could run it
+  without writing Rust. The new command reads your own log, or the file given
+  with `--path`, prints how many entries verified, and exits with status 1
+  when the chain is broken. It names the first line that fails and says why:
+  an edited or reordered entry, a failure entry carrying a detail its hash
+  does not cover, or a line that is not an entry at all. A missing log is an
+  error, and the command does not create one. It refuses `--ssh`, because the
+  log it reads is on this host.
+
 ### Fixed
+
+- **The README no longer says a deleted audit entry does not verify (#213).**
+  That is true for an entry removed from the front or the middle of the log.
+  An entry removed from the end is not detected, because the chain has no
+  expected length and no anchor outside the file. The module's own header has
+  said so since August. The README, `what-is-not-proven.md` and the new
+  command's output now say it too, on a passing run as well as a failing one.
 
 - **A command refused at the privilege gate now reaches the audit log
   (#212).** `hardener apply`, `rollback` and `checkpoint create` stopped with

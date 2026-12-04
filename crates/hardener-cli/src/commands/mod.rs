@@ -1,6 +1,7 @@
 //! CLI subcommand implementations.
 
 pub mod apply;
+pub mod audit;
 pub mod batch;
 pub mod checkpoint;
 pub mod daemon;

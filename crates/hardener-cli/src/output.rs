@@ -633,6 +633,58 @@ pub fn checkpoint_deleted(format: &OutputFormat, id: &hardener_state::Checkpoint
     }
 }
 
+/// Reports what walking an audit log's hash chain found.
+///
+/// Both renderings say that entries removed from the end cannot be seen, on a
+/// pass as well as on a failure: "verified" with no such note reads as
+/// "complete", which the chain cannot promise.
+pub fn audit_chain(
+    format: &OutputFormat,
+    path: &std::path::Path,
+    report: &hardener_state::ChainReport,
+) {
+    match format {
+        OutputFormat::Json => {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "path": path,
+                    "intact": report.is_intact(),
+                    "entries_verified": report.entries,
+                    "first_break": report.first_break.as_ref().map(|found| serde_json::json!({
+                        "line": found.line,
+                        "reason": found.reason.to_string(),
+                    })),
+                    "detects_removal_from_end": false,
+                })
+            );
+        }
+        _ => {
+            match &report.first_break {
+                None => println!(
+                    "{} Audit log verified: {} (entries verified: {})",
+                    "✓".green(),
+                    path.display(),
+                    report.entries
+                ),
+                Some(found) => {
+                    println!(
+                        "{} Audit log does not verify: {}",
+                        "✗".red(),
+                        path.display()
+                    );
+                    println!("  Line {}: {}.", found.line, found.reason);
+                    println!("  Entries ahead of it that verify: {}.", report.entries);
+                }
+            }
+            println!(
+                "  Entries removed from the end of the log cannot be detected. \
+                 Compare the entry count with one you recorded earlier."
+            );
+        }
+    }
+}
+
 /// Reports what a database repair found, and what it removed if it was asked to.
 ///
 /// `removed` is `None` for a run that only looked, which is the default, so the

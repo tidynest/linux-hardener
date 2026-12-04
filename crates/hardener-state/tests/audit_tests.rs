@@ -1,5 +1,5 @@
 use hardener_state::audit::QueryFilter;
-use hardener_state::{ActionResult, ActionType, AuditLogger};
+use hardener_state::{ActionResult, ActionType, AuditLogger, ChainBreak, ChainBreakReason};
 use std::collections::HashMap;
 use tempfile::NamedTempFile;
 
@@ -990,5 +990,160 @@ async fn a_successful_outcome_is_written_as_a_success_entry() {
         AuditLogger::verify_integrity(path_str)
             .await
             .expect("verify")
+    );
+}
+
+// ---- verify_chain says where a log breaks, and why (#213) ----
+
+/// Three entries with a failure in the middle, which hashes differently from
+/// the successes around it. Returns the directory guard and the log's path.
+async fn three_entry_log() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("audit.log");
+    let logger = AuditLogger::new(path.to_str().expect("utf-8 path"))
+        .await
+        .expect("logger");
+    for (target, outcome) in [
+        ("first", Ok(())),
+        ("second", Err("refused".to_string())),
+        ("third", Ok(())),
+    ] {
+        logger
+            .log_outcome(
+                ActionType::Apply,
+                "eric".to_string(),
+                target.to_string(),
+                outcome,
+            )
+            .await
+            .expect("logged");
+    }
+    (dir, path)
+}
+
+/// Rewrites the log through `edit`, which gets the lines and returns the new
+/// ones, then walks the chain.
+async fn chain_after(
+    path: &std::path::Path,
+    edit: impl FnOnce(Vec<String>) -> Vec<String>,
+) -> hardener_state::ChainReport {
+    let lines = std::fs::read_to_string(path)
+        .expect("read")
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let mut text = edit(lines).join("\n");
+    text.push('\n');
+    std::fs::write(path, text).expect("write");
+    AuditLogger::verify_chain(path.to_str().expect("utf-8 path"))
+        .await
+        .expect("the log is readable")
+}
+
+fn broken_at(line: usize, reason: ChainBreakReason) -> Option<ChainBreak> {
+    Some(ChainBreak { line, reason })
+}
+
+/// The control every case below is read against: the untouched log reports
+/// all three entries and no break.
+#[tokio::test]
+async fn an_untouched_log_reports_every_entry_and_no_break() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |lines| lines).await;
+    assert_eq!(report.entries, 3);
+    assert_eq!(report.first_break, None);
+    assert!(report.is_intact());
+}
+
+/// An edited entry is named by its own line, and the count says how many
+/// entries ahead of it still stand.
+#[tokio::test]
+async fn an_edited_entry_is_reported_at_its_own_line() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |mut lines| {
+        let edited = lines[1].replace("second", "2nd");
+        assert_ne!(edited, lines[1], "the replacement actually fired");
+        lines[1] = edited;
+        lines
+    })
+    .await;
+    assert_eq!(report.entries, 1);
+    assert_eq!(
+        report.first_break,
+        broken_at(2, ChainBreakReason::HashMismatch)
+    );
+}
+
+/// Removing the first entry leaves a survivor that no longer follows from the
+/// genesis, so the break is at line 1.
+#[tokio::test]
+async fn an_entry_removed_from_the_front_breaks_the_first_line() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |lines| lines[1..].to_vec()).await;
+    assert_eq!(report.entries, 0);
+    assert_eq!(
+        report.first_break,
+        broken_at(1, ChainBreakReason::HashMismatch)
+    );
+}
+
+/// A line that is not an entry is a break at that line and not an error, so
+/// the operator gets a line number for it too.
+#[tokio::test]
+async fn a_line_that_is_not_an_entry_is_a_break_and_not_an_error() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |mut lines| {
+        lines.insert(2, "not json".to_string());
+        lines
+    })
+    .await;
+    assert_eq!(report.entries, 2);
+    let found = report.first_break.expect("a break");
+    assert_eq!(found.line, 3);
+    assert!(
+        matches!(found.reason, ChainBreakReason::Unreadable(_)),
+        "got: {:?}",
+        found.reason
+    );
+    assert!(
+        !AuditLogger::verify_integrity(path.to_str().expect("utf-8 path"))
+            .await
+            .expect("verify"),
+        "verify_integrity answers false for the same log"
+    );
+}
+
+/// A detail added to a failure entry sits outside its hash, so the hash still
+/// checks out. The shape is what gives it away, and the reason says so.
+#[tokio::test]
+async fn a_detail_added_to_a_failure_is_named_as_unhashed() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |mut lines| {
+        let edited = lines[1].replace(
+            r#""error":"refused""#,
+            r#""approved_by":"security-team","error":"refused""#,
+        );
+        assert_ne!(edited, lines[1], "the replacement actually fired");
+        lines[1] = edited;
+        lines
+    })
+    .await;
+    assert_eq!(report.entries, 1);
+    assert_eq!(
+        report.first_break,
+        broken_at(2, ChainBreakReason::UnhashedDetail)
+    );
+}
+
+/// The limit, pinned so nobody reads an intact report as a complete log: with
+/// the last entry removed the chain still verifies, and only the count moved.
+#[tokio::test]
+async fn an_entry_removed_from_the_end_is_not_detected() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |lines| lines[..2].to_vec()).await;
+    assert_eq!(report.entries, 2);
+    assert!(
+        report.is_intact(),
+        "a prefix of a valid chain is a valid chain"
     );
 }

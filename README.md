@@ -278,6 +278,7 @@ sudo hardener apply --dry-run --all     # Preview hardening without changing any
 sudo hardener apply --all               # Apply all recommended hardening
 sudo hardener checkpoint list           # List rollback checkpoints
 sudo hardener rollback <checkpoint-id>  # Roll back to a checkpoint
+sudo hardener audit verify              # Check the audit log's hash chain
 hardener history list                   # Recent scan sessions
 ```
 
@@ -417,7 +418,11 @@ rollback restores from that checkpoint, taking a fresh one first so the undo is
 itself reversible.
 
 Checkpoints are Ed25519-signed rows in SQLite. The audit log is a hash chain, so
-a deleted or edited entry does not verify.
+an edited or reordered entry does not verify, and neither does a log with
+entries removed from the front. `hardener audit verify` walks the chain and
+names the first line that fails. Entries removed from the end are not
+detected: the chain has no expected length and no anchor outside the file, so
+a shortened log verifies like a whole one.
 
 A checkpoint signature attests to less than it might sound like. The signing
 key is encrypted at rest under a key derived from this host's machine
@@ -545,7 +550,7 @@ hardened host still carries is in [upgrading](docs/guide/upgrading.md).
 ### Tests
 
 ```
-Rust workspace (cargo nextest run --workspace):  2468 passed, 0 failed, 42 skipped
+Rust workspace (cargo nextest run --workspace):  2477 passed, 0 failed, 42 skipped
 ```
 
 The 42 skipped tests need root, a live SSH host, or a specific firewall backend,
