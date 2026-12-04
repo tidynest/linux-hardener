@@ -95,8 +95,8 @@ pub enum PasswordPolicy {
     /// release enforced. Still the default, so an upgrade changes nothing on a
     /// host whose configuration did not ask for a change.
     #[default]
-    #[serde(rename = "benchmark")]
-    Benchmark,
+    #[serde(rename = "classic")]
+    Classic,
     /// NIST SP 800-63B-4: a 15-character minimum, no character-class rules and
     /// no forced periodic change. The dictionary check, lockout and password
     /// history stay.
@@ -109,7 +109,7 @@ impl PasswordPolicy {
     /// lines name the policy, so an operator can search for one in the other.
     pub fn id(self) -> &'static str {
         match self {
-            Self::Benchmark => "benchmark",
+            Self::Classic => "classic",
             Self::Nist80063b => "nist-800-63b",
         }
     }
@@ -117,7 +117,7 @@ impl PasswordPolicy {
 
 impl PluginConfig {
     /// The password policy this section selects, or
-    /// [`PasswordPolicy::Benchmark`] when no source chose one.
+    /// [`PasswordPolicy::Classic`] when no source chose one.
     pub fn password_policy(&self) -> PasswordPolicy {
         self.password_policy.unwrap_or_default()
     }

@@ -4376,7 +4376,7 @@ fn finding_ids(findings: &[hardener_core::plugin::Finding]) -> Vec<&str> {
 /// Naming the default policy outright changes nothing: the findings are the
 /// ones every earlier release produced, word for word.
 #[tokio::test]
-async fn naming_the_benchmark_policy_changes_no_finding() {
+async fn naming_the_classic_policy_changes_no_finding() {
     let ctx = Context::with_executor(Arc::new(insecure_pam_executor()));
     let plugin = PamHardeningPlugin::new();
     let implicit = plugin
@@ -4387,7 +4387,7 @@ async fn naming_the_benchmark_policy_changes_no_finding() {
         .scan(
             &ctx,
             &PluginConfig {
-                password_policy: Some(PasswordPolicy::Benchmark),
+                password_policy: Some(PasswordPolicy::Classic),
                 ..Default::default()
             },
         )
@@ -4413,7 +4413,7 @@ async fn naming_the_benchmark_policy_changes_no_finding() {
             .scan_findings
             .iter()
             .all(|f| !f.finding_description.contains("password policy")),
-        "the benchmark policy's wording is the wording that shipped"
+        "the classic policy's wording is the wording that shipped"
     );
 }
 
@@ -4744,7 +4744,7 @@ async fn an_exception_records_a_departure_an_auditor_accepted() {
 /// `maxclassrepeat = 4`, and either one refuses every passphrase made of
 /// words. Under the NIST policy both are reported, as Low findings that fail
 /// no framework the host meets, and `apply` switches them off with the policy
-/// named on the write. Under the benchmark policy neither is read, as before.
+/// named on the write. Under the classic policy neither is read, as before.
 #[tokio::test]
 async fn the_nist_policy_switches_off_minclass_and_maxclassrepeat_on_a_hardened_host() {
     // login.defs is registered for a backup too, so the apply below does not
@@ -4817,7 +4817,7 @@ async fn the_nist_policy_switches_off_minclass_and_maxclassrepeat_on_a_hardened_
         );
     }
 
-    // The benchmark policy never managed either option, and still does not.
+    // The classic policy never managed either option, and still does not.
     let benchmark = plugin
         .scan(
             &Context::with_executor(Arc::new(hardened_host())),

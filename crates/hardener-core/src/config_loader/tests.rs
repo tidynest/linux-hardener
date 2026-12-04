@@ -374,11 +374,11 @@ fn the_last_source_to_state_a_password_policy_decides_it() {
     );
 
     let mut stated = HardenerConfig::default();
-    stated.pam.password_policy = Some(PasswordPolicy::Benchmark);
+    stated.pam.password_policy = Some(PasswordPolicy::Classic);
     let merged = ConfigLoader::merge_configs(base, stated).expect("the sources merge");
     assert_eq!(
         merged.pam.password_policy(),
-        PasswordPolicy::Benchmark,
+        PasswordPolicy::Classic,
         "the control: a later source that states a policy decides it"
     );
 }

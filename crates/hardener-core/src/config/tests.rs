@@ -439,14 +439,14 @@ fn an_exception_is_honoured_through_the_whole_day_it_names() {
 /// release before the setting existed enforced, so an upgrade changes nothing
 /// on a host whose configuration did not ask for a change.
 #[test]
-fn the_password_policy_defaults_to_benchmark_and_parses_both_spellings() {
+fn the_password_policy_defaults_to_classic_and_parses_both_spellings() {
     assert_eq!(
         PluginConfig::default().password_policy(),
-        PasswordPolicy::Benchmark
+        PasswordPolicy::Classic
     );
 
     for (spelling, expected) in [
-        ("benchmark", PasswordPolicy::Benchmark),
+        ("classic", PasswordPolicy::Classic),
         ("nist-800-63b", PasswordPolicy::Nist80063b),
     ] {
         let config: HardenerConfig =
@@ -470,7 +470,7 @@ fn a_misspelt_password_policy_is_refused_at_parse_time() {
         .expect_err("an unknown policy must not parse");
     let message = error.to_string();
     assert!(
-        message.contains("benchmark") && message.contains("nist-800-63b"),
+        message.contains("classic") && message.contains("nist-800-63b"),
         "the error must list the accepted spellings: {message}"
     );
 }

@@ -243,7 +243,7 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
 /// The finding for a host that breaks the selected policy's own rule for a
 /// directive.
 ///
-/// Under the benchmark policy this is byte for byte the finding every earlier
+/// Under the classic policy this is byte for byte the finding every earlier
 /// release produced, so an operator who changed nothing sees nothing change.
 /// Under the NIST policy it names the policy, and a rule that drops a benchmark
 /// requirement is described as the host not having adopted the policy yet
@@ -259,7 +259,7 @@ fn rule_finding(
     let directive = &policy_directive.rule;
     let name = directive.pam_directive_name;
     let policy_note = match policy {
-        PasswordPolicy::Benchmark => String::new(),
+        PasswordPolicy::Classic => String::new(),
         PasswordPolicy::Nist80063b => format!(" under the {} password policy", policy.id()),
     };
     let (title, impact) = match &policy_directive.relaxation {
