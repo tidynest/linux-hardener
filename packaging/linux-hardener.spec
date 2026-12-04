@@ -1,5 +1,5 @@
 Name:           linux-hardener
-Version:        1.9.1
+Version:        1.10.0
 Release:        1%{?dist}
 Summary:        Linux security automation: scanning, hardening, and rollback
 # OFL-1.1 covers the fonts the binaries embed; %files ships their texts.

@@ -1,7 +1,7 @@
 # Linux Hardener - Data Flow Documentation
 
-**Last Updated**: 2026-11-20
-**Version:** 1.9.1
+**Last Updated**: 2026-12-04
+**Version:** 1.10.0
 
 This document describes the data flow for all major operations in the system.
 
@@ -1574,4 +1574,4 @@ compares the two behaviours, not two separate screens.
 
 ---
 
-**Last Updated**: 2026-11-20
+**Last Updated**: 2026-12-04

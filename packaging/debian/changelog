@@ -1,3 +1,11 @@
+linux-hardener (1.10.0-1) unstable; urgency=medium
+
+  * TODO: the 1.10.0 release notes, mirroring CHANGELOG.md's
+    [1.10.0] section. Fill in before packaging; this is the
+    after-the-tag checklist item.
+
+ -- Eric Jingryd <tidynest@proton.me>  Fri, 04 Dec 2026 15:37:58 +0000
+
 linux-hardener (1.9.1-1) unstable; urgency=medium
 
   * Security: rustls-webpki 0.103.16 and webpki-roots 1.0.11 for

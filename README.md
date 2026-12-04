@@ -536,7 +536,7 @@ and where the two differ this page follows the tree.
 
 ### Releases
 
-**Version**: 1.9.1
+**Version**: 1.10.0
 
 Install a release unless you have a reason not to. Per-release detail is in
 [CHANGELOG.md](CHANGELOG.md), and anything a release fixed that your already
@@ -616,4 +616,4 @@ Project, OpenSSH, ssh-audit and others.
 **Contact**: tidynest@proton.me
 **Repository**: https://github.com/tidynest/linux-hardener
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-04
