@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use hardener_core::{Context, SystemExecutor, executor::host_keys_for};
 use hardener_state::{ActionType, AuditLogger, CheckpointId};
 use hardener_types::RollbackResult;
@@ -11,7 +11,7 @@ use hardener_types::RollbackResult;
 use crate::cli::OutputFormat;
 use crate::output;
 
-use super::privilege::is_privileged;
+use super::privilege::require_privilege;
 use super::state::{get_checkpoint_manager, outcome_of, record_outcome};
 
 pub async fn list(
@@ -46,9 +46,14 @@ pub async fn create(
     executor: Arc<dyn SystemExecutor>,
     logger: Option<AuditLogger>,
 ) -> Result<()> {
-    if !is_privileged(executor.as_ref()).await {
-        bail!("Root privileges required to create checkpoints.");
-    }
+    require_privilege(
+        executor.as_ref(),
+        logger.as_ref(),
+        ActionType::CheckpointCreate,
+        name.to_string(),
+        "Root privileges required to create checkpoints.",
+    )
+    .await?;
 
     create_with(
         get_checkpoint_manager().await?,
@@ -199,9 +204,14 @@ pub async fn rollback(
     executor: Arc<dyn SystemExecutor>,
     logger: Option<AuditLogger>,
 ) -> Result<()> {
-    if !is_privileged(executor.as_ref()).await {
-        bail!("Root privileges required to rollback changes.");
-    }
+    require_privilege(
+        executor.as_ref(),
+        logger.as_ref(),
+        ActionType::Rollback,
+        checkpoint_id.to_string(),
+        "Root privileges required to rollback changes.",
+    )
+    .await?;
 
     rollback_with(
         get_checkpoint_manager().await?,

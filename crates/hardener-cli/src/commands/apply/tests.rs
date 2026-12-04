@@ -276,3 +276,71 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
         "the trail must still verify after a failed apply"
     );
 }
+
+/// `apply` refused at the privilege gate used to file nothing, while `batch
+/// apply --execute` recorded the same refusal (#212). A bare `MockExecutor`
+/// answers neither probe, so the gate refuses before any plugin is chosen.
+///
+/// The dry run beside it is the control that must stay green: it never
+/// reaches the gate, so it files nothing whatever the gate does.
+#[tokio::test]
+async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("audit.log");
+    let path_str = path.to_str().expect("utf-8 path");
+    let executor = Arc::new(MockExecutor::new());
+
+    // Naming no plugin and not `--all` stops a dry run at the next check,
+    // before anything could be validated or filed.
+    let logger = AuditLogger::new(path_str).await.expect("logger");
+    run(
+        &[],
+        false,
+        true,
+        OutputFormat::Json,
+        true,
+        None,
+        executor.clone(),
+        Some(logger),
+    )
+    .await
+    .expect_err("no plugin was named");
+    let all = hardener_state::audit::QueryFilter::new;
+    assert!(
+        AuditLogger::query(path_str, all())
+            .await
+            .expect("query")
+            .is_empty(),
+        "a dry run never reaches the gate"
+    );
+
+    let logger = AuditLogger::new(path_str).await.expect("logger");
+    run(
+        &[],
+        true,
+        false,
+        OutputFormat::Json,
+        true,
+        None,
+        executor.clone(),
+        Some(logger),
+    )
+    .await
+    .expect_err("an unprivileged session must be refused");
+
+    let entries = AuditLogger::query(path_str, all()).await.expect("query");
+    assert_eq!(entries.len(), 1, "exactly one entry, got: {entries:?}");
+    assert_eq!(entries[0].entry_action_type, ActionType::Apply);
+    assert_eq!(
+        entries[0].entry_result,
+        hardener_state::ActionResult::Failure
+    );
+    assert_eq!(
+        entries[0].entry_target,
+        format!("apply @ {}", executor.description())
+    );
+    assert!(
+        entries[0].entry_details["error"].starts_with("not privileged on "),
+        "got: {entries:?}"
+    );
+}

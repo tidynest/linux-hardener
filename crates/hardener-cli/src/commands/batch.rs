@@ -1,6 +1,6 @@
 //! `hardener batch scan`: scan many remote hosts concurrently.
 
-use super::privilege::is_privileged;
+use super::privilege::{is_privileged, refusal_reason};
 use super::state::{get_checkpoint_manager, record_outcome};
 use crate::cli::OutputFormat as CliOutputFormat;
 use crate::commands::daemon::load_scheduler_config;
@@ -1631,7 +1631,7 @@ async fn apply_one(
             }
         };
     if execute && !is_privileged(exec.as_ref()).await {
-        let error = format!("not privileged on {target} (need uid 0 or passwordless sudo)");
+        let error = refusal_reason(&target);
         return ApplyOutcome {
             name: profile.name,
             target,
@@ -1768,9 +1768,7 @@ async fn rollback_one(
             Err(e) => return fail_with(e.to_string()),
         };
     if execute && !is_privileged(exec.as_ref()).await {
-        return fail_with(format!(
-            "not privileged on {target} (need uid 0 or passwordless sudo)"
-        ));
+        return fail_with(refusal_reason(&target));
     }
 
     let host_keys = host_keys_for(exec.as_ref());
