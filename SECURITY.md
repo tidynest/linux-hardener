@@ -19,10 +19,11 @@ or older carries a High-severity data-loss defect. **Upgrade rather than pin.**
 
 The `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) opens with a `Security`
 heading, and entries under it describe defects present in the newest release.
-Read it before deploying: at the time of writing it carries firewall findings
-affecting every release up to and including 1.5.1, each with the command an
-operator can run to check whether their own host is affected. A fix that is on
-`main` but not yet tagged protects nobody who installed from a package.
+Read it before deploying. Each entry names the releases it affects and, where
+there is one, the command an operator can run to check their own host. The
+section is empty right after a release and fills again as fixes land. A fix
+that is on `main` but not yet tagged protects nobody who installed from a
+package.
 
 ## Reporting a Vulnerability
 
@@ -265,7 +266,7 @@ correct; the refusal above is what protects a rollback that reads one.**
 The entries below concern **dependencies**, not this project's own code. For
 advisories against this project, see the section above.
 
-### RUSTSEC-2026-0459 (bundled SQLite) - Fixed after 1.9.1
+### RUSTSEC-2026-0459 (bundled SQLite) - Fixed in 1.10.0
 
 **What it is.** SQLite before 3.54.0 can hand back uninitialised memory when it
 opens a database together with a `-wal` (write-ahead log) file whose page size
@@ -278,9 +279,9 @@ not change them.
 **The fix.** The workspace now builds on `sqlx` 0.9.1 and `libsqlite3-sys`
 0.40.0, which bundles SQLite 3.54.1. No earlier `sqlx` release accepted a fixed
 `libsqlite3-sys`, so the advisory was accepted in `.cargo/audit.toml` and
-`deny.toml` until 0.9.1 came out; both entries are gone now. The fix reaches a
-host only through a release built from this tree, so until one is out, every
-installed binary still carries SQLite 3.46.0.
+`deny.toml` until 0.9.1 came out; both entries are gone now. Release 1.10.0 is
+the first one built from that tree. An installed 1.9.1 or older binary still
+carries SQLite 3.46.0 until it is upgraded.
 [Issue #188](https://github.com/tidynest/linux-hardener/issues/188) tracked the
 upgrade.
 
@@ -305,9 +306,8 @@ file can be one you, the desktop user, are able to write, in two ways:
 So software running as your user could choose, and plant, the pair a root scan
 opens. Whether memory leaked that way could be read back has not been tested.
 
-**What to do.** Upgrade to the first release that carries the fix. Until you
-can, on a machine where software you do not fully trust runs under your
-desktop account:
+**What to do.** Upgrade to 1.10.0 or newer. Until you can, on a machine where
+software you do not fully trust runs under your desktop account:
 
 - Run the desktop's deep scan with the config field empty, or with a file under
   `/etc/linux-hardener/`. pkexec gives the root CLI root's own home and does not
