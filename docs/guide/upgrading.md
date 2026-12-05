@@ -23,7 +23,7 @@ The full per-release history is in [CHANGELOG.md](../../CHANGELOG.md).
 - [1.5.0 and earlier: rollback did not restore systemd unit files](#150-and-earlier-rollback-did-not-restore-systemd-unit-files)
 - [1.5.1 and earlier: the package and the project are renamed](#151-and-earlier-the-package-and-the-project-are-renamed)
 - [1.5.1 and earlier: a remote checkpoint was filed under an account you never named](#151-and-earlier-a-remote-checkpoint-was-filed-under-an-account-you-never-named)
-- [1.9.1 and earlier: password expiry or lockout switched off read as compliant](#191-and-earlier-password-expiry-or-lockout-switched-off-read-as-compliant)
+- [1.10.0 and earlier: password expiry or lockout switched off read as compliant](#1100-and-earlier-password-expiry-or-lockout-switched-off-read-as-compliant)
 
 ---
 
@@ -340,7 +340,7 @@ have stays valid and verifiable. Only its filing moved.
 
 ---
 
-## 1.9.1 and earlier: password expiry or lockout switched off read as compliant
+## 1.10.0 and earlier: password expiry or lockout switched off read as compliant
 
 **Affects** hosts whose `/etc/login.defs` sets `PASS_MAX_DAYS` to `-1` or `0`,
 or whose `/etc/security/faillock.conf` (or a `pam_faillock.so` line in the PAM
