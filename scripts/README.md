@@ -1,6 +1,6 @@
 # Project Scripts
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-05
 
 This directory contains utility scripts for the Linux Hardening Tool project.
 
