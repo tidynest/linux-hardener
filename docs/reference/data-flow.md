@@ -849,7 +849,9 @@ The audit log uses a hash chain for tamper detection:
 └─────────────────┘     └─────────────────┘     └─────────────────┘
 ```
 
-If any entry is modified, the hash chain breaks and tampering is detected.
+If the hashed part of any entry is modified, the chain breaks at that entry.
+Two things are outside it: entries removed from the end of the log, and the
+fraction of a second in the timestamp of an entry written by 1.10.0 or earlier.
 
 **Modification is detected; truncation of the tail is not.** Verification starts
 from the `0x00 * 32` genesis above and stops at end-of-file, holding no expected

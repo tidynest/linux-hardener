@@ -1074,6 +1074,61 @@ async fn an_edited_entry_is_reported_at_its_own_line() {
     );
 }
 
+/// Swaps the fraction of a line's timestamp for `fraction`, leaving the whole
+/// second alone.
+fn with_fraction(line: &str, fraction: &str) -> String {
+    let key = r#""entry_timestamp":""#;
+    let start = line.find(key).expect("a timestamp") + key.len();
+    let end = start + line[start..].find('"').expect("a closing quote");
+    let whole = line[start..end]
+        .split(['.', 'Z'])
+        .next()
+        .expect("the seconds");
+    format!("{}{whole}.{fraction}Z{}", &line[..start], &line[end..])
+}
+
+/// The fraction of a second is part of what an entry records, so editing it
+/// alone breaks the chain at that line. Line 1 is a success and line 2 a
+/// failure, which hash through different tuples.
+#[tokio::test]
+async fn a_subsecond_edit_to_a_timestamp_is_reported_at_its_own_line() {
+    for index in [0, 1] {
+        let (_dir, path) = three_entry_log().await;
+        let report = chain_after(&path, |mut lines| {
+            let edited = with_fraction(&lines[index], "000000001");
+            assert_ne!(edited, lines[index], "the replacement actually fired");
+            lines[index] = edited;
+            lines
+        })
+        .await;
+        assert_eq!(
+            report.first_break,
+            broken_at(index + 1, ChainBreakReason::HashMismatch)
+        );
+    }
+}
+
+/// The limit, pinned: an entry written up to 1.10.0 hashed the whole second
+/// only, so its fraction can still be edited and the line still verifies.
+/// Nothing can close this for a log that already exists.
+#[tokio::test]
+async fn a_subsecond_edit_to_an_entry_hashed_by_the_second_is_not_detected() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("audit.log");
+    let edited = with_fraction(V1_5_1_SUCCESS_ENTRY, "000000001");
+    assert_ne!(
+        edited, V1_5_1_SUCCESS_ENTRY,
+        "the replacement actually fired"
+    );
+    std::fs::write(&path, format!("{edited}\n")).expect("write fixture");
+
+    let report = AuditLogger::verify_chain(path.to_str().expect("utf-8 path"))
+        .await
+        .expect("the log is readable");
+    assert_eq!(report.entries, 1);
+    assert!(report.is_intact(), "the fraction is outside a 1.5.1 hash");
+}
+
 /// Removing the first entry leaves a survivor that no longer follows from the
 /// genesis, so the break is at line 1.
 #[tokio::test]

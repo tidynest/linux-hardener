@@ -113,6 +113,9 @@ This tool is designed to harden systems against common attack vectors, but is **
      entries left it returning `true`; deleting the first returned `false`,
      because the survivor no longer links to the genesis. An operator who needs
      the record of what the tool last did has to protect the file
+   - An entry written by 1.10.0 or earlier hashed its timestamp as whole
+     seconds, so the fraction of a second in it can be edited and the log still
+     verifies. Later entries hash the full timestamp. Measured 2026-12-05
    - When not running as root the log is written to
      `~/.local/share/linux-hardener/audit.log`, **where the same user the
      entries describe can rewrite the chain from genesis**. The root path

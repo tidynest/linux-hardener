@@ -574,8 +574,14 @@ or widened without that test changing. The command prints the number of
 entries it verified, and comparing that with a count kept somewhere the log's
 owner cannot rewrite is the only check available today. An unprivileged run
 also writes its log under the user's own data directory, where that user can
-rewrite the whole chain from the start. Until 1.10.0 the README said a deleted
-entry does not verify, with no exception for the end of the log.
+rewrite the whole chain from the start. Up to and including 1.10.0 the README
+said a deleted entry does not verify, with no exception for the end of the log.
+
+**Nor can it vouch for the fraction of a second in an older entry.** Releases
+up to 1.10.0 hashed each timestamp as whole seconds, so in an entry they wrote
+the digits after the decimal point can be edited and the log still verifies.
+Later entries hash the full timestamp. Old ones cannot be rehashed, and a test,
+`a_subsecond_edit_to_an_entry_hashed_by_the_second_is_not_detected`, pins it.
 
 **Extending the oracle to the remaining plugins is tracked as
 [issue #47](https://github.com/tidynest/linux-hardener/issues/47).** Read it for

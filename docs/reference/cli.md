@@ -516,6 +516,12 @@ file, so a shortened log verifies like a whole one. The printed entry count is
 the only hint: compare it with a count you recorded earlier. Both the text and
 the JSON output say this on every run, a passing one included.
 
+**It cannot detect an edit to the fraction of a second in an entry written by
+1.10.0 or earlier.** Those releases hashed each timestamp as whole seconds.
+Entries written since hash the full timestamp, and the command accepts both
+forms so that an existing log keeps verifying. The output does not say which
+form an entry used.
+
 With `--format json` the output has `path`, `intact`, `entries_verified`,
 `first_break` (`null`, or an object with `line` and `reason`) and
 `detects_removal_from_end`, which is always `false`.
