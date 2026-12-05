@@ -1,6 +1,6 @@
 # Upgrading
 
-**Last Updated**: 2026-11-30
+**Last Updated**: 2026-12-05
 
 Some releases fixed defects that a hardened host keeps carrying after the
 upgrade. Installing a newer version repairs the tool, not the system it already
