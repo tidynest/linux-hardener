@@ -169,6 +169,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still records nothing. An unprivileged local run can only write to its own
   log, as before, so this gives nobody a way into root's trail.
 
+- **The SSH plugin reads Gentoo's `sshd_config` (#185).** Gentoo's file
+  includes its drop-ins near its end with
+  `Include "/etc/ssh/sshd_config.d/*.conf"`, quoted, and sshd drops the
+  quotes. The plugin kept them, read the pattern as a relative path, and could
+  not list `/etc/ssh/"/etc/ssh/sshd_config.d`, so on a stock Gentoo host the
+  scan reported every SSH check as unchecked and the apply refused to run.
+  `Include` lines are now split the way sshd splits them, quotes, escapes and
+  a trailing comment included.
+- **The `sshd -t` check reads the new SSH drop-in, not the copy it replaces
+  (#185).** The candidate was the new body of `00-hardener.conf` pasted ahead
+  of the main file, whose `Include` then read the old copy on disk as well. A
+  rewrite that drops a directive was checked with the dropped value still in
+  force behind it, and on openSUSE a stale `KbdInteractiveAuthentication no`
+  made `sshd -t` refuse the very apply that would have removed it. The
+  candidate now names the drop-in files one by one in sshd's own order, with
+  the new body staged where `00-hardener.conf` sorts.
+- **A remote connect that stops at a password prompt says so (#185).** A host
+  that accepts the key and then asks for keyboard-interactive ends the login
+  with `Permission denied (keyboard-interactive)`, and the error told the
+  operator to load a key that had already worked. It now names the second
+  factor and the two ways round it.
+
 ## [1.10.0] - 2026-12-04
 
 ### Added
@@ -276,28 +298,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an `OnCalendar` expression that names no time zone. The packaged timer, the generated one, the `systemd` help and
   the documents now say so. No firing time changed, and no default or parsing
   changed either.
-
-- **The SSH plugin reads Gentoo's `sshd_config` (#185).** Gentoo's file
-  includes its drop-ins near its end with
-  `Include "/etc/ssh/sshd_config.d/*.conf"`, quoted, and sshd drops the
-  quotes. The plugin kept them, read the pattern as a relative path, and could
-  not list `/etc/ssh/"/etc/ssh/sshd_config.d`, so on a stock Gentoo host the
-  scan reported every SSH check as unchecked and the apply refused to run.
-  `Include` lines are now split the way sshd splits them, quotes, escapes and
-  a trailing comment included.
-- **The `sshd -t` check reads the new SSH drop-in, not the copy it replaces
-  (#185).** The candidate was the new body of `00-hardener.conf` pasted ahead
-  of the main file, whose `Include` then read the old copy on disk as well. A
-  rewrite that drops a directive was checked with the dropped value still in
-  force behind it, and on openSUSE a stale `KbdInteractiveAuthentication no`
-  made `sshd -t` refuse the very apply that would have removed it. The
-  candidate now names the drop-in files one by one in sshd's own order, with
-  the new body staged where `00-hardener.conf` sorts.
-- **A remote connect that stops at a password prompt says so (#185).** A host
-  that accepts the key and then asks for keyboard-interactive ends the login
-  with `Permission denied (keyboard-interactive)`, and the error told the
-  operator to load a key that had already worked. It now names the second
-  factor and the two ways round it.
 - **The packages carry the licences of the fonts the binaries embed.** The
   PDF report embeds Noto Sans and the desktop embeds Martian Mono and IBM Plex
   Sans, all three under the SIL Open Font License 1.1, which requires its text
