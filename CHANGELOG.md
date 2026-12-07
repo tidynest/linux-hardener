@@ -123,6 +123,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still records nothing. An unprivileged local run can only write to its own
   log, as before, so this gives nobody a way into root's trail.
 
+### Security
+
+- **`serde_json` moves from 1.0.145 to 1.0.157 for RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650.** The first is `RawValue` skipping JSON validation when
+  it is read out of a map, and no workspace crate uses `RawValue`. The second
+  is a stack overflow when untrusted input is parsed into an untyped `Value`.
+  Which of the project's JSON inputs go through `Value` was not audited, so
+  the upgrade is the answer for both. The workspace manifest now asks for
+  1.0.157 so an older version cannot come back, and the detached fuzz
+  lockfile moves from 1.0.151. `ryu` leaves `serde_json`'s dependencies and
+  `zmij` 1.0.23 arrives in its place.
+
 ## [1.10.0] - 2026-12-04
 
 ### Added
@@ -8603,4 +8615,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [0.2.0]: https://github.com/tidynest/linux-hardener/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tidynest/linux-hardener/releases/tag/v0.1.0
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-07
