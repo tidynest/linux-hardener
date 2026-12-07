@@ -91,6 +91,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An audit entry's hash now covers its whole timestamp.** Every release up
+  to 1.10.0 hashed the timestamp as whole seconds and stored it with its
+  fraction, so the fraction could be edited and `hardener audit verify` still
+  passed. New entries hash the timestamp as stored. Existing logs keep
+  verifying, because the check accepts both forms, and in entries written
+  before this change the fraction stays unprotected: they cannot be rehashed.
 - **Password expiry or lockout switched off no longer reads as compliant
   (#190).** `PASS_MAX_DAYS -1` disables expiry and `0` expires every password
   as soon as it is set, and faillock's `deny = 0` disables lockout. All three

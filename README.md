@@ -425,7 +425,9 @@ an edited or reordered entry does not verify, and neither does a log with
 entries removed from the front. `hardener audit verify` walks the chain and
 names the first line that fails. Entries removed from the end are not
 detected: the chain has no expected length and no anchor outside the file, so
-a shortened log verifies like a whole one.
+a shortened log verifies like a whole one. An entry written by 1.10.0 or
+earlier also leaves the fraction of a second in its timestamp outside the
+hash, so that fraction can be edited unseen.
 
 A checkpoint signature attests to less than it might sound like. The signing
 key is encrypted at rest under a key derived from this host's machine
@@ -553,7 +555,7 @@ hardened host still carries is in [upgrading](docs/guide/upgrading.md).
 ### Tests
 
 ```
-Rust workspace (cargo nextest run --workspace):  2602 passed, 0 failed, 42 skipped
+Rust workspace (cargo nextest run --workspace):  2606 passed, 0 failed, 42 skipped
 ```
 
 The 42 skipped tests need root, a live SSH host, or a specific firewall backend,
@@ -624,4 +626,4 @@ Project, OpenSSH, ssh-audit and others.
 **Contact**: tidynest@proton.me
 **Repository**: https://github.com/tidynest/linux-hardener
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-07

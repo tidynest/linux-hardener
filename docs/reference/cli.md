@@ -516,6 +516,12 @@ file, so a shortened log verifies like a whole one. The printed entry count is
 the only hint: compare it with a count you recorded earlier. Both the text and
 the JSON output say this on every run, a passing one included.
 
+**It cannot detect an edit to the fraction of a second in an entry written by
+1.10.0 or earlier.** Those releases hashed each timestamp as whole seconds.
+Entries written since hash the full timestamp, and the command accepts both
+forms so that an existing log keeps verifying. The output does not say which
+form an entry used.
+
 With `--format json` the output has `path`, `intact`, `entries_verified`,
 `first_break` (`null`, or an object with `line` and `reason`) and
 `detects_removal_from_end`, which is always `false`.
@@ -1340,4 +1346,4 @@ hardener history export <SESSION_ID> [FLAGS]
 | `SESSION_ID` | UUID of the session to export | |
 | `-o`, `--output <FILE>` | Output file path. JSON is the only document this command produces, so a path ending in one of the report formats this tool renders elsewhere (`.csv`, `.htm`, `.html`, `.pdf`, `.txt`) is refused rather than filled with JSON. Any other path is written as given, including one with no extension and one whose name merely contains dots, such as `backups.2026.08.03` | `session-<first 8 chars of id>.json` |
 
-**Last Updated**: 2026-12-04
+**Last Updated**: 2026-12-07
