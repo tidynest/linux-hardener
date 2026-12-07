@@ -18,6 +18,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not cover, or a line that is not an entry at all. A missing log is an
   error, and the command does not create one. It refuses `--ssh`, because the
   log it reads is on this host.
+- **The PAM plugin checks how new passwords are hashed (#191).** Nothing
+  looked at `ENCRYPT_METHOD` before, so a host hashing passwords with MD5, or
+  with DES, which keeps only the first eight characters, scanned clean. Three
+  new directives judge it: `ENCRYPT_METHOD`, held to `YESCRYPT` where the
+  host's `pam_unix`, the `libcrypt` it links against (`libcrypt.so.2` on
+  Fedora, RHEL and Arch, `libcrypt.so.1` elsewhere) and shadow all support it
+  and FIPS mode is off, and to `SHA512` otherwise; `YESCRYPT_COST_FACTOR`, at
+  least 5; and `SHA_CRYPT_MIN_ROUNDS`, at least 100000 where new passwords are
+  SHA-512. The scan reads both places that decide it, `/etc/login.defs` and
+  the `pam_unix` password lines of the PAM stack, which override it, and
+  reports the weaker. The stack lines are read from the shared files and from
+  the `passwd`, `chpasswd` and `newusers` services, each where Linux-PAM looks
+  for it (`/etc/pam.d`, then `/usr/lib/pam.d`, where openSUSE installs
+  `common-password`, then `/usr/etc/pam.d`). `apply` writes `login.defs` only
+  and reports a stack line that overrides it as a manual step, as it already
+  does for `deny` and `remember`. A host already on yescrypt is never moved
+  down, and a host that cannot confirm yescrypt is never moved to it: every
+  shadow before 4.20.0 falls back to DES for a method it was built without,
+  and RHEL 9's is built without yescrypt. A host on salted SHA-512 that would
+  be moved to yescrypt gets a Low finding with no compliance mapping, because
+  SHA-512 is what the DISA STIGs require. A raised cost is accepted only where
+  ten simultaneous password checks fit in half the host's memory; one that
+  does not is refused once and is never written or offered as a `rounds=` step
+  for the stack, which on Linux-PAM before 1.6.0 is what every user's password
+  gets, and the plan raises the host to the largest cost it can carry
+  instead, never less than 5. The default stays at 5 (16 MiB, about 20 ms),
+  the cost libxcrypt, shadow and `pam_unix` all use when nothing names one,
+  because a cost of 11 (1 GiB per check) makes every simultaneous password
+  check claim a gigabyte and rejects correct passwords on a host that cannot
+  spare it.
+- **The scan reports a yescrypt cost the host's memory cannot carry (#191).**
+  The cost check only asks whether a cost is high enough and `apply` never
+  lowers one, so a small VM given the 1 GiB of cost 11 by hand scanned clean.
+  `pam-yescrypt-cost-memory` reports the highest cost on any path when it is
+  above 5 and above what the memory guard allows, as a Medium advisory with no
+  compliance mapping. A cost chosen on purpose is accepted with
+  `[pam.exceptions.YESCRYPT_COST_FACTOR]`.
+- **The scan counts stored passwords that still use an older scheme (#191).**
+  A stored hash keeps its algorithm until the password is set again, whatever
+  the configuration says. `pam-stored-password-hashes` counts those accounts
+  by scheme name only: `/etc/shadow` is read in the target's own shell and no
+  hash, salt or user name leaves it. The finding is read-only, needs root, and
+  says how to list the accounts on the host itself.
+- **The PAM plugin can enforce NIST SP 800-63B-4 instead of character classes
+  and a 90-day expiry (#190).** `[pam] password_policy = "nist-800-63b"` raises
+  `minlen` to 15, sets the four libpwquality credits to 0, so no digit, capital
+  or symbol is demanded and none shortens the minimum, switches `minclass` and
+  `maxclassrepeat` off, since either one at 4, as the CIS and STIG benchmarks
+  set them, refuses every passphrase made of words, and writes
+  `PASS_MAX_DAYS 99999`, so new accounts are not made to change their password
+  on a schedule. Lockout, password history and the minimum age stay as they
+  were, and libpwquality's dictionary check is left as the host has it. Once
+  `apply` has run, a passphrase made of plain words, which the old rules refused
+  for lacking a digit, is accepted, apart from the occasional phrase
+  libpwquality's dictionary check refuses, wherever the PAM stack loads
+  `pam_pwquality.so` and sets no composition rule on that line itself. The
+  default stays `"classic"`, the rules every earlier release enforced, so
+  nothing changes on a host whose configuration does not ask for it. The report
+  stays honest about the choice: a CIS, DISA STIG or PCI DSS control whose rule
+  the policy drops reads Fail, through an Info finding that names the policy,
+  and an auditor's accepted deviation is recorded as an ordinary exception,
+  which, being keyed by directive, lists it under the CIS and DISA STIG
+  controls as well as PCI DSS. The
+  NIST SP 800-53, NIST SP 800-171 and FedRAMP controls do not fail for it,
+  because their current texts require neither a password lifetime nor
+  composition rules. A value that meets neither policy, such as
+  `PASS_MAX_DAYS 0`, is one ordinary finding that fails every control. Every
+  write that relaxes a rule the host had names the policy, in `apply` and in
+  the dry run. The key is refused in any section but `[pam]`, and a value the
+  tool does not know stops the configuration loading.
 
 ### Fixed
 
@@ -27,6 +97,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passed. New entries hash the timestamp as stored. Existing logs keep
   verifying, because the check accepts both forms, and in entries written
   before this change the fraction stays unprotected: they cannot be rehashed.
+- **Password expiry or lockout switched off no longer reads as compliant
+  (#190).** `PASS_MAX_DAYS -1` disables expiry and `0` expires every password
+  as soon as it is set, and faillock's `deny = 0` disables lockout. All three
+  scored as stricter than the baseline, because a smaller number counted as
+  stricter all the way down, so a host with expiry or lockout off passed every
+  control the check maps to. An override of `PASS_MAX_DAYS = "-1"` or
+  `deny = "0"` in `config.toml` was even written to the host as a tightening.
+  Only a positive number now counts as a working limit for these two
+  directives, the way `maxrepeat = 0` is already treated. Such a host gains a
+  finding on its next scan and `apply` writes the baseline, while a stricter
+  positive value is still kept. The upgrading guide has a section on checking
+  a host.
+
 - **The README no longer says a deleted audit entry does not verify (#213).**
   That is true for an entry removed from the front or the middle of the log.
   An entry removed from the end is not detected, because the chain has no
