@@ -15,6 +15,11 @@
 //! and verification accepts both forms because a released log cannot be
 //! rehashed. Measured 2026-12-05, pinned by two tests in `audit_tests.rs`.
 //!
+//! A key added to a line beside the entry's own fields is not detected
+//! either. The parser drops a key it does not know, so the line hashes as it
+//! did before. Nothing here reads such a key back, but a person reading the
+//! file sees it. Measured 2026-12-07, pinned in `audit_tests.rs`.
+//!
 //! Protecting the tail is the deployment's job, not this module's: as root the
 //! log sits in a 0700 directory, but an unprivileged run writes it under the
 //! user's own data directory, where the user the entries describe can rewrite
