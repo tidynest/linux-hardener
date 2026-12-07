@@ -29,7 +29,7 @@ const BADGES = [
   { file: 'rust',     label: 'rust',     message: '1.94+',      color: TEAL,       logo: 'rust' },
   { file: 'aur',      label: 'AUR',      message: '1.10.0',     color: TEAL,       logo: 'archlinux' },
   { file: 'platform', label: 'platform', message: 'Linux',      color: TEAL,       logo: 'linux' },
-  { file: 'tests',    label: 'tests',    message: '2481+',      color: TEAL_TESTS },
+  { file: 'tests',    label: 'tests',    message: '2606+',      color: TEAL_TESTS },
 ]
 
 fs.mkdirSync(OUT, { recursive: true })
