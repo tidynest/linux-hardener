@@ -131,13 +131,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **`serde_json` moves from 1.0.145 to 1.0.157.** Two advisories published on
-  2026-12-06 cover the older version: RUSTSEC-2026-0649, where a `RawValue`
-  read from a map skips JSON validation, and RUSTSEC-2026-0650, where parsing
-  a `Value` from untrusted input can overflow the stack. Whether either is
-  reachable in this tool was not checked. The update is in `Cargo.lock` and
-  `fuzz/Cargo.lock` only. In the first it brings in `zmij`, which replaces
-  `ryu` for writing floats.
+- **`serde_json` moves from 1.0.145 to 1.0.157 for RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650.** The first is `RawValue` skipping JSON validation when
+  it is read out of a map, and no workspace crate uses `RawValue`. The second
+  is a stack overflow when untrusted input is parsed into an untyped `Value`.
+  Which of the project's JSON inputs go through `Value` was not audited, so
+  the upgrade is the answer for both. The workspace manifest now asks for
+  1.0.157 so an older version cannot come back, and the detached fuzz
+  lockfile moves from 1.0.151. `ryu` leaves `serde_json`'s dependencies and
+  `zmij` 1.0.23 arrives in its place.
 
 ## [1.10.0] - 2026-12-04
 
