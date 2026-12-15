@@ -150,6 +150,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An audit apply whose load failed is retried by the next run (#211).** The
+  apply loaded the rules only when it had changed a file. A run whose
+  `augenrules --load` failed had already written the files, so every later
+  run found them correct, loaded nothing and reported "no changes needed",
+  while the kernel kept the old rules and the scan went on raising them with
+  the apply as its remedy. Measured on an Arch VM: after one failed load the
+  second run reported clean with `auditctl -l` printing "No rules" and the
+  scan raising all 22. A run that changes no file now reads `auditctl -l`
+  and loads the files when the kernel is behind them: a category the rules
+  file holds with no loaded rule carrying its key, or a loaded `never,task`
+  rule that no rules file holds any more. These are the scan's own two
+  questions. The change names what the kernel lacked, and a load that exits
+  0 and leaves the kernel behind fails the run. `apply --dry-run` already
+  said "Add 22 audit-rules" on such a host, a line the apply then did not
+  keep, and it now names a load made for a `never,task` rule as well. Where the list cannot be read, as in a container or without
+  root, nothing is loaded, as before. A kernel locked with `-e 2` is still a
+  skipped change that names the reboot, and the run after it now says so
+  again where it used to say nothing. A rule that drifted inside a category
+  whose key is still loaded is not seen, by this or by the scan.
 - **An audit entry's hash now covers its whole timestamp.** Every release up
   to 1.10.0 hashed the timestamp as whole seconds and stored it with its
   fraction, so the fraction could be edited and `hardener audit verify` still

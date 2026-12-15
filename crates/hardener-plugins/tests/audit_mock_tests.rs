@@ -1851,21 +1851,39 @@ fn wrote_the_rules_file(executor: &MockExecutor) -> bool {
         .any(|(path, _)| path.to_str() == Some(RULES_FILE))
 }
 
-/// A mock whose successful `mkdir -p` actually creates the directory.
+/// A mock host on which a command that succeeded changes what the host
+/// answers afterwards.
 ///
-/// A plain `MockExecutor` answers `file_metadata` from a registry no command
-/// ever touches, so a checkpoint taken after the mkdir records the directory
-/// absent exactly as one taken before it would: the fixture cannot tell the two
-/// placements apart, and an ordering test written on it passes either way. Here
-/// the mkdir writes into the same virtual host the capture then reads, which is
-/// what the real `mkdir` does, so the stored checkpoint row answers the ordering
-/// question by itself.
-struct MkdirCreatesTheDirectory {
+/// A plain `MockExecutor` answers every question from a registry no command
+/// ever touches, so it cannot tell "asked before the command" from "asked
+/// after it", and a test about that order passes either way. What a command
+/// changes is the test's to say, through `react`: a `mkdir` that creates a
+/// directory, or an `augenrules --load` that puts rules in the kernel (#211).
+struct HostThatReacts {
     inner: Arc<MockExecutor>,
+    /// Called after each command that exited 0, with the host to change.
+    react: fn(&MockExecutor, &str, &[&str]),
+}
+
+/// A `mkdir -p` that exited 0 has created the directory, so the mock's
+/// filesystem has to show it from here on.
+///
+/// Without this a checkpoint taken after the mkdir records the directory
+/// absent exactly as one taken before it would. Here the mkdir writes into
+/// the same virtual host the capture then reads, which is what the real
+/// `mkdir` does, so the stored checkpoint row answers the ordering question by
+/// itself.
+fn mkdir_creates_the_directory(host: &MockExecutor, program: &str, args: &[&str]) {
+    if program == "mkdir"
+        && let Some(dir) = args.iter().find(|arg| arg.starts_with('/'))
+    {
+        // A clone shares the registry, so this lands on the same virtual host.
+        let _ = host.clone().with_directory(dir);
+    }
 }
 
 #[async_trait::async_trait]
-impl SystemExecutor for MkdirCreatesTheDirectory {
+impl SystemExecutor for HostThatReacts {
     fn description(&self) -> String {
         self.inner.description()
     }
@@ -1920,17 +1938,9 @@ impl SystemExecutor for MkdirCreatesTheDirectory {
 
     async fn execute_command(&self, program: &str, args: &[&str]) -> anyhow::Result<CommandOutput> {
         let output = self.inner.execute_command(program, args).await?;
-
-        // A `mkdir -p` that exited 0 has created the directory, so the mock's
-        // filesystem has to show it from here on. A clone shares the registry
-        // with `inner`, so this registration lands on the same virtual host.
-        if program == "mkdir"
-            && output.success()
-            && let Some(dir) = args.iter().find(|arg| arg.starts_with('/'))
-        {
-            let _ = (*self.inner).clone().with_directory(dir);
+        if output.success() {
+            (self.react)(&self.inner, program, args);
         }
-
         Ok(output)
     }
 }
@@ -1956,8 +1966,9 @@ async fn audit_apply_creates_the_rules_directory_before_the_checkpoint_captures_
         &["-p", RULES_DIR],
         command_output("", 0),
     ));
-    let executor = Arc::new(MkdirCreatesTheDirectory {
+    let executor = Arc::new(HostThatReacts {
         inner: mock.clone(),
+        react: mkdir_creates_the_directory,
     });
     let mut ctx = Context::with_executor_and_checkpoint(executor, test_checkpoint_manager().await);
 
@@ -3400,5 +3411,330 @@ async fn audit_validate_previews_no_edit_to_a_symlinked_rules_file() {
                 .any(|issue| issue.validation_issue_message.contains("symbolic link")),
         "the apply fails on a linked file, so the dry run must block and say why: {:?}",
         report.validation_report_issues
+    );
+}
+
+/// What `auditctl -l` printed on an Arch VM on 2026-12-15, kernel 7.3.6 and
+/// audit 4.2.2, once `augenrules --load` had loaded this plugin's rules file.
+/// The kernel spells a syscall rule's key `-F key=` and a watch's `-k`.
+const LOADED_RULES: &str = "\
+-a always,exit -F arch=b64 -S adjtimex,settimeofday -F key=time-change
+-a always,exit -F arch=b32 -S settimeofday,adjtimex -F key=time-change
+-a always,exit -F arch=b64 -S clock_settime -F key=time-change
+-w /etc/localtime -p wa -k time-change
+-w /etc/passwd -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/gshadow -p wa -k identity
+-w /etc/security/opasswd -p wa -k identity
+-a always,exit -F arch=b64 -S sethostname,setdomainname -F key=network-change
+-w /etc/hosts -p wa -k network-change
+-w /etc/network -p wa -k network-change
+-a always,exit -F arch=b64 -S chmod,fchmod,fchmodat -F auid>=1000 -F auid!=-1 -F key=perm-mod
+-a always,exit -F arch=b64 -S chown,fchown,lchown,fchownat -F auid>=1000 -F auid!=-1 -F key=perm-mod
+-a always,exit -F arch=b64 -S setxattr,lsetxattr,fsetxattr -F auid>=1000 -F auid!=-1 -F key=perm-mod
+-w /usr/bin/sudo -p x -k privileged
+-w /usr/bin/su -p x -k privileged
+-w /usr/bin/passwd -p wa -k privileged
+-a always,exit -F arch=b64 -S rename,unlink,unlinkat,renameat -F auid>=1000 -F auid!=-1 -F key=delete
+-w /sbin/insmod -p x -k modules
+-w /sbin/rmmod -p x -k modules
+-w /sbin/modprobe -p x -k modules
+";
+
+/// What the same command printed on that VM with nothing loaded.
+const NO_RULES_LOADED: &str = "No rules\n";
+
+/// `auditctl -l` answering with `rules`.
+fn listed(rules: &str) -> CommandOutput {
+    CommandOutput {
+        stdout: rules.to_string(),
+        stderr: String::new(),
+        exit_code: 0,
+    }
+}
+
+/// A host this plugin has already hardened on disk, whose kernel answers
+/// `auditctl -l` with `answer`.
+///
+/// The rules file is put there by an apply, not written by hand, so it holds
+/// exactly what the next apply compares it with. That first apply never asks
+/// the kernel, because it changed a file and loads for that reason alone.
+/// The log is cleared, so what a test reads back is its own apply.
+async fn hardened_host_whose_kernel_answers(answer: CommandOutput) -> Arc<MockExecutor> {
+    let host = Arc::new(audit_apply_executor().with_directory(RULES_DIR));
+    apply_again(&host, &PluginConfig::default()).await;
+    // A clone shares the registry, so this lands on the same mock host.
+    let _ = (*host).clone().with_command("auditctl", &["-l"], answer);
+    host.clear_log();
+    host
+}
+
+/// What a load that works does to the kernel: every rule on disk is listed
+/// from then on, and nothing else is.
+fn a_load_fills_the_kernel(host: &MockExecutor, program: &str, args: &[&str]) {
+    if program == "augenrules" && args == ["--load"] {
+        let _ = host
+            .clone()
+            .with_command("auditctl", &["-l"], listed(LOADED_RULES));
+    }
+}
+
+/// One apply on `host`, where a successful `augenrules --load` takes effect.
+async fn apply_where_a_load_takes_effect(
+    host: &Arc<MockExecutor>,
+    config: &PluginConfig,
+) -> hardener_core::ApplyResult {
+    let mut ctx = Context::with_executor(Arc::new(HostThatReacts {
+        inner: host.clone(),
+        react: a_load_fills_the_kernel,
+    }));
+    AuditHardeningPlugin::new()
+        .apply(&mut ctx, config)
+        .await
+        .expect("audit apply should not error")
+}
+
+/// #211, as measured on the VM: an earlier run wrote the files and its load
+/// failed, so the files are right and the kernel holds nothing. The run after
+/// it found the files right, loaded nothing and reported clean, with the scan
+/// still raising every rule and telling the operator to run the apply.
+#[tokio::test]
+async fn audit_apply_loads_again_when_the_kernel_holds_none_of_the_rules_on_disk() {
+    let host = hardened_host_whose_kernel_answers(listed(NO_RULES_LOADED)).await;
+
+    let result = apply_where_a_load_takes_effect(&host, &PluginConfig::default()).await;
+
+    assert_eq!(
+        reload_count(&host),
+        1,
+        "the kernel is behind the files, so this run must load them: {:?}",
+        host.log().commands_executed
+    );
+    assert!(
+        !wrote_the_rules_file(&host),
+        "the file already matched and must not be rewritten for a load"
+    );
+    assert!(result.apply_success, "{:?}", result.apply_changes);
+    let loaded = result
+        .apply_changes
+        .iter()
+        .find(|change| change.change_description.contains("Loaded audit rules"))
+        .expect("the load must be listed as a change");
+    assert!(
+        loaded.change_description.contains("identity")
+            && loaded.change_description.contains("modules"),
+        "the change must say what the kernel lacked: {}",
+        loaded.change_description
+    );
+    assert_eq!(
+        result.applied_change_count(),
+        1,
+        "the load is the one thing this run did: {:?}",
+        result.apply_changes
+    );
+}
+
+/// The other direction, which is what keeps the retry from firing on every
+/// run: a kernel that already holds every category is left alone, and the run
+/// counts nothing as applied.
+#[tokio::test]
+async fn audit_apply_loads_nothing_when_the_kernel_holds_every_rule_on_disk() {
+    let host = hardened_host_whose_kernel_answers(listed(LOADED_RULES)).await;
+
+    let result = apply_where_a_load_takes_effect(&host, &PluginConfig::default()).await;
+
+    assert_eq!(
+        reload_count(&host),
+        0,
+        "nothing differs, so nothing is loaded: {:?}",
+        host.log().commands_executed
+    );
+    assert!(result.apply_success, "{:?}", result.apply_changes);
+    assert_eq!(
+        result.applied_change_count(),
+        0,
+        "{:?}",
+        result.apply_changes
+    );
+}
+
+/// A list that could not be read says nothing about the kernel. Every
+/// container this project builds answers this way, and none of them can load
+/// a rule either, so a load fired on that silence would fail on every run
+/// there. Both refusals are covered: the one `auditctl` words as a missing
+/// privilege, and one this project does not recognise.
+#[tokio::test]
+async fn audit_apply_loads_nothing_when_the_loaded_rules_cannot_be_listed() {
+    for stderr in [
+        "You must be root to run this program.",
+        "Error receiving audit netlink packet (Protocol not supported)",
+    ] {
+        let host = hardened_host_whose_kernel_answers(command_output(stderr, 1)).await;
+
+        let result = apply_where_a_load_takes_effect(&host, &PluginConfig::default()).await;
+
+        assert_eq!(
+            reload_count(&host),
+            0,
+            "an unanswered question is not a reason to load ({stderr}): {:?}",
+            host.log().commands_executed
+        );
+        assert!(result.apply_success, "{stderr}: {:?}", result.apply_changes);
+    }
+}
+
+/// The second half of #211. A run that commented the `never,task` rule out
+/// and then failed to load leaves the rule in the kernel and no file holding
+/// it. The scan keeps raising it, and the apply the scan sends the operator
+/// to found nothing to edit and did nothing.
+#[tokio::test]
+async fn audit_apply_loads_again_for_a_never_task_rule_no_file_holds_any_more() {
+    let still_loaded = format!("-a never,task\n{LOADED_RULES}");
+    let host = hardened_host_whose_kernel_answers(listed(&still_loaded)).await;
+    let _ = (*host)
+        .clone()
+        .with_file(DISTRO_RULES, STOCK_NEVER_TASK_COMMENTED);
+
+    let result = apply_where_a_load_takes_effect(&host, &PluginConfig::default()).await;
+
+    assert_eq!(
+        reload_count(&host),
+        1,
+        "the rule is loaded and no file holds it, so the files must be loaded: {:?}",
+        host.log().commands_executed
+    );
+    assert!(result.apply_success, "{:?}", result.apply_changes);
+    assert!(
+        result.apply_changes.iter().any(|change| change
+            .change_description
+            .contains("a never,task rule is loaded that no rules file holds")),
+        "{:?}",
+        result.apply_changes
+    );
+}
+
+/// A loaded `never,task` rule is not behind the files when a file still holds
+/// it, or when the operator has said they keep it. A load would put the first
+/// straight back and would overrule the second.
+#[tokio::test]
+async fn audit_apply_loads_nothing_for_a_never_task_rule_that_is_meant_to_be_loaded() {
+    let still_loaded = format!("-a never,task -F uid=1500\n{LOADED_RULES}");
+
+    // A person's own rule, which the apply reports and leaves in its file.
+    let host = hardened_host_whose_kernel_answers(listed(&still_loaded)).await;
+    let _ = (*host)
+        .clone()
+        .with_file(DISTRO_RULES, "-a never,task -F uid=1500\n");
+    let result = apply_where_a_load_takes_effect(&host, &PluginConfig::default()).await;
+    assert_eq!(reload_count(&host), 0, "{:?}", result.apply_changes);
+
+    // No file holds it, and the exception says it stays.
+    let host = hardened_host_whose_kernel_answers(listed(&still_loaded)).await;
+    let result = apply_where_a_load_takes_effect(&host, &never_task_excepted()).await;
+    assert_eq!(reload_count(&host), 0, "{:?}", result.apply_changes);
+    assert!(result.apply_success, "{:?}", result.apply_changes);
+}
+
+/// A load that exits 0 and leaves the kernel as it was is not a load that
+/// worked. Reported as done, it would be reported as done on every run while
+/// the scan went on raising the same rules. The plain mock is the host for
+/// it: its `augenrules` succeeds and changes nothing.
+#[tokio::test]
+async fn audit_apply_fails_when_a_load_leaves_the_kernel_behind() {
+    let host = hardened_host_whose_kernel_answers(listed(NO_RULES_LOADED)).await;
+
+    let result = apply_again(&host, &PluginConfig::default()).await;
+
+    assert_eq!(reload_count(&host), 1, "the load must still be tried");
+    assert!(
+        !result.apply_success,
+        "the kernel is still behind, so the run is not done: {:?}",
+        result.apply_changes
+    );
+    assert!(
+        result.apply_error.as_deref().is_some_and(
+            |error| error.contains("no loaded rule for") && error.contains("time-change")
+        ),
+        "the reason must say what is still missing: {:?}",
+        result.apply_error
+    );
+}
+
+/// The `-e 2` case the issue sets aside, held where it was: a locked kernel
+/// refuses the load, and the run says a reboot finishes the job. What #211
+/// changes is that the run after it says so again, where it used to say
+/// nothing while the kernel still held the old rules.
+#[tokio::test]
+async fn audit_apply_on_a_locked_kernel_that_is_behind_reports_the_reboot_again() {
+    let host = hardened_host_whose_kernel_answers(listed(NO_RULES_LOADED)).await;
+    let refused = command_output(
+        "Error sending add rule request (Operation not permitted)",
+        1,
+    );
+    let _ = (*host)
+        .clone()
+        .with_command("augenrules", &["--load"], refused.clone())
+        .with_command_program("systemctl", refused)
+        .with_command(
+            "auditctl",
+            &["-s"],
+            spoken("enabled 2\nfailure 1\npid 942", 0),
+        );
+
+    let result = apply_again(&host, &PluginConfig::default()).await;
+
+    assert!(result.apply_success, "{:?}", result.apply_changes);
+    assert!(
+        result
+            .apply_changes
+            .iter()
+            .any(|change| change.is_skipped() && change.change_description.contains("reboot")),
+        "the run after a refused load must still name the reboot: {:?}",
+        result.apply_changes
+    );
+}
+
+/// The dry run and the apply have to agree, which before #211 they did not:
+/// on a kernel that had lost its rules the dry run said "Add 22 audit-rules"
+/// and the apply added none (measured on the VM). That line is now kept by
+/// the apply, so it stands alone. The load made for a `never,task` rule had
+/// no line at all, and gets one.
+#[tokio::test]
+async fn audit_validate_previews_what_the_apply_loads_for_a_kernel_behind_the_files() {
+    let host = hardened_host_whose_kernel_answers(listed(NO_RULES_LOADED)).await;
+    let ctx = Context::with_executor(host.clone());
+    let preview = async || {
+        AuditHardeningPlugin::new()
+            .validate(&ctx, &PluginConfig::default())
+            .await
+            .expect("audit validate should not error")
+            .validation_report_estimated_changes
+    };
+
+    assert_eq!(
+        preview().await,
+        ["Add 22 audit-rules"],
+        "one line for one load, with no file edit beside it"
+    );
+
+    let still_loaded = format!("-a never,task\n{LOADED_RULES}");
+    let _ = (*host)
+        .clone()
+        .with_command("auditctl", &["-l"], listed(&still_loaded));
+    assert_eq!(
+        preview().await,
+        [
+            "Load the audit rules, which the running kernel is behind on \
+          (a never,task rule is loaded that no rules file holds)"
+        ],
+    );
+
+    let _ = (*host)
+        .clone()
+        .with_command("auditctl", &["-l"], listed(LOADED_RULES));
+    assert!(
+        preview().await.is_empty(),
+        "a kernel that holds every rule has nothing to preview"
     );
 }

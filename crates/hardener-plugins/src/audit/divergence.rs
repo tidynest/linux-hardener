@@ -99,8 +99,9 @@ pub(super) async fn audit_divergences(ctx: &Context) -> Vec<RollbackDivergence> 
         // `auditctl -l` ran and exited non-zero for a reason that is neither
         // a recognised permission refusal nor an unspawnable binary. Scan
         // and validate fold this back to Rules(Vec::new()), the conservative
-        // choice this used to collapse into silently; apply never calls
-        // read_current_audit_rules at all, so it is untouched either way.
+        // choice this used to collapse into silently; apply reads the list
+        // only to decide whether to load again (#211) and takes this arm as
+        // no list at all.
         // This probe folds neither, because "auditctl read 0 loaded audit
         // rule(s) from the kernel" is a positive claim about the kernel that
         // a failed, unrecognised command answered nothing to support. Not
