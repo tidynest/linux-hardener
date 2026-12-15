@@ -291,6 +291,24 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
                         });
                     }
                 }
+                // The check that refuses most often is the one a preview cannot
+                // run: it reads each account from a staged candidate. A dry
+                // run that listed three changes and exited 0 was followed by
+                // an apply that refused for a key-only account (the login
+                // test of 2026-12-15), and nothing in the preview had said the
+                // apply looks further than it does. Medium, so the dry run
+                // still passes where the apply may well go ahead.
+                issues.push(ValidationIssue {
+                    validation_issue_severity: Severity::Medium,
+                    validation_issue_message: "This preview does not run the apply's account \
+                         check. Before writing, the apply reads every account that logs in \
+                         over SSH, and leaves the second factor out, naming the accounts, if \
+                         one of them would be locked out"
+                        .to_string(),
+                    validation_issue_config_key: Some(
+                        auth_methods::AUTHENTICATION_METHODS.to_string(),
+                    ),
+                });
                 if ctx.executor().is_remote() {
                     issues.push(ValidationIssue {
                         validation_issue_severity: Severity::Medium,

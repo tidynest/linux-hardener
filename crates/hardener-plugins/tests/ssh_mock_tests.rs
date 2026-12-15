@@ -4647,6 +4647,16 @@ async fn the_preview_names_the_second_factor_and_warns_over_ssh() {
             "{:?}",
             report.validation_report_issues
         );
+        // Locally and over SSH alike: the lockout check reads a staged
+        // candidate, so a preview that says nothing about it reads as a
+        // promise the apply then breaks for a key-only account.
+        assert!(
+            report.validation_report_issues.iter().any(|issue| issue
+                .validation_issue_message
+                .contains("does not run the apply's account check")),
+            "{:?}",
+            report.validation_report_issues
+        );
         // Over SSH the apply refuses only where no Match block keeps the
         // session's account on its key, which a preview cannot tell, so the
         // note does not fail the dry run.

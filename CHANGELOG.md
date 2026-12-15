@@ -98,8 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `99-archlinux.conf` and every other shipped drop-in, and leaves
   `PasswordAuthentication` at `no`. Nothing changes for anyone who does not set
   it. `scan` reports an opted-in host that does not enforce it as
-  `ssh-authenticationmethods`, `apply --dry-run` previews the three settings,
-  and rollback or removing the directive takes them out again. On Gentoo,
+  `ssh-authenticationmethods`, `apply --dry-run` previews the settings and
+  says that the account check runs only in the apply, and rollback or removing
+  the directive takes them out again. On Gentoo,
   whose `sshd_config` includes the drop-ins at its foot, the apply also
   switches on a `KbdInteractiveAuthentication no` it finds above that
   `Include`, since sshd reads that line before every drop-in. Before writing,
@@ -117,7 +118,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   switching keyboard-interactive on would turn a `Match` list into a
   password-only login. Logins through `AuthorizedKeysCommand`,
   `TrustedUserCAKeys`, `HostbasedAuthentication`, or Kerberos where a keytab
-  exists, cannot be checked and are refused until an exception names them. If
+  exists, cannot be checked and are refused until an exception names them. A
+  default Arch install is among them, because its systemd package sets
+  `AuthorizedKeysCommand` in `20-systemd-userdb.conf`. If
   a check fails, the second factor is left out, the rest is still hardened,
   and the run fails naming the reason; when it goes ahead, the run names every
   account that will now be asked for its password, since a script logging in

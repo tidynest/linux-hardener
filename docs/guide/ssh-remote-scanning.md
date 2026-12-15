@@ -193,9 +193,14 @@ This suits a scan of what your own account can read. Gentoo, Fedora, RHEL and
 Rocky install `/etc/ssh/sshd_config` readable by root only, and keep
 `sshd_config.d` that way too, so on those hosts a scan over such a connection
 reports every SSH check as unchecked ("reading /etc/ssh/sshd_config requires
-root"), which leaves out the very settings a second factor is about. For a full
-scan of one of those hosts, use the `Match` block below, as for an apply, or
-run the scan on the host itself.
+root"), which leaves out the very settings a second factor is about. On the
+other distributions the main file is readable, and the drop-in this tool
+writes is not: `00-hardener.conf` is kept at `0600`, and with the second
+factor on it always exists. A scan as your own account then ends with the SSH
+plugin's scan marked as not completed, naming that file (measured on Arch on
+2026-12-15). For a full scan of any host with the second factor on, use the
+`Match` block below, as for an apply, or run the scan on the host itself as
+root.
 
 It does not suit an apply either. An apply needs a root session,
 because commands run as the connecting user and only file writes go through

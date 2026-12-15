@@ -924,8 +924,11 @@ which setting kept it out (check 1 below).
 `ssh-authenticationmethods` (High), naming what is in force instead, and maps
 it to NIST SP 800-53 IA-2(1) and IA-2(2). Those two controls are not declared
 as covered, because a host that never opted in would otherwise pass them on
-the strength of a check that did not run. `apply --dry-run` lists the three
-settings it will write.
+the strength of a check that did not run. `apply --dry-run` lists those of
+the three settings the host does not already have. It runs the checks below
+that the files alone can answer, and says that the account check, the fifth,
+runs only in the apply. A dry run that exits 0 can therefore be followed by an
+apply that leaves the second factor out for an account it names.
 
 **What `apply` checks before it writes.** `sshd -t` checks only the global
 lists, and only whether the methods they name are switched on, so it cannot
@@ -960,7 +963,11 @@ with the reason:
    every one of them away unless they also hold a key and a password, so the
    apply refuses until an exception names those settings (see below). Fedora
    and Rocky switch `GSSAPIAuthentication` on in `50-redhat.conf`; without a
-   keytab nobody can log in with a ticket, so there it is only a note.
+   keytab nobody can log in with a ticket, so there it is only a note. Arch's
+   systemd package installs `sshd_config.d/20-systemd-userdb.conf`, which sets
+   `AuthorizedKeysCommand /usr/bin/userdbctl ssh-authorized-keys %u`, so a
+   default Arch install is refused here until the exception names
+   `AuthorizedKeysCommand` (measured with systemd 262 on 2026-12-15).
 4. Over `--ssh`, the account the apply connected as has to keep a way in on its
    key alone, if it has one today, because this tool's remote mode cannot answer
    a prompt. Root under `PermitRootLogin prohibit-password` never passes a
@@ -1054,6 +1061,13 @@ that does not move, a VPN or a jump host rather than a laptop's changing one.
 That identity no longer has a second factor, which is the trade being made.
 Check the result with `sshd -T -C user=root,host=192.0.2.10,addr=192.0.2.10 |
 grep -E 'authenticationmethods|permitrootlogin'` before restarting sshd.
+
+A block tied to one address satisfies the fifth check only for the account an
+apply over `--ssh` runs as. Any other account, a deploy key's for example, is
+also read as a login from `203.0.113.254`, where the block does not apply, and
+the apply refuses for it. Name that account in the `second-factor-lockout`
+exception as well: the block then keeps it on its key from the one address,
+and the exception records that it is turned away from every other.
 
 **A second factor of your own inside a `Match` block.** This plugin holds the
 global `KbdInteractiveAuthentication` at `no` whenever the opt-in is off, and
