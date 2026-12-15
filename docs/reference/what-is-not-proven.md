@@ -520,19 +520,28 @@ or not. These follow, and an operator should know them:
   opens with `-D`, which empties the loaded set first. A file that held the
   rule with no `-D` anywhere in the directory could leave it loaded until the
   next boot. The advice to reboot covers that case, and nothing measures it.
-- The scan and the apply read different things. The scan asks the kernel and
-  the apply reads the files. A rule somebody loaded by hand with `auditctl`,
-  with no file behind it, is reported by the scan and never found by the
-  apply.
+- The scan asks the kernel and the apply edits the files. A rule somebody
+  loaded by hand with `auditctl`, with no file behind it, has no line for the
+  apply to comment out. Since #211 the apply sees it in `auditctl -l` and
+  loads the files again. That clears it where a rules file opens with `-D`,
+  or where other rules are loaded and the load is retried behind a flush. On
+  a kernel holding that rule and nothing else, with no `-D` in any file, the
+  load succeeds and the rule stays, and the run fails saying so.
 - Only a line that is exactly `-a task,never` or `-a never,task` is edited. A
   rule spelt `-A`, or with a filter or a key, fails the run and stays where it
   is, by design. So does a stock rule in a file that is a symbolic link.
-- A reload that fails is not retried by the next run. If the edit lands and
-  `augenrules --load` then fails, that run says so. The run after it finds no
-  rule on disk and a rules file that already matches, loads nothing, and
-  reports clean with the rule still in the kernel. The scan goes on raising
-  the finding, and `augenrules --load` by hand or a reboot is what clears it.
-  The same was already true of the plugin's own rules file.
+- A reload that fails is retried by the next run, since #211. A run that
+  changes no file reads `auditctl -l` and loads the files when a category has
+  no loaded rule or a `never,task` rule is loaded that no file holds. The
+  retry is as coarse as the scan: a rule that changed inside a category whose
+  key is still loaded is seen by neither. Where `auditctl -l` cannot be read
+  the retry does not run, so in a container and without root the old
+  behaviour stands. This one was run against a real kernel, once: an Arch VM
+  on 2026-12-15, kernel 7.3.6 and audit 4.2.2. A load made to fail left "No
+  rules" loaded, and the next run loaded all 22 and the scan raised none. A
+  `never,task` rule added by hand beside them was gone after the next run.
+  Added to an otherwise empty kernel it survived the load, and the run
+  failed naming it. No test in the tree repeats any of this.
 - Over SSH as a user who is not root, the rules directory cannot be read and
   the executor reports it as empty, not as unreadable. The dry run and the
   apply then say nothing about the rule at all. A local run reports the

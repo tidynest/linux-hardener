@@ -451,10 +451,11 @@ enum AuditRulesResult {
     /// recognised permission refusal nor an unspawnable binary, carrying
     /// that reason. Scan and validate both fold this back to
     /// `Rules(Vec::new())`, which is what it collapsed into before this
-    /// variant existed; `apply` never calls this function at all, so it is
-    /// unaffected either way. Kept apart so a caller that can say more, like
-    /// the divergence probe, is not forced to repeat "0 loaded audit
-    /// rule(s)" as if the kernel had been asked and answered cleanly.
+    /// variant existed; `apply` reads the list only to decide whether to
+    /// load again (#211) and treats it as no list at all. Kept apart so a
+    /// caller that can say more, like the divergence probe, is not forced to
+    /// repeat "0 loaded audit rule(s)" as if the kernel had been asked and
+    /// answered cleanly.
     UnrecognisedFailure(String),
 }
 
@@ -518,6 +519,75 @@ async fn read_current_audit_rules(ctx: &Context) -> AuditRulesResult {
 /// disagree about what such a rule looks like.
 fn is_never_task_rule(rule: &str) -> bool {
     never_task::classify_never_task_line(rule).is_some()
+}
+
+/// What the kernel's `loaded` rules lack that the files under
+/// [`AUDIT_RULES_DIR`] would load, worded for a report, or `None` where the
+/// two agree as far as this plugin can tell (#211).
+///
+/// An apply that changes no file used to load nothing. A run whose load
+/// failed had already written the files, so every later run found them
+/// correct and reported clean while the kernel kept the old rules. Measured
+/// on an Arch VM on 2026-12-15: the second run said "no changes needed" with
+/// `auditctl -l` printing "No rules" and the scan raising all 22.
+///
+/// The two questions are the scan's own, so an apply cannot leave standing a
+/// finding whose first remedy is to run the apply: a category the rules file
+/// holds with no loaded rule carrying its key, and a loaded `never,task` rule
+/// that no rules file holds any more. A rule that drifted inside a category
+/// whose key is still loaded is not seen here, and is not seen by the scan
+/// either.
+///
+/// A `never,task` rule that a file still holds is left to
+/// [`never_task::apply_never_task`], which has already said why it stays, and
+/// one the operator excepted is theirs to keep however it came to be loaded.
+async fn rules_the_kernel_is_behind_on(
+    ctx: &Context,
+    config: &PluginConfig,
+    loaded: &[String],
+) -> Option<String> {
+    let mut behind = Vec::new();
+
+    let mut missing: Vec<&str> = Vec::new();
+    for category in AUDIT_RULES.iter().map(|rule| rule.audit_rule_category) {
+        if !missing.contains(&category)
+            && config.has_valid_exception(category).is_none()
+            && !loaded.iter().any(|rule| rule.contains(category))
+        {
+            missing.push(category);
+        }
+    }
+    if !missing.is_empty() {
+        behind.push(format!("no loaded rule for {}", missing.join(", ")));
+    }
+
+    if config
+        .has_valid_exception(AUDITD_NEVER_TASK_EXCEPTION)
+        .is_none()
+        && loaded.iter().any(|rule| is_never_task_rule(rule))
+    {
+        let survey = never_task::survey_never_task_rules(ctx).await;
+        if survey.files.is_empty() && survey.unread.is_empty() {
+            behind.push("a never,task rule is loaded that no rules file holds".to_string());
+        }
+    }
+
+    (!behind.is_empty()).then(|| behind.join("; "))
+}
+
+/// [`rules_the_kernel_is_behind_on`], asked of the kernel as it is now.
+///
+/// `None` as well when `auditctl -l` gave no list. A list that could not be
+/// read says nothing about the kernel, and a load fired on that silence would
+/// fail on every run in a container, where rules can be neither listed nor
+/// loaded.
+async fn loaded_rules_behind_files(ctx: &Context, config: &PluginConfig) -> Option<String> {
+    match read_current_audit_rules(ctx).await {
+        AuditRulesResult::Rules(loaded) => {
+            rules_the_kernel_is_behind_on(ctx, config, &loaded).await
+        }
+        _ => None,
+    }
 }
 
 /// The id the `never,task` check reports under, as a finding when the rule is
@@ -1840,14 +1910,53 @@ impl HardeningPlugin for AuditHardeningPlugin {
         // reboot, in which case the rules file is already written and
         // correct, it just cannot be loaded live. Probe for that before
         // deciding whether this is a genuine failure.
-        if !rules_file_current || never_task_edited {
+        //
+        // A run that changed neither file asks the kernel instead (#211).
+        // The files being right says nothing about what is loaded: an
+        // earlier run whose load failed left exactly this state, and so does
+        // anyone who flushed the rules by hand.
+        let files_changed = !rules_file_current || never_task_edited;
+        let behind = match files_changed {
+            true => None,
+            false => loaded_rules_behind_files(ctx, config).await,
+        };
+        if files_changed || behind.is_some() {
             match reload_audit_rules(ctx).await {
                 Ok(_) => {
+                    // Asked again only on the retry, which exists because the
+                    // kernel and the files disagreed. A load that exits 0 and
+                    // leaves them disagreeing would otherwise be reported as
+                    // done on every run for ever.
+                    let still_behind = match behind {
+                        Some(_) => loaded_rules_behind_files(ctx, config).await,
+                        None => None,
+                    };
+                    let (change_description, change_error) = match (behind, still_behind) {
+                        (_, Some(still)) => (
+                            "Loaded audit rules, and the running kernel is still behind the \
+                             files on disk"
+                                .to_string(),
+                            Some(format!(
+                                "{still}. The load reported success, so nothing here says \
+                                 why; a reboot starts the kernel from the files alone"
+                            )),
+                        ),
+                        (Some(was), None) => (
+                            format!(
+                                "Loaded audit rules into running daemon, which was behind the \
+                                 files on disk ({was})"
+                            ),
+                            None,
+                        ),
+                        (None, None) => {
+                            ("Loaded audit rules into running daemon".to_string(), None)
+                        }
+                    };
                     changes.push(Change {
                         change_type: ChangeType::Service,
-                        change_description: "Loaded audit rules into running daemon".to_string(),
-                        change_error: None,
-                        change_success: true,
+                        change_success: change_error.is_none(),
+                        change_description,
+                        change_error,
                     });
                 }
                 Err(e) => {
@@ -1997,7 +2106,17 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 // operator should not see a preview go silent, nor lose every
                 // rule finding, to a transient auditctl hiccup that apply
                 // itself does not consult before writing.
-                let rules_result = match read_current_audit_rules(ctx).await {
+                //
+                // The list as it was read is kept beside the folded one. The
+                // load an apply retries (#211) is decided on a list the
+                // kernel actually gave, so the preview of it must be too.
+                let mut rules_to_add = false;
+                let loaded_as_read = read_current_audit_rules(ctx).await;
+                let loaded_for_retry = match &loaded_as_read {
+                    AuditRulesResult::Rules(loaded) => Some(loaded.clone()),
+                    _ => None,
+                };
+                let rules_result = match loaded_as_read {
                     AuditRulesResult::UnrecognisedFailure(_) => AuditRulesResult::Rules(Vec::new()),
                     other => other,
                 };
@@ -2035,6 +2154,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                         .count();
 
                     if missing_rules > 0 {
+                        rules_to_add = true;
                         estimated_changes.push(format!("Add {} audit-rules", missing_rules));
                     }
                 }
@@ -2043,6 +2163,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 // says whether the apply will write. Both are asked, because
                 // #180 was a host with every category loaded and a stale file.
                 let (desired, _) = rendered_rules_file(config);
+                let before_file_edits = estimated_changes.len();
                 estimated_changes.extend(rules_file_estimate(ctx, &desired).await);
 
                 // The one edit the apply makes outside its own file (#204),
@@ -2055,6 +2176,23 @@ impl HardeningPlugin for AuditHardeningPlugin {
                     &mut issues,
                 )
                 .await;
+
+                // With no file to change the apply loads only where the
+                // kernel is behind the files (#211). With one, the load is
+                // part of the edit already listed, and rules the kernel
+                // lacks are listed above as rules to add. That line was a
+                // promise the apply did not keep before #211 when the file
+                // already matched. What is left to name here is a load made
+                // for a `never,task` rule alone.
+                if !rules_to_add
+                    && estimated_changes.len() == before_file_edits
+                    && let Some(loaded) = &loaded_for_retry
+                    && let Some(behind) = rules_the_kernel_is_behind_on(ctx, config, loaded).await
+                {
+                    estimated_changes.push(format!(
+                        "Load the audit rules, which the running kernel is behind on ({behind})"
+                    ));
+                }
             }
             AuditdPresence::Absent => {
                 issues.push(ValidationIssue {
