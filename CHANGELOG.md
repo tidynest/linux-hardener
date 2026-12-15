@@ -89,6 +89,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the dry run. The key is refused in any section but `[pam]`, and a value the
   tool does not know stops the configuration loading.
 
+### Changed
+
+- **The workspace manifest no longer declares dependencies that nothing
+  uses.** Cargo 1.100 warns about each one on every build, and there were
+  seven. `argon2`, `config`, `procfs` and `sysinfo` had no user in any crate,
+  and nothing depends on `hardener-ui`, so those five entries are removed.
+  `hardener-state` and `hardener-compliance` were declared and then named by
+  path in the four manifests that use them, which now take the workspace
+  entry like the other internal crates. No built crate changes.
+
 ### Fixed
 
 - **An audit entry's hash now covers its whole timestamp.** Every release up

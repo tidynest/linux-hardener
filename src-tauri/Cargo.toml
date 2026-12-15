@@ -14,8 +14,8 @@ tauri-build = { version = "2.5.2", features = [] }
 hardener-common = { path = "../crates/hardener-common" }
 hardener-core = { path = "../crates/hardener-core" }
 hardener-plugins = { path = "../crates/hardener-plugins" }
-hardener-state = { path = "../crates/hardener-state" }
-hardener-compliance = { path = "../crates/hardener-compliance" }
+hardener-state = { workspace = true }
+hardener-compliance = { workspace = true }
 hardener-distro = { workspace = true }
 hardener-scheduler = { workspace = true }
 hardener-types = { workspace = true, features = ["clock"] }

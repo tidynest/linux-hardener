@@ -10,7 +10,7 @@ version.workspace = true
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 hardener-common = { workspace = true }
-hardener-state = { path = "../hardener-state", optional = true }
+hardener-state = { workspace = true, optional = true }
 hardener-types = { workspace = true, features = ["clock"] }
 hostname = { workspace = true, optional = true }
 nix = { workspace = true, optional = true }
