@@ -150,6 +150,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.0.157 so an older version cannot come back, and the detached fuzz
   lockfile moves from 1.0.151. `ryu` leaves `serde_json`'s dependencies and
   `zmij` 1.0.23 arrives in its place.
+- **`lettre` moves from 0.11.24 to 0.11.26 for five advisories,
+  RUSTSEC-2026-0665 to RUSTSEC-2026-0669.** It sends the scheduler's email
+  notifications. One of the five matches how the project calls it: the
+  notification body is a `String`, and converting its line endings took time
+  that grew with the square of the number of lines (RUSTSEC-2026-0666). The
+  body is the tool's own scan summary. Which of its fields somebody else
+  could lengthen was not audited. The other four need things the project does
+  not do. It builds no file transport (RUSTSEC-2026-0665) and no `wasm32`
+  copy of `lettre` (RUSTSEC-2026-0667), it sets one typed header and no
+  header names of its own (RUSTSEC-2026-0668), and it passes no `hello_name`
+  or custom command parameter (RUSTSEC-2026-0669). The scheduler's manifest
+  now asks for 0.11.26 so an older version cannot come back. The fuzz
+  lockfile never carried `lettre`.
+- **Both lockfiles are brought up to date, and ten of the thirteen warnings
+  `cargo audit` printed are gone.** `tauri` moves from 2.11.3 to 2.13.1 with
+  `wry` 0.58.2 and `tao` 0.38.0, and the GTK bindings under them leave the
+  0.18 generation. `glib` is 0.22.11 now, outside RUSTSEC-2024-0429, so
+  `.cargo/audit.toml` accepts nothing any more. Seven unmaintained crates
+  left the lockfile and their entries left `deny.toml`: the two
+  `proc-macro-error` crates and the five `unic-*` Unicode tables. `chrono`,
+  which only `serde_with` kept in the lockfile, is out of it as well. The
+  yanked `pin-project-lite` 0.2.16 and `spin` 0.9.8 are replaced, and so are
+  the yanked `serde` 1.0.229 and `pin-project-lite` 0.2.17 in the detached
+  fuzz lockfile, which now audits with no warning at all. `leptos` moves
+  from 0.8.14 to 0.8.23. `wasm-bindgen` moves from 0.2.122 to 0.2.129 and
+  is held there by the frontend's manifest: 0.2.130 warns on every build
+  that the stripped bundle has lost its `target_features` section, and
+  changes how it treats such a bundle. Its advice is to run `wasm-opt`
+  in place of stripping, which the frontend build does not do yet. The
+  schemas under `src-tauri/gen/schemas` are the ones `tauri-build` 2.8.1
+  writes. They show that `core:default`, which the main window is granted,
+  is five commands larger in this `tauri`: `resolve-external-bin` among the
+  path lookups, and four tray calls that set an icon or show the menu. The
+  capability file itself is unchanged. Three warnings stay, each for a crate marked unmaintained with no
+  release to move to: `paste` under `leptos`, and `rustybuzz` with
+  `ttf-parser` under `krilla`, whose newest release, 0.8.2, still uses
+  `rustybuzz`. `SECURITY.md` says why each is accepted.
 
 ## [1.10.0] - 2026-12-04
 
