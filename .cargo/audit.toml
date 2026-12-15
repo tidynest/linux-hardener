@@ -2,16 +2,9 @@
 # This file documents known vulnerabilities that are accepted risks
 
 [advisories]
-# RUSTSEC-2024-0429: unsoundness in glib::VariantStrIter's Iterator impls
-# Status: No fix reachable. First patched in glib 0.20.0, but every released
-# member of the tauri stack still requires the gtk-rs 0.18 generation (tauri
-# 2.11.5, wry 0.56.1, tao 0.37.0, muda 0.19.3 and webkit2gtk 2.0.2 all
-# require gtk ^0.18 / glib ^0.18), and cargo cannot cross a 0.x minor
-# boundary while any of them does. Revisit when tauri moves to gtk-rs 0.20
-# or newer.
-# Risk assessment: glib is purely transitive here, pulled by the webview
-# layer. This tree contains no direct glib usage and no VariantStrIter call
-# site, so the unsound iterator is never exercised.
-ignore = [
-    "RUSTSEC-2024-0429",
-]
+# Nothing is accepted at present. The last entry was RUSTSEC-2024-0429, an
+# unsound iterator in glib 0.18, held while every released member of the tauri
+# stack required the gtk-rs 0.18 generation. The stack moved in December 2026
+# and the lockfile now resolves glib 0.22, which the advisory does not cover.
+# An entry added here needs its status and a risk assessment beside it.
+ignore = []

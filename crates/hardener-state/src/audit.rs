@@ -8,6 +8,18 @@
 //! them from the front is caught, because the survivor no longer links to the
 //! genesis. Both measured 2026-08-18, `true` and `false` respectively.
 //!
+//! Nor does it cover every byte of an entry written up to 1.10.0. Those
+//! releases hashed the timestamp as whole Unix seconds while storing the full
+//! instant, so the fraction of a second in such an entry can be edited and
+//! the line still verifies. Entries written since hash the instant as stored,
+//! and verification accepts both forms because a released log cannot be
+//! rehashed. Measured 2026-12-05, pinned by two tests in `audit_tests.rs`.
+//!
+//! A key added to a line beside the entry's own fields is not detected
+//! either. The parser drops a key it does not know, so the line hashes as it
+//! did before. Nothing here reads such a key back, but a person reading the
+//! file sees it. Measured 2026-12-07, pinned in `audit_tests.rs`.
+//!
 //! Protecting the tail is the deployment's job, not this module's: as root the
 //! log sits in a 0700 directory, but an unprivileged run writes it under the
 //! user's own data directory, where the user the entries describe can rewrite
@@ -75,6 +87,21 @@ impl ChainReport {
     pub fn is_intact(&self) -> bool {
         self.first_break.is_none()
     }
+}
+
+/// The timestamp as an entry's hash covers it.
+///
+/// Every release up to 1.10.0 hashed the whole Unix second and wrote the full
+/// instant beside it, so the fraction of a second sat outside the hash. A
+/// writer now hashes `Instant`, the same text the entry stores. `Seconds`
+/// stays for verification alone, because those logs exist and cannot be
+/// rehashed. The two serialise as a JSON string and a JSON number, so no
+/// entry's bytes can be read as the other form.
+#[derive(Clone, Copy, Serialize)]
+#[serde(untagged)]
+enum HashedTime {
+    Seconds(i64),
+    Instant(#[serde(with = "hardener_types::time::rfc3339")] Timestamp),
 }
 
 /// Type of action being audited.
@@ -382,8 +409,14 @@ impl AuditLogger {
         // Routed through the same helper the details-bearing writer and
         // verification use, so one function is the only definition of what a
         // success entry hashes over.
-        let serialised_data =
-            Self::hashable(now, action_type, &user, &target, result, &HashMap::new())?;
+        let serialised_data = Self::hashable(
+            HashedTime::Instant(now),
+            action_type,
+            &user,
+            &target,
+            result,
+            &HashMap::new(),
+        )?;
 
         let hash = chain.next_hash(&serialised_data);
 
@@ -471,7 +504,14 @@ impl AuditLogger {
         let mut chain = self.hash_chain.lock().await;
         let now = time::now();
 
-        let serialised_data = Self::hashable(now, action_type, &user, &target, result, &details)?;
+        let serialised_data = Self::hashable(
+            HashedTime::Instant(now),
+            action_type,
+            &user,
+            &target,
+            result,
+            &details,
+        )?;
         let hash = chain.next_hash(&serialised_data);
 
         let entry = AuditEntry {
@@ -513,7 +553,7 @@ impl AuditLogger {
     /// `a_v1_5_1_entry_still_verifies` holds a line emitted by the pre-change
     /// code and goes red if the guard is removed.
     fn hashable(
-        timestamp: Timestamp,
+        stamp: HashedTime,
         action_type: ActionType,
         user: &str,
         target: &str,
@@ -522,7 +562,7 @@ impl AuditLogger {
     ) -> Result<Vec<u8>> {
         if details.is_empty() {
             return Ok(serde_json::to_vec(&(
-                time::unix_seconds(timestamp),
+                stamp,
                 action_type,
                 user,
                 target,
@@ -534,12 +574,32 @@ impl AuditLogger {
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
         Ok(serde_json::to_vec(&(
-            time::unix_seconds(timestamp),
+            stamp,
             action_type,
             user,
             target,
             result,
             &ordered,
+        ))?)
+    }
+
+    /// The bytes a failure entry hashes over: the six-tuple ending in the
+    /// `error` string. One function for [`log_failure`](Self::log_failure) and
+    /// the failure branch of verification, for the reason `hashable` is one.
+    fn failure_hashable(
+        stamp: HashedTime,
+        action_type: ActionType,
+        user: &str,
+        target: &str,
+        error: &str,
+    ) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&(
+            stamp,
+            action_type,
+            user,
+            target,
+            ActionResult::Failure,
+            error,
         ))?)
     }
 
@@ -567,15 +627,13 @@ impl AuditLogger {
         // Compute timestamp ONCE for both hash and entry
         let now = time::now();
 
-        let entry_data = (
-            time::unix_seconds(now),
+        let serialised_data = Self::failure_hashable(
+            HashedTime::Instant(now),
             action_type,
             &user,
             &target,
-            ActionResult::Failure,
             &error_message,
-        );
-        let serialised_data = serde_json::to_vec(&entry_data)?;
+        )?;
 
         let hash = chain.next_hash(&serialised_data);
 
@@ -702,61 +760,62 @@ impl AuditLogger {
             Err(e) => return Ok(Err(ChainBreakReason::Unreadable(e.to_string()))),
         };
 
-        // Serialise entry data (without hash) for verification
-        // Must match the serialisation used when creating the hash
-        let serialised_data = if entry.entry_result == ActionResult::Failure {
-            // A Failure hashes the legacy six-tuple whose last element is
-            // the `error` string, so every OTHER key of the details map
-            // sits outside the hash and could be added or edited on disk
-            // with the chain arithmetic still checking out. `query` would
-            // return an appended `"approved_by": "security-team"` as part
-            // of an authentic refusal.
-            //
-            // The shape is the evidence. No writer can emit a second key:
-            // `log_failure` builds the map with exactly `error` and
-            // `log_action_with_details` refuses a `Failure` outright. So an
-            // entry carrying one did not come from this program, and the
-            // log is not intact. This is the cheap guard, not the repair -
-            // the repair is hashing the whole map behind a format version,
-            // deferred on `log_action_with_details` where released logs
-            // make it a migration rather than a change.
-            if entry.entry_details.keys().any(|k| k.as_str() != "error") {
-                return Ok(Err(ChainBreakReason::UnhashedDetail));
+        // A Failure hashes the legacy six-tuple whose last element is the
+        // `error` string, so every OTHER key of the details map sits outside
+        // the hash and could be added or edited on disk with the chain
+        // arithmetic still checking out. `query` would return an appended
+        // `"approved_by": "security-team"` as part of an authentic refusal.
+        //
+        // The shape is the evidence. No writer can emit a second key:
+        // `log_failure` builds the map with exactly `error` and
+        // `log_action_with_details` refuses a `Failure` outright. So an entry
+        // carrying one did not come from this program, and the log is not
+        // intact. This is the cheap guard, not the repair - the repair is
+        // hashing the whole map behind a format version, deferred on
+        // `log_action_with_details` where released logs make it a migration
+        // rather than a change.
+        let failed = entry.entry_result == ActionResult::Failure;
+        if failed && entry.entry_details.keys().any(|k| k.as_str() != "error") {
+            return Ok(Err(ChainBreakReason::UnhashedDetail));
+        }
+
+        // Must match the serialisation used when creating the hash.
+        let preimage = |stamp| {
+            if failed {
+                let error = entry.entry_details.get("error").map_or("", String::as_str);
+                Self::failure_hashable(
+                    stamp,
+                    entry.entry_action_type,
+                    &entry.entry_user,
+                    &entry.entry_target,
+                    error,
+                )
+            } else {
+                Self::hashable(
+                    stamp,
+                    entry.entry_action_type,
+                    &entry.entry_user,
+                    &entry.entry_target,
+                    entry.entry_result,
+                    &entry.entry_details,
+                )
             }
-
-            // For failures, include the error message (matches log_failure)
-            let error_msg = entry
-                .entry_details
-                .get("error")
-                .map(|s| s.as_str())
-                .unwrap_or("");
-
-            serde_json::to_vec(&(
-                time::unix_seconds(entry.entry_timestamp),
-                entry.entry_action_type,
-                &entry.entry_user,
-                &entry.entry_target,
-                entry.entry_result,
-                error_msg,
-            ))?
-        } else {
-            // Successes hash through the same helper the writer uses, so a
-            // details-bearing entry verifies and a detail-free one keeps
-            // its original five-tuple hash.
-            Self::hashable(
-                entry.entry_timestamp,
-                entry.entry_action_type,
-                &entry.entry_user,
-                &entry.entry_target,
-                entry.entry_result,
-                &entry.entry_details,
-            )?
         };
 
-        if !HashChain::verify_entry(previous_hash, &serialised_data, &entry.entry_hash) {
-            return Ok(Err(ChainBreakReason::HashMismatch));
+        // The full instant first, which is what a writer hashes now. The whole
+        // second is the fallback for an entry written up to 1.10.0, and for
+        // such an entry the fraction stays outside the hash: see the module
+        // header.
+        let instant = entry.entry_timestamp;
+        for stamp in [
+            HashedTime::Instant(instant),
+            HashedTime::Seconds(time::unix_seconds(instant)),
+        ] {
+            if HashChain::verify_entry(previous_hash, &preimage(stamp)?, &entry.entry_hash) {
+                return Ok(Ok(entry.entry_hash));
+            }
         }
-        Ok(Ok(entry.entry_hash))
+        Ok(Err(ChainBreakReason::HashMismatch))
     }
 
     /// Queries the audit log with optional filters.

@@ -1074,6 +1074,122 @@ async fn an_edited_entry_is_reported_at_its_own_line() {
     );
 }
 
+/// Swaps the fraction of a line's timestamp for `fraction`, leaving the whole
+/// second alone.
+fn with_fraction(line: &str, fraction: &str) -> String {
+    let key = r#""entry_timestamp":""#;
+    let start = line.find(key).expect("a timestamp") + key.len();
+    let end = start + line[start..].find('"').expect("a closing quote");
+    let whole = line[start..end]
+        .split(['.', 'Z'])
+        .next()
+        .expect("the seconds");
+    format!("{}{whole}.{fraction}Z{}", &line[..start], &line[end..])
+}
+
+/// The fraction of a second is part of what an entry records, so editing it
+/// alone breaks the chain at that line. Line 1 is a success and line 2 a
+/// failure, which hash through different tuples.
+#[tokio::test]
+async fn a_subsecond_edit_to_a_timestamp_is_reported_at_its_own_line() {
+    for index in [0, 1] {
+        let (_dir, path) = three_entry_log().await;
+        let report = chain_after(&path, |mut lines| {
+            let edited = with_fraction(&lines[index], "000000001");
+            assert_ne!(edited, lines[index], "the replacement actually fired");
+            lines[index] = edited;
+            lines
+        })
+        .await;
+        assert_eq!(
+            report.first_break,
+            broken_at(index + 1, ChainBreakReason::HashMismatch)
+        );
+    }
+}
+
+/// The limit, pinned: an entry written up to 1.10.0 hashed the whole second
+/// only, so its fraction can still be edited and the line still verifies.
+/// Nothing can close this for a log that already exists.
+#[tokio::test]
+async fn a_subsecond_edit_to_an_entry_hashed_by_the_second_is_not_detected() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("audit.log");
+    let edited = with_fraction(V1_5_1_SUCCESS_ENTRY, "000000001");
+    assert_ne!(
+        edited, V1_5_1_SUCCESS_ENTRY,
+        "the replacement actually fired"
+    );
+    std::fs::write(&path, format!("{edited}\n")).expect("write fixture");
+
+    let report = AuditLogger::verify_chain(path.to_str().expect("utf-8 path"))
+        .await
+        .expect("the log is readable");
+    assert_eq!(report.entries, 1);
+    assert!(report.is_intact(), "the fraction is outside a 1.5.1 hash");
+}
+
+/// A limit, pinned: a top-level key the entry does not define is dropped when
+/// the line is parsed, so adding one changes nothing the hash covers and the
+/// line still verifies. The tool never reads such a key back, but a person
+/// reading the file does.
+#[tokio::test]
+async fn a_key_added_beside_an_entry_s_fields_is_not_detected() {
+    let (_dir, path) = three_entry_log().await;
+    let report = chain_after(&path, |mut lines| {
+        let edited = lines[1].replacen('{', r#"{"entry_note":"added later","#, 1);
+        assert_ne!(edited, lines[1], "the replacement actually fired");
+        lines[1] = edited;
+        lines
+    })
+    .await;
+    assert_eq!(report.entries, 3);
+    assert!(report.is_intact(), "an unknown key is outside the hash");
+}
+
+/// A success entry and the failure entry after it, written by the first code
+/// that hashes the whole timestamp and captured verbatim on 2026-12-07 from
+/// the commit that made the change, a25630e4.
+///
+/// It is here for the reason the 1.5.1 line above is: a log the current code
+/// writes and then verifies agrees with itself whatever the hash covers. Only
+/// a line already on disk can catch a later change to how the instant is
+/// hashed.
+const WHOLE_INSTANT_LOG: &str = r#"{"entry_timestamp":"2026-12-07T15:43:23.699815624Z","entry_action_type":"Scan","entry_user":"eric","entry_target":"localhost","entry_result":"Success","entry_details":{},"entry_hash":[124,10,57,216,48,82,197,138,1,34,253,84,21,131,203,56,99,51,202,230,132,37,193,112,49,38,37,182,231,43,84,177]}
+{"entry_timestamp":"2026-12-07T15:43:23.699892326Z","entry_action_type":"Apply","entry_user":"eric","entry_target":"localhost","entry_result":"Failure","entry_details":{"error":"permission denied"},"entry_hash":[183,176,217,229,106,215,182,213,44,144,245,45,206,68,192,99,32,69,125,68,83,76,6,221,25,91,59,206,106,226,19,162]}
+"#;
+
+/// The captured log verifies, and editing the fraction of its first timestamp
+/// breaks line 1. The second half is what shows these lines were hashed over
+/// the instant: a line hashed by the second would pass the first half too.
+#[tokio::test]
+async fn a_log_hashed_over_the_whole_instant_still_verifies() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("audit.log");
+    let path_str = path.to_str().expect("utf-8 path");
+
+    std::fs::write(&path, WHOLE_INSTANT_LOG).expect("write fixture");
+    let report = AuditLogger::verify_chain(path_str)
+        .await
+        .expect("the log is readable");
+    assert_eq!(report.entries, 2);
+    assert!(
+        report.is_intact(),
+        "a released hash form must keep verifying"
+    );
+
+    let edited = with_fraction(WHOLE_INSTANT_LOG, "000000001");
+    assert_ne!(edited, WHOLE_INSTANT_LOG, "the replacement actually fired");
+    std::fs::write(&path, edited).expect("write fixture");
+    let report = AuditLogger::verify_chain(path_str)
+        .await
+        .expect("the log is readable");
+    assert_eq!(
+        report.first_break,
+        broken_at(1, ChainBreakReason::HashMismatch)
+    );
+}
+
 /// Removing the first entry leaves a survivor that no longer follows from the
 /// genesis, so the break is at line 1.
 #[tokio::test]

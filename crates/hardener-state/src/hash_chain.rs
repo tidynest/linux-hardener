@@ -1,15 +1,17 @@
 //! SHA-256 hash chain for tamper-evident audit logging.
 //!
-//! Each entry's hash depends on the previous entry, making it computationally
-//! infeasible to modify historical entries without detection.
+//! Each entry's hash depends on the previous entry's, so changing the bytes an
+//! entry was hashed over breaks every link from that entry on. Which bytes
+//! those are, and what the chain cannot see, is in the `audit` module header.
 
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 
 /// Maintains a cryptographic hash chain for tamper-evident audit logging.
 ///
-/// Each entry in the chain depends on the previous entry's hash, making it
-/// computationally infeasible to modify historical entries without detection.
+/// Each entry's hash depends on the previous entry's, so changing the bytes an
+/// entry was hashed over breaks every link from that entry on. Which bytes
+/// those are, and what the chain cannot see, is in the `audit` module header.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct HashChain {
     /// The hash of the previous entry in the chain.

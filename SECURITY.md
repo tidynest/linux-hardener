@@ -113,6 +113,9 @@ This tool is designed to harden systems against common attack vectors, but is **
      entries left it returning `true`; deleting the first returned `false`,
      because the survivor no longer links to the genesis. An operator who needs
      the record of what the tool last did has to protect the file
+   - An entry written by 1.10.0 or earlier hashed its timestamp as whole
+     seconds, so the fraction of a second in it can be edited and the log still
+     verifies. Later entries hash the full timestamp. Measured 2026-12-05
    - When not running as root the log is written to
      `~/.local/share/linux-hardener/audit.log`, **where the same user the
      entries describe can rewrite the chain from genesis**. The root path
@@ -326,11 +329,14 @@ in `./linux-hardener`) only when the account has no home directory at all: no
 `XDG_DATA_HOME`, no `HOME`, and none in its passwd entry, as with some
 container user IDs. Run it from a directory only you can write in that case.
 
-### RUSTSEC-2026-0173 (proc-macro-error2) - Unmaintained, Accepted
+### Unmaintained crates that are accepted
 
-`proc-macro-error2` (a fork of the also-unmaintained `proc-macro-error`, RUSTSEC-2024-0370) is unmaintained upstream with **no safe upgrade available**. It is pulled in purely transitively through the Leptos macro stack (`leptos_macro` / `leptos_router` / `rstml`) used by `hardener-ui`, and there is no first-party usage and no drop-in replacement short of removing Leptos. It is a compile-time proc-macro with no runtime attack surface. Accepted and ignored in `deny.toml`.
+Three crates in the dependency tree are marked unmaintained and have no release to move to. None of the three advisories reports a defect.
 
-The complete set of accepted advisories is listed with a reason for each in two files. `deny.toml` holds the unmaintained crates that `cargo deny` reports: the transitive ones, which are the Unicode tables under `urlpattern`, macro helpers and the PDF text shaper. `.cargo/audit.toml` holds the one that only `cargo audit` reports: `glib` (RUSTSEC-2024-0429), an unsound crate under the webview layer. `cargo deny` checks unsound advisories for workspace crates only, so it never sees `glib`.
+- `paste` (RUSTSEC-2024-0436) is a macro helper that `leptos` brings in through `either_of` for the desktop frontend. It runs when the frontend is compiled and is not part of what ships.
+- `rustybuzz` (RUSTSEC-2026-0206) and `ttf-parser` (RUSTSEC-2026-0192) shape the text of the PDF compliance report, under `krilla`. The only fonts they parse are the two Noto Sans files compiled into the binary. `krilla` 0.8.2, the newest release, still uses `rustybuzz`.
+
+`deny.toml` lists the three with a reason for each. `cargo audit` prints them as warnings and passes. `.cargo/audit.toml` accepts nothing: its last entry, `glib` (RUSTSEC-2024-0429), went in December 2026 when the tauri stack moved to `glib` 0.22. The same update took seven other unmaintained crates out of the lockfile, the two `proc-macro-error` crates and the five `unic-*` Unicode tables, and their entries went with them.
 
 ## Contact
 
@@ -339,4 +345,4 @@ For security concerns: [private vulnerability report](https://github.com/tidynes
 
 For general issues: [GitHub Issues](https://github.com/tidynest/linux-hardener/issues)
 
-**Last Updated**: 2026-12-04
+**Last Updated**: 2026-12-15

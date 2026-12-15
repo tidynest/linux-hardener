@@ -1,6 +1,6 @@
 # What This Release Does Not Prove
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-07
 
 This release does not claim to be proven bug-free, and no release of anything
 ever has been. It claims something narrower and checkable: every capability it
@@ -575,8 +575,20 @@ or widened without that test changing. The command prints the number of
 entries it verified, and comparing that with a count kept somewhere the log's
 owner cannot rewrite is the only check available today. An unprivileged run
 also writes its log under the user's own data directory, where that user can
-rewrite the whole chain from the start. Until 1.10.0 the README said a deleted
-entry does not verify, with no exception for the end of the log.
+rewrite the whole chain from the start. Up to and including 1.10.0 the README
+said a deleted entry does not verify, with no exception for the end of the log.
+
+**Nor can it vouch for the fraction of a second in an older entry.** Releases
+up to 1.10.0 hashed each timestamp as whole seconds, so in an entry they wrote
+the digits after the decimal point can be edited and the log still verifies.
+Later entries hash the full timestamp. Old ones cannot be rehashed, and a test,
+`a_subsecond_edit_to_an_entry_hashed_by_the_second_is_not_detected`, pins it.
+
+**Nor does it notice a key added to a line.** An entry has a fixed set of
+fields, and a key outside that set is dropped when the line is read, so the
+line verifies as before. The tool never shows such a key, but someone reading
+the file by hand would see it. Measured 2026-12-07 and pinned by
+`a_key_added_beside_an_entry_s_fields_is_not_detected`.
 
 **Extending the oracle to the remaining plugins is tracked as
 [issue #47](https://github.com/tidynest/linux-hardener/issues/47).** Read it for
