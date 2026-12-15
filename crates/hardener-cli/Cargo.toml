@@ -16,12 +16,12 @@ path = "src/main.rs"
 [dependencies]
 # Workspace crates
 hardener-common = { path = "../hardener-common" }
-hardener-compliance = { path = "../hardener-compliance" }
+hardener-compliance = { workspace = true }
 hardener-core = { path = "../hardener-core" }
 hardener-distro = { path = "../hardener-distro" }
 hardener-plugins = { path = "../hardener-plugins" }
 hardener-scheduler = { path = "../hardener-scheduler" }
-hardener-state = { path = "../hardener-state" }
+hardener-state = { workspace = true }
 hardener-types = { workspace = true, features = ["clock"] }
 
 # CLI
