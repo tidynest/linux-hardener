@@ -617,4 +617,4 @@ Planned for future releases:
 - Jump host / bastion support
 - Remote checkpoint storage option
 
-**Last Updated**: 2026-12-15
+**Last Updated**: 2026-12-19
