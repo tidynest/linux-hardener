@@ -8,8 +8,9 @@
 
 use super::policy::{ignored_override, policy_directives, relaxation_note};
 use super::{
-    ConfRead, FAILLOCK_CONF, ModulePresence, PWHISTORY_CONF, PamConfigFile, PamHardeningPlugin,
-    PamObserved, clamped_baseline, dictcheck_lockout_message, dictcheck_locks_out_password_changes,
+    ConfRead, FAILLOCK_CONF, ModulePresence, NOT_ENFORCED, PWHISTORY_CONF, PWQUALITY_CONF,
+    PamConfigFile, PamHardeningPlugin, PamObserved, absence_exception, absence_is_accepted,
+    clamped_baseline, dictcheck_lockout_message, dictcheck_locks_out_password_changes,
     layer_drift_findings, module_not_loaded_message, module_presence_by_file, observed_pam_value,
     read_conf_classified, unreadable_issue,
 };
@@ -54,11 +55,27 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
     // remaining step is a /etc/pam.d edit this plugin refuses to make. A
     // dry run exiting 0 where the apply exits non-zero is the divergence
     // `ValidationReport::has_blocking_issue` exists to prevent.
+    //
+    // pwquality.conf is left out on a host where pam_passwdqc does its job,
+    // as apply leaves it out: nothing is written to it there.
+    let passwdqc = super::passwdqc::validate(ctx, config).await;
+    let policy = config.password_policy();
+    let directives = policy_directives(policy);
+    let mut accepted_absent: Vec<&str> = Vec::new();
     let presence = module_presence_by_file(ctx).await;
     for (path, found) in &presence {
         let ModulePresence::NotInStack { module } = found else {
             continue;
         };
+        if passwdqc.is_some() && *path == PWQUALITY_CONF {
+            continue;
+        }
+        // Accepted by the operator, as apply reads it: no issue, and the
+        // rows are previewed as exceptions below.
+        if absence_is_accepted(config, &directives, path) {
+            accepted_absent.push(path);
+            continue;
+        }
         issues.push(ValidationIssue {
             validation_issue_config_key: None,
             validation_issue_message: module_not_loaded_message(path, module),
@@ -132,16 +149,31 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
     let mut exceptions: Vec<String> = Vec::new();
     let mut compliant_count = 0usize;
 
-    let policy = config.password_policy();
-    for policy_directive in policy_directives(policy) {
+    for policy_directive in &directives {
         let d = &policy_directive.rule;
-        if d.pam_config_file == PamConfigFile::PamAuth {
+        if d.pam_config_file == PamConfigFile::PamAuth
+            || (passwdqc.is_some() && d.pam_config_file == PamConfigFile::PwQuality)
+        {
+            continue;
+        }
+
+        if let Some(exception) = d
+            .pam_config_file
+            .conf_path()
+            .filter(|path| accepted_absent.contains(path))
+            .and_then(|_| absence_exception(config, d))
+        {
+            exceptions.push(hardener_common::types::exception_preview_line(
+                d.pam_directive_name,
+                NOT_ENFORCED,
+                &exception.reason,
+            ));
             continue;
         }
 
         // Low, so the dry run still exits zero: the override is refused the
         // way every loosening override is, and this only says so.
-        if let Some(note) = ignored_override(policy, &policy_directive, config) {
+        if let Some(note) = ignored_override(policy, policy_directive, config) {
             issues.push(ValidationIssue {
                 validation_issue_config_key: Some(d.pam_directive_name.to_string()),
                 validation_issue_message: note,
@@ -153,7 +185,7 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
         // says so, the same note apply records, so the preview an operator
         // reads before applying cannot show a relaxation as an anonymous edit.
         let note = |current: Option<&str>, written: &str| {
-            relaxation_note(policy, &policy_directive, current, written).unwrap_or_default()
+            relaxation_note(policy, policy_directive, current, written).unwrap_or_default()
         };
 
         // Honour an exception only when it documents the value the host
@@ -276,12 +308,15 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
         }
     }
 
-    // Password hashing (#191), from the same plan apply follows.
+    // Password hashing (#191) and pam_passwdqc (#200), each from the same
+    // plan apply follows.
     let hashing = super::hashing::validate(ctx, config, &login_defs).await;
-    issues.extend(hashing.issues);
-    estimated_changes.extend(hashing.estimated_changes);
-    exceptions.extend(hashing.exceptions);
-    compliant_count += hashing.compliant_count;
+    for preview in std::iter::once(hashing).chain(passwdqc) {
+        issues.extend(preview.issues);
+        estimated_changes.extend(preview.estimated_changes);
+        exceptions.extend(preview.exceptions);
+        compliant_count += preview.compliant_count;
+    }
 
     let is_valid = issues.is_empty();
 

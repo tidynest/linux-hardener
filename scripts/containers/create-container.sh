@@ -13,6 +13,9 @@
 # Plus one fixture variant, which is a second Arch rather than a seventh
 # distribution and is deliberately absent from DISTRO_ORDER:
 #   arch-nftables -> hardener-test-nftables
+# And one distribution the suites do not run on yet, absent from DISTRO_ORDER
+# for the same reason:
+#   gentoo -> hardener-test-gentoo
 #
 # Usage:
 #   sudo ./scripts/containers/create-container.sh <distro>        # Create container
@@ -60,6 +63,10 @@ Fixture variants:
                  Same bootstrap as arch. With no ufw and no firewalld,
                  nftables is the only backend the plugin can select, which is
                  the path none of the six standard fixtures reaches (#47).
+  gentoo         Gentoo, systemd stage3            -> hardener-test-gentoo
+                 (podman image export). The one fixture whose PAM stack
+                 loads pam_passwdqc and not pam_pwquality (#200). No suite
+                 runs on it yet, so it is not one of the six.
 
 Commands:
   (none)    Create new test container
@@ -81,7 +88,8 @@ All containers provide, and the 'verify' command checks rather than assumes:
   - Full systemd support (for service testing)
   - Pre-installed: openssh, audit, firewall tooling, nftables
   (checked as binaries: sshd, auditd, nft, systemctl, and ufw or firewall-cmd
-   by distribution. arch-nftables carries neither firewall tool on purpose.)
+   by distribution. arch-nftables carries neither firewall tool on purpose,
+   and gentoo carries neither because none was chosen for it yet.)
   - Project mounted at /project
   - Root password: test
   - Test user: testuser / test (passwordless sudo)
@@ -103,8 +111,11 @@ Notes:
     Release signature only when the matching keyring is installed on the host
     (debian-archive-keyring, ubuntu-keyring). Without it debootstrap warns and
     continues, so the rootfs arrives unverified.
-  - Fedora/RHEL/openSUSE bootstraps pull the official image via podman
+  - Fedora/RHEL/openSUSE/Gentoo bootstraps pull the official image via podman
     (needs podman on the host).
+  - Gentoo installs from its binary package host where a package is there
+    and compiles the rest (jq and bluez on 2026-12-19), so creating it takes
+    longer than the others.
   - Fedora, Rocky Linux (RHEL) and openSUSE use firewalld by default
     (not ufw); Rocky Linux uses SELinux (limited in a container).
 EOF
@@ -224,19 +235,31 @@ Note: Rocky Linux (RHEL) uses SELinux (limited in container)"
         DEPS=("systemd-nspawn:systemd-container" "podman:podman" "tar:tar")
         POST_CREATE_NOTE="Note: openSUSE uses firewalld by default (not ufw)"
         ;;
+    gentoo)
+        # The systemd stage3, since the suites boot their containers and the
+        # default stage3 is OpenRC. pambase is the same in both: passwdqc on,
+        # pwquality and pwhistory off (#200).
+        GENTOO_IMAGE="docker.io/gentoo/stage3:systemd"
+        CONTAINER_NAME="${CONTAINERS[gentoo]}"
+        DISTRO_LABEL="Gentoo (systemd stage3)"
+        EXIT_HINT="Exit with 'poweroff' or Ctrl+]]]"
+        DEPS=("systemd-nspawn:systemd-container" "podman:podman" "tar:tar")
+        POST_CREATE_NOTE="Note: Gentoo loads pam_passwdqc, not pam_pwquality, and no pam_pwhistory
+Note: no firewall front end is installed; nftables is the only backend"
+        ;;
     help|--help|-h)
         usage
         exit 0
         ;;
     "")
         log_error "Missing distro argument"
-        echo "Distros: arch debian ubuntu fedora rhel opensuse arch-nftables"
+        echo "Distros: arch debian ubuntu fedora rhel opensuse arch-nftables gentoo"
         echo "Usage: sudo $0 <distro> [enter|shell|clean|help]"
         exit 1
         ;;
     *)
         log_error "Unknown distro: $DISTRO"
-        echo "Distros: arch debian ubuntu fedora rhel opensuse arch-nftables"
+        echo "Distros: arch debian ubuntu fedora rhel opensuse arch-nftables gentoo"
         echo "Usage: sudo $0 <distro> [enter|shell|clean|help]"
         exit 1
         ;;
@@ -709,6 +732,53 @@ bootstrap_opensuse() {
         zypper clean --all 2>/dev/null || true
 }
 
+bootstrap_gentoo() {
+    log_info "Pulling official Gentoo stage3 image via podman..."
+    podman_export_rootfs "$GENTOO_IMAGE" "hardener-gentoo-export-$$"
+
+    local in_container=(systemd-nspawn --quiet --directory="$CONTAINER_PATH")
+
+    cp /etc/resolv.conf "$CONTAINER_PATH/etc/resolv.conf" 2>/dev/null || true
+
+    # A stage3 carries no package tree, and emerge resolves nothing without
+    # one. The snapshot is signed and emerge-webrsync verifies it.
+    log_info "Fetching the package tree..."
+    "${in_container[@]}" emerge-webrsync --quiet ||
+        log_warn "emerge-webrsync returned non-zero"
+
+    # --getbinpkg takes a package from Gentoo's binary host where it is there
+    # and compiles it where it is not. openssh and iproute2 are in the stage3.
+    # bluez gives service-minimisation a unit to assess; see
+    # enable_test_services, which is also what notices a package that did not
+    # install. No pam_pwquality and no pam_pwhistory: a stock pambase is the
+    # subject, and adding either would make this one more pwquality fixture.
+    log_info "Installing test dependencies (jq and bluez compile, which takes a while)..."
+    "${in_container[@]}" emerge --quiet --getbinpkg --noreplace --ask=n \
+        sys-process/audit \
+        net-firewall/nftables \
+        net-wireless/bluez \
+        app-admin/sudo \
+        app-misc/jq || log_warn "Some packages may not have installed"
+
+    log_info "Configuring container..."
+    # passwdqc ships with enforce=none, so it warns about "test" and takes it.
+    echo "root:test" | chroot "$CONTAINER_PATH" /usr/sbin/chpasswd
+    "${in_container[@]}" useradd -m -G wheel testuser 2>/dev/null || true
+    echo "testuser:test" | chroot "$CONTAINER_PATH" /usr/sbin/chpasswd 2>/dev/null || true
+
+    mkdir -p "$CONTAINER_PATH/etc/sudoers.d"
+    echo "%wheel ALL=(ALL:ALL) NOPASSWD: ALL" > "$CONTAINER_PATH/etc/sudoers.d/wheel-nopasswd"
+    chmod 440 "$CONTAINER_PATH/etc/sudoers.d/wheel-nopasswd"
+
+    generate_host_keys
+
+    enable_test_services "${in_container[@]}" systemctl enable sshd auditd bluetooth
+
+    # The downloads, not the tree: emerge needs the tree again for any later
+    # install inside the container.
+    rm -rf "$CONTAINER_PATH/var/cache/distfiles" "$CONTAINER_PATH/var/cache/binpkgs"
+}
+
 # =============================================================================
 # Verbs
 # =============================================================================
@@ -720,9 +790,11 @@ bootstrap_opensuse() {
 # The firewall entry differs by design: arch, debian and ubuntu get ufw, the
 # Red Hat family and openSUSE get firewalld, and `arch-nftables` deliberately
 # has neither so that nftables is the only backend its plugin can select.
+# `gentoo` has neither as well, with no design behind it: no suite runs there
+# yet, so nothing has had to choose a front end for it.
 contract_binaries() {
     case "$DISTRO" in
-        arch-nftables) echo sshd auditd nft systemctl ;;
+        arch-nftables | gentoo) echo sshd auditd nft systemctl ;;
         arch | debian | ubuntu) echo sshd auditd nft systemctl ufw ;;
         *) echo sshd auditd nft systemctl firewall-cmd ;;
     esac

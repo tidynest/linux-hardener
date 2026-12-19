@@ -5,6 +5,7 @@
 //! - Account lockout policies (failed login attempts)
 //! - Password ageing policies (expiry, reuse prevention)
 //! - Password hashing for new passwords (algorithm and cost, see `hashing`)
+//! - pam_passwdqc where it stands in for pam_pwquality (see `passwdqc`)
 
 mod apply;
 mod assess;
@@ -14,6 +15,7 @@ mod login_defs;
 // pub(crate) so the crate's fuzz-seam can re-export the pure parsing
 // halves; every other consumer meets them through the readers below.
 pub(crate) mod parsing;
+mod passwdqc;
 mod policy;
 mod validate;
 
@@ -629,8 +631,9 @@ impl HardeningPlugin for PamHardeningPlugin {
     /// was nothing left to report.
     ///
     /// This plugin checkpoints two different classes of file
-    /// (`/etc/security/pwquality.conf`, `/etc/login.defs`, `/etc/pam.d`,
-    /// `/etc/security/faillock.conf`, `/etc/security/pwhistory.conf`), and
+    /// (`/etc/security/pwquality.conf`, `/etc/security/passwdqc.conf`,
+    /// `/etc/login.defs`, `/etc/pam.d`, `/etc/security/faillock.conf`,
+    /// `/etc/security/pwhistory.conf`), and
     /// `apply` does not treat them the same: the `SecurityConf` arm above
     /// writes `/etc/security/*.conf` directly via `backup_and_write`, but
     /// `apply` never writes `/etc/pam.d/*` itself, an inline override found
@@ -719,6 +722,10 @@ fn module_not_loaded_message(conf_path: &str, module: &str) -> String {
 /// The one directive whose enforcement depends on how shadow was built.
 const MIN_DAYS_DIRECTIVE: &str = "PASS_MIN_DAYS";
 
+/// Read by `pam_pwquality.so`, and by nothing where `pam_passwdqc.so` stands
+/// in for it.
+const PWQUALITY_CONF: &str = "/etc/security/pwquality.conf";
+
 /// The two `security/*.conf` files this plugin both compares for layer drift
 /// and reads a directive out of.
 ///
@@ -795,19 +802,60 @@ fn min_days_unenforceable_finding(directive: &PamDirective) -> Finding {
         finding_severity: directive.pam_severity,
         finding_title: format!("PAM setting not enforced: {}", directive.pam_directive_name),
         finding_compliance: get_pam_compliance_mappings(directive.pam_directive_name),
-        // Never excepted, for the same reason as the module-absent finding: an
-        // exception documents a value the operator accepts, and this is not
-        // about the value. The value is already correct.
+        // Never excepted: an exception documents a value the operator
+        // accepts, and this is not about the value. The value is already
+        // correct.
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
     }
 }
 
-fn module_absent_finding(directive: &PamDirective, module: &str, conf_path: &str) -> Finding {
+/// What a directive's value is on a host whose stack does not load the module
+/// that reads its file. It is the value an exception for that state documents.
+const NOT_ENFORCED: &str = "not enforced";
+
+/// The exception that accepts `directive` not being enforced at all, where
+/// the operator has recorded one.
+///
+/// It names [`NOT_ENFORCED`] and no value from the file, on purpose. An
+/// exception for `minlen = "8"` accepts an eight-character minimum, and a host
+/// that loads no module has no minimum, so honouring it here would pass a
+/// deviation nobody accepted.
+fn absence_exception<'a>(
+    config: &'a PluginConfig,
+    directive: &PamDirective,
+) -> Option<&'a hardener_core::PolicyException> {
+    config.matching_exception(directive.pam_directive_name, NOT_ENFORCED)
+}
+
+/// Whether the operator has accepted that nothing reads `conf_path`: every
+/// row the selected policy keeps there carries an [`absence_exception`].
+///
+/// Every row, because apply writes the file as a whole or leaves it alone.
+/// Rows that only switch a check off are not asked: a missing module meets
+/// them, so the scan reports nothing for them to accept.
+fn absence_is_accepted(
+    config: &PluginConfig,
+    directives: &[policy::PolicyDirective],
+    conf_path: &str,
+) -> bool {
+    let mut rows = directives
+        .iter()
+        .filter(|d| d.rule.pam_config_file.conf_path() == Some(conf_path) && !d.only_switches_off())
+        .peekable();
+    rows.peek().is_some() && rows.all(|d| absence_exception(config, &d.rule).is_some())
+}
+
+fn module_absent_finding(
+    directive: &PamDirective,
+    module: &str,
+    conf_path: &str,
+    config: &PluginConfig,
+) -> Finding {
     Finding {
         finding_id: format!("pam-{}", directive.pam_directive_name),
         finding_category: FindingCategory::Authentication,
-        finding_current_value: "not enforced".to_string(),
+        finding_current_value: NOT_ENFORCED.to_string(),
         finding_description: format!(
             "PAM directive '{}' is not enforced: the PAM stack does not load {}, which is \
              the only thing that reads {}",
@@ -823,16 +871,23 @@ fn module_absent_finding(directive: &PamDirective, module: &str, conf_path: &str
             format!("Install the package providing {module} if it is missing"),
             format!(
                 "Add {module} to the PAM stack (system-auth, password-auth or the \
-                 common-* file this distribution uses), then re-run the scan"
+                 common-* file this distribution uses), then re-run the scan. On Gentoo the \
+                 stack is generated, and a USE flag of sys-auth/pambase adds the module"
+            ),
+            format!(
+                "Where the host is meant to run without it, record a policy exception for \
+                 {} with value '{NOT_ENFORCED}' under [pam.exceptions]",
+                directive.pam_directive_name
             ),
         ],
         finding_severity: directive.pam_severity,
         finding_title: format!("PAM setting not enforced: {}", directive.pam_directive_name),
         finding_compliance: get_pam_compliance_mappings(directive.pam_directive_name),
-        // Deliberately never excepted: an exception documents a value the
-        // operator accepts, and this is not about the value.
-        finding_exception: ExceptionOutcome::NotConfigured,
-        finding_exception_key: None,
+        // An exception documents a value the operator accepts, and the value
+        // here is that nothing enforces the directive. One written for a
+        // value the file holds does not match, and must not.
+        finding_exception: config.exception_outcome(directive.pam_directive_name, NOT_ENFORCED),
+        finding_exception_key: Some(directive.pam_directive_name.to_string()),
     }
 }
 
@@ -1155,19 +1210,24 @@ fn dictcheck_lockout_message() -> String {
     )
 }
 
+/// Where Gentoo's pambase points `pam_passwdqc.so` with `config=`. passwdqc
+/// reads no file unless the stack line names one (passwdqc.conf(5)).
+const PASSWDQC_CONF: &str = "/etc/security/passwdqc.conf";
+
+/// The stack files that may hold a distribution's `password` lines.
+const PASSWORD_STACK_FILES: &[&str] = &[
+    "/etc/pam.d/system-auth",
+    "/etc/pam.d/password-auth",
+    "/etc/pam.d/common-password",
+];
+
 /// PAM-stack files that may carry an inline override for a threshold directive's
 /// module, plus the module those args attach to. Distro-variant, so a small
 /// candidate set is searched and the first match wins.
 fn pam_module_for(conf_path: &str) -> Option<(&'static str, &'static [&'static str])> {
     match conf_path {
-        "/etc/security/pwquality.conf" => Some((
-            "pam_pwquality.so",
-            &[
-                "/etc/pam.d/system-auth",
-                "/etc/pam.d/password-auth",
-                "/etc/pam.d/common-password",
-            ],
-        )),
+        PWQUALITY_CONF => Some(("pam_pwquality.so", PASSWORD_STACK_FILES)),
+        PASSWDQC_CONF => Some(("pam_passwdqc.so", PASSWORD_STACK_FILES)),
         "/etc/security/faillock.conf" => Some((
             "pam_faillock.so",
             &[
@@ -1176,14 +1236,7 @@ fn pam_module_for(conf_path: &str) -> Option<(&'static str, &'static [&'static s
                 "/etc/pam.d/common-auth",
             ],
         )),
-        "/etc/security/pwhistory.conf" => Some((
-            "pam_pwhistory.so",
-            &[
-                "/etc/pam.d/system-auth",
-                "/etc/pam.d/password-auth",
-                "/etc/pam.d/common-password",
-            ],
-        )),
+        "/etc/security/pwhistory.conf" => Some(("pam_pwhistory.so", PASSWORD_STACK_FILES)),
         // /etc/login.defs is deliberately absent: shadow-utils reads it
         // directly, so its settings take effect with no PAM module loaded.
         _ => None,
@@ -2028,8 +2081,9 @@ async fn apply_create_mode(ctx: &Context, path: &str, mode: u32, changes: &mut V
 /// file and reports the manual action instead, so it never copies one, and the
 /// development host bore that out on 2026-08-11: 16 backups across
 /// `/etc/security` and none at all in `/etc/pam.d`.
-const PAM_BACKED_UP_FILES: [&str; 4] = [
+const PAM_BACKED_UP_FILES: [&str; 5] = [
     "/etc/security/pwquality.conf",
+    PASSWDQC_CONF,
     "/etc/security/faillock.conf",
     "/etc/security/pwhistory.conf",
     "/etc/login.defs",

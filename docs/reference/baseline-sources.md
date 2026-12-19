@@ -1,6 +1,6 @@
 # Where the default values come from
 
-**Last Updated**: 2026-12-07
+**Last Updated**: 2026-12-19
 
 linux-hardener judges every host against a set of built-in values, called the
 baseline. This page lists each of them and answers three questions about it:
@@ -585,6 +585,28 @@ departure finding that carries the CIS, DISA STIG and PCI DSS controls of the
 benchmark row, and those controls read Fail. The rows under
 [Where a Pass and the control disagree](#where-a-pass-and-the-control-disagree)
 describe the default policy.
+
+### pam_passwdqc
+
+On a host whose PAM stack loads pam_passwdqc and not pam_pwquality, the
+pwquality rows above are replaced by rows for `/etc/security/passwdqc.conf`,
+added for [#200](https://github.com/tidynest/linux-hardener/issues/200). They
+are `rows()` in `crates/hardener-plugins/src/pam/passwdqc.rs`, and they state
+the same two policies in passwdqc's settings; no benchmark names passwdqc.
+
+| Setting | `classic` | `nist-800-63b` | Controls it carries |
+|---|---|---|---|
+| `enforce` | `everyone` | `everyone` | Those of `minlen`, and of the four credits under `classic` |
+| `min` | `disabled,disabled,disabled,disabled,N` | `N,N,N,N,N` | Those of `minlen`, and of the four credits under `classic` |
+| `max` | not managed | at least `64` | HIPAA, GDPR, ISO/IEC 27001 and SOC 2 only |
+| `random` | `0` | not managed | Those of the four credits |
+
+`N` is the `minlen` the selected policy resolves to. Under `nist-800-63b` a
+`min` that does not ask for all four classes also yields an Info departure
+finding that fails the CIS, DISA STIG and PCI DSS controls of the four
+credits, as on a pwquality host. `maxrepeat` is reported unchecked, since
+passwdqc has no such setting. Measured with `pwqcheck` from passwdqc 2.1.0 in
+`gentoo/stage3` on 2026-12-19; Gentoo is not a tested distribution.
 
 ### Password hashing
 

@@ -1,18 +1,20 @@
 //! The apply half of the PAM plugin: the body of `PamHardeningPlugin::apply`.
 //!
-//! Checkpoints the five managed paths, rewrites pwquality.conf and
+//! Checkpoints the six managed paths, rewrites pwquality.conf and
 //! login.defs through the backup-and-write path, creates or edits the two
-//! `/etc/security` conffiles, and refuses to edit the PAM stack itself: an
+//! `/etc/security` conffiles, writes passwdqc.conf where pam_passwdqc stands
+//! in for pam_pwquality (see `passwdqc`), and refuses to edit the PAM stack itself: an
 //! inline override there is reported as a manual action, never written.
 //! The trait method in `mod.rs` delegates here.
 
 use super::parsing::apply_exact_directive;
 use super::policy::{ignored_override, policy_directives, relaxation_note};
 use super::{
-    ConfRead, InlineRead, ModulePresence, PAM_BACKED_UP_FILES, PamConfigFile, PamHardeningPlugin,
-    backup_and_write, clamped_baseline, conf_is_writable, module_not_loaded_message,
-    module_presence_by_file, observed_pam_value, pam_backup_prefix, read_conf_classified,
-    read_pamd_inline, write_changed_conf,
+    ConfRead, InlineRead, ModulePresence, PAM_BACKED_UP_FILES, PASSWDQC_CONF, PWQUALITY_CONF,
+    PamConfigFile, PamHardeningPlugin, absence_exception, absence_is_accepted, backup_and_write,
+    clamped_baseline, conf_is_writable, module_not_loaded_message, module_presence_by_file,
+    observed_pam_value, pam_backup_prefix, read_conf_classified, read_pamd_inline,
+    write_changed_conf,
 };
 
 use hardener_common::error::Result;
@@ -40,6 +42,7 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
     // Create checkpoint before changes
     let pam_paths: Vec<&Path> = vec![
         Path::new("/etc/security/pwquality.conf"),
+        Path::new(PASSWDQC_CONF),
         Path::new("/etc/login.defs"),
         Path::new("/etc/pam.d"),
         Path::new("/etc/security/faillock.conf"),
@@ -124,10 +127,24 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
     // Scan is not blind to that case, which is why nothing is changed here
     // today: it reports the same reading as unchecked, and an unchecked
     // control renders as ManualReview rather than as a pass.
+    //
+    // pwquality.conf is the exception on a host where pam_passwdqc does its
+    // job: nothing is written to it there, so nothing is owed about it.
+    let passwdqc_in_force = super::passwdqc::in_force(ctx).await;
+    let mut accepted_absent: Vec<&str> = Vec::new();
     for (path, presence) in module_presence_by_file(ctx).await {
         let ModulePresence::NotInStack { module } = presence else {
             continue;
         };
+        if passwdqc_in_force && path == PWQUALITY_CONF {
+            continue;
+        }
+        // An operator who has recorded that the host runs without the module
+        // owes nothing further, and the file is left as it is below.
+        if absence_is_accepted(config, &directives, path) {
+            accepted_absent.push(path);
+            continue;
+        }
         warn!(
             "Nothing on this host reads {}: {} is not loaded",
             path, module
@@ -171,9 +188,32 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
     // record a Skipped no-op and never trigger a rewrite)
     for (policy_directive, observed) in directives.iter().zip(observed_values.iter()) {
         let directive = &policy_directive.rule;
+        if passwdqc_in_force && directive.pam_config_file == PamConfigFile::PwQuality {
+            continue;
+        }
         if let Some(note) = ignored_override(policy, policy_directive, config) {
             warn!("{note}");
         }
+        // A file whose missing module is accepted is not written: each of its
+        // rows is skipped for the exception that accepts it.
+        if let Some(exception) = directive
+            .pam_config_file
+            .conf_path()
+            .filter(|path| accepted_absent.contains(path))
+            .and_then(|_| absence_exception(config, directive))
+        {
+            changes.push(Change {
+                change_type: ChangeType::Skipped,
+                change_description: format!(
+                    "{}: skipped (exception: {})",
+                    directive.pam_directive_name, exception.reason
+                ),
+                change_success: true,
+                change_error: None,
+            });
+            continue;
+        }
+
         // Honour an exception only when it documents the value the host
         // actually has. An unset value and an unreadable one both render
         // "not set", matching scan's rendering and what an operator
@@ -432,6 +472,12 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
         )
         .await
     {
+        all_success = false;
+    }
+
+    // Step 2c: pam_passwdqc (#200), which has its own file and writes it
+    // itself. A no-op on a host where pam_pwquality does the job.
+    if !super::passwdqc::apply(ctx, config, &mut changes).await {
         all_success = false;
     }
 

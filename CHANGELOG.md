@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The PAM plugin manages pam_passwdqc where it replaces pam_pwquality
+  (#200).** Gentoo loads pam_passwdqc by default, so the pwquality settings
+  were reported as "not loaded" there and neither password policy changed
+  which passwords the host accepted. On a host whose PAM stack loads
+  pam_passwdqc and not pam_pwquality, the scan now checks
+  `/etc/security/passwdqc.conf` against the selected policy and `apply`
+  writes it: `enforce`, `min`, and `random` or `max` depending on the policy.
+  Gentoo ships `enforce=none`, which only warns about a weak password, and
+  that is the first thing reported. As with pwquality, the PAM stack itself
+  is never edited, so a value set on the stack line is reported as a manual
+  step. Gentoo is not yet one of the distributions the test suites run on.
+- **A missing PAM module can be recorded as accepted.** Where the stack
+  does not load `pam_pwquality`, `pam_faillock` or `pam_pwhistory`, `apply`
+  writes the module's file anyway and reports the run as failed, and nothing
+  the operator could record changed that. An exception with the value
+  `not enforced` for every setting in the file now does: the run no longer
+  fails for it, the file is left alone, and the scan shows the findings as
+  documented deviations. An exception for a value in the file does not
+  count, because accepting `minlen = 14` is not accepting no minimum at all.
 - **Example configurations for a server and for a desktop (#199).** The
   baseline is one set of values, and it is written for servers. Two files
   under `docs/examples/` are a starting point for each kind of machine.

@@ -131,6 +131,7 @@ sudo ./scripts/containers/create-container.sh arch clean         # Remove contai
 | `rhel` (Rocky Linux, RHEL-compatible) | `hardener-test-rhel` |
 | `opensuse` | `hardener-test-opensuse` |
 | `arch-nftables` (fixture variant, not in `DISTRO_ORDER`) | `hardener-test-nftables` |
+| `gentoo` (systemd stage3, not in `DISTRO_ORDER`, no suite runs on it yet) | `hardener-test-gentoo` |
 
 **The Ubuntu container is the newest entry and is now validated like the rest.**
 It takes the Debian family's code path and the same `debootstrap` bootstrap,
@@ -1752,4 +1753,4 @@ GitHub sends a failed scheduled run's notification to whoever last modified the
 cron line, so after the workflow lands, the maintainer's own commit should be
 the last to touch it, and one run by hand shows where a failure is reported.
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-19

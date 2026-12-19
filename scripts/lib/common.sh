@@ -98,6 +98,12 @@ declare -A CONTAINERS=(
     # count, the timings and the expected totals of every cross-distro runner
     # for a fixture that answers one question.
     [arch-nftables]="hardener-test-nftables"
+    # The one fixture whose PAM stack loads pam_passwdqc and not pam_pwquality
+    # (#200). NOT in DISTRO_ORDER either, for a different reason: no suite has
+    # been run on it, the binary does not treat Gentoo as a distribution it
+    # knows, and putting it in the order would make it one of "the tested
+    # distributions" on the strength of a container existing.
+    [gentoo]="hardener-test-gentoo"
 )
 # Ubuntu sits beside Debian because it takes the Debian family's code path and
 # the same bootstrap. It is the newest entry and no run of any suite against it

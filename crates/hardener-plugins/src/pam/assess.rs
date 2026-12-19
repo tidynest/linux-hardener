@@ -72,11 +72,19 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
     // and over SSH a per-directive read is six round trips for one answer.
     let presence = module_presence_by_file(ctx).await;
 
+    // Where the stack loads pam_passwdqc and not pam_pwquality, the pwquality
+    // rows describe a module that is not there. The passwdqc rows stand in
+    // for them, so they are left out below and not reported as unenforced.
+    let passwdqc = super::passwdqc::scan(ctx, config).await;
+
     // Check each PAM directive, as the selected password policy states it.
     for policy_directive in policy_directives(policy) {
         let directive = &policy_directive.rule;
         if let Some(note) = ignored_override(policy, &policy_directive, config) {
             warn!("{note}");
+        }
+        if passwdqc.is_some() && directive.pam_config_file == PamConfigFile::PwQuality {
+            continue;
         }
         if directive.pam_config_file == PamConfigFile::PamAuth {
             debug!(
@@ -101,7 +109,7 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
                     .pam_config_file
                     .conf_path()
                     .expect("a directive with a module has a file");
-                findings.push(module_absent_finding(directive, module, conf_path));
+                findings.push(module_absent_finding(directive, module, conf_path, config));
                 continue;
             }
             ModulePresence::Indeterminate {
@@ -220,6 +228,11 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
     let hashing = super::hashing::scan(ctx, config, &login_defs_read).await;
     findings.extend(hashing.findings);
     unchecked.extend(hashing.unchecked);
+
+    if let Some(passwdqc) = passwdqc {
+        findings.extend(passwdqc.findings);
+        unchecked.extend(passwdqc.unchecked);
+    }
 
     let duration_us = start.elapsed().as_micros() as u64;
 
