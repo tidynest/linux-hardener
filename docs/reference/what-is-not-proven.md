@@ -628,9 +628,13 @@ variants Debian, RedHat, Arch and Suse, and Fedora and Rocky are both RedHat.
 **Nineteen distribution identifiers are accepted, and six distributions have
 been run.** `Distribution::map_to_family` in
 `crates/hardener-distro/src/lib.rs` matches an allowlist of nineteen
-`/etc/os-release` `ID` values and returns `UnsupportedDistro` for anything else,
-so a distribution outside that list fails cleanly rather than guessing. Inside
-it, family routing means an identifier no container has ever presented takes a
+`/etc/os-release` `ID` values and returns `UnsupportedDistro` for anything else.
+That answer is consulted in two places only: the compliance profile, which
+falls back to `Generic` outside the list, and the updates plugin, which then
+reports its three checks as unchecked. The other eight plugins never ask which
+distribution they are on. They probe for files and tools, so on an unlisted
+distribution they scan and apply exactly as on a listed one, which is not the
+same as having been run there. Inside the list, family routing means an identifier no container has ever presented takes a
 measured family's code path unchanged. **Ubuntu used to be the case worth
 naming** and is no longer: it was the release a newcomer is most likely to reach
 for with no run behind it, and on 2026-08-07 it got one. Its container was built

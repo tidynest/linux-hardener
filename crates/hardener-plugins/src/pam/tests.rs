@@ -624,9 +624,9 @@ fn the_unenforceable_finding_says_the_value_reaches_no_account() {
 
     assert_eq!(finding.finding_id, "pam-PASS_MIN_DAYS");
     assert_eq!(finding.finding_current_value, "not enforced");
-    // The value is already correct and simply reaches no account, so this
-    // finding is not about a value an operator could accept. Advertising an
-    // exception key would offer a setting that changes nothing.
+    // Whatever the value is, it reaches no account, so this finding is not
+    // about a value an operator could accept. Advertising an exception key
+    // would offer a setting that changes nothing.
     assert!(
         finding.finding_exception_key.is_none(),
         "an unenforceable directive must advertise no exception key, got: {:?}",
@@ -640,6 +640,17 @@ fn the_unenforceable_finding_says_the_value_reaches_no_account() {
     assert!(
         !finding.finding_remediation_steps.is_empty(),
         "a finding the operator cannot fix still has to say what to do about it"
+    );
+    // The finding is raised before /etc/login.defs is read, so it cannot know
+    // the value. A stock Gentoo host has no PASS_MIN_DAYS line at all, and
+    // "already correct" was false there until apply had run.
+    assert!(
+        finding
+            .finding_remediation_steps
+            .iter()
+            .all(|step| !step.contains("already correct")),
+        "the remediation must not vouch for a value nobody read, got: {:?}",
+        finding.finding_remediation_steps
     );
 }
 

@@ -189,9 +189,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hardener-state` and `hardener-compliance` were declared and then named by
   path in the four manifests that use them, which now take the workspace
   entry like the other internal crates. No built crate changes.
+- **The execution context no longer reads the local host's identity.**
+  Every context took the distribution, hostname and kernel version from the
+  machine running the tool, even when it scanned a remote host over SSH, and
+  nothing ever read them. The struct holding them is removed, along with the
+  `hostname` dependency of `hardener-core`.
 
 ### Fixed
 
+- **A single-quoted `/etc/os-release` is read correctly.** os-release(5)
+  allows single quotes, and Gentoo writes every value in them, but only
+  double quotes were removed, so Gentoo's ID was read as `'gentoo'` with the
+  quotes and the updates plugin said `Distribution ''gentoo'' is not
+  supported`. Any distribution spelled that way was refused the same way,
+  including one on the supported list. Values are now unquoted as the
+  manual describes, escapes included. The cross-distribution suite and the
+  nftables fixture had the same bug in shell and are fixed too.
+- **The `PASS_MIN_DAYS` "not enforced" finding no longer says the value is
+  already correct.** It is raised before `/etc/login.defs` is read, and on a
+  stock Gentoo host the file has no `PASS_MIN_DAYS` line, so the sentence was
+  false until `apply` had run. It now says what `apply` does.
 - **The packaged example config named a password policy that no longer
   exists.** `config.toml.example` still called the default policy
   `"benchmark"`, the name it had before it became `"classic"`. The line is a
