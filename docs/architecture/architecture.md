@@ -1,6 +1,6 @@
 # Linux Hardener - Architecture Documentation
 
-**Last Updated**: 2026-12-04
+**Last Updated**: 2026-12-19
 **Version:** 1.10.0
 
 ---

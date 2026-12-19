@@ -1,6 +1,6 @@
 # Getting started
 
-**Last Updated**: 2026-08-10
+**Last Updated**: 2026-12-19
 
 A task-oriented tour of the hardener for new users: scan a system, read the
 findings, preview and apply hardening, roll it back, and produce a first
