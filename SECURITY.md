@@ -188,7 +188,7 @@ The project follows these security practices:
 - No use of `unsafe` Rust without justification
 - Error handling avoids information disclosure
 - Sensitive data is not logged
-- All IPC inputs are validated (length limits, control character rejection, allowlist-based plugin IDs) with 48 dedicated tests
+- All IPC inputs are validated (length limits, control character rejection, allowlist-based plugin IDs) with 50 dedicated tests
 - Signing keys are encrypted at rest using AES-256-GCM with HKDF-SHA256 derived from the machine identity and a frozen salt. The salt is a key-derivation input rather than a label, so changing it makes every existing signing key undecryptable and every signature already written unverifiable; it is named `KEY_DERIVATION_SALT` and pinned by a known-answer test whose expected bytes are computed independently from RFC 5869 rather than recorded from this implementation
 - System binaries are resolved via a trusted path allowlist, not the ambient `PATH` environment variable
 - Privileged IPC operations are rate-limited (5-second cooldown) with mutual exclusion to prevent concurrent privilege escalation attempts
