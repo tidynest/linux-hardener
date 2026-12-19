@@ -1,23 +1,17 @@
 //! Execution context for hardening operations.
 //!
-//! Provides system information, state management, and audit logging
-//! that plugins use during their lifecycle.
+//! Provides the executor, state management and audit logging that plugins
+//! use during their lifecycle.
 
 use crate::executor::{SystemExecutor, local::LocalExecutor};
 use hardener_common::{error::Result, types::PluginId};
 use hardener_state::{AuditLogger, CheckpointManager};
-use hostname;
-use nix;
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
-};
+use std::sync::{Arc, RwLock};
 
 /// Execution context provided to plugins.
 ///
-/// Contains system information, state management for rollback,
-/// and audit logging.
+/// Carries the executor, state management for rollback, and audit logging.
 pub struct Context {
     /// Audit log for tracking all operations.
     audit_log: Arc<RwLock<Vec<PluginAuditEntry>>>,
@@ -25,8 +19,6 @@ pub struct Context {
     audit_logger: Option<Arc<AuditLogger>>,
     /// Checkpoint manager for creating and restoring system state snapshots.
     checkpoint_manager: Option<Arc<CheckpointManager>>,
-    /// Information about the current system.
-    system_info: SystemInfo,
     /// System executor for file and command operations.
     executor: Arc<dyn SystemExecutor>,
 }
@@ -109,107 +101,6 @@ impl PluginAuditEntry {
     }
 }
 
-/// Information about the current system.
-///
-/// Provides distribution details, kernel version, and other
-/// system-level information that plugins need.
-#[derive(Clone, Debug)]
-pub struct SystemInfo {
-    /// Architecture (e.g., "x86_64", "aarch64").
-    pub system_architecture: String,
-    /// Operating system distribution name (e.g., "Ubuntu", "RHEL"),
-    pub system_distribution: String,
-    /// Distribution version (e.g., "22.04, "9").
-    pub system_distribution_version: String,
-    /// System hostname.
-    pub system_hostname: String,
-    /// Kernel version string.
-    pub system_kernel_version: String,
-}
-
-impl SystemInfo {
-    /// Detects system information from the current environment.
-    ///
-    /// Reads from `/etc/os-release` for distribution info and uses
-    /// system calls for kernel and hostname.
-    pub fn detect() -> Result<SystemInfo> {
-        Ok(Self {
-            system_architecture: Self::detect_architecture()?,
-            system_distribution: Self::detect_distribution()?,
-            system_distribution_version: Self::detect_distribution_version()?,
-            system_hostname: Self::detect_hostname()?,
-            system_kernel_version: Self::detect_kernel_version()?,
-        })
-    }
-
-    /// Helper function: Reads and parses /etc/os-release file.
-    fn read_os_release() -> Result<HashMap<String, String>> {
-        use std::fs;
-
-        let content = fs::read_to_string("/etc/os-release")
-            .map_err(hardener_common::error::HardeningError::System)?;
-
-        let mut map = HashMap::new();
-        for line in content.lines() {
-            if let Some((key, value)) = line.split_once("=") {
-                map.insert(key.to_string(), value.to_string());
-            }
-        }
-
-        Ok(map)
-    }
-
-    fn detect_architecture() -> Result<String> {
-        Ok(std::env::consts::ARCH.to_string())
-    }
-
-    fn detect_distribution() -> Result<String> {
-        let os_release = Self::read_os_release()?;
-
-        // Try ID first (e.g., "ubuntu", "rhel"), fallback to NAME
-        if let Some(id) = os_release.get("ID") {
-            return Ok(id.trim_matches('"').to_string());
-        }
-
-        if let Some(name) = os_release.get("NAME") {
-            return Ok(name.trim_matches('"').to_string());
-        }
-
-        Ok("Unknown Distribution".to_string())
-    }
-
-    fn detect_distribution_version() -> Result<String> {
-        let os_release = Self::read_os_release()?;
-
-        // Try VERSION_ID first, fallback to VERSION
-        if let Some(version_id) = os_release.get("VERSION_ID") {
-            return Ok(version_id.trim_matches('"').to_string());
-        }
-
-        if let Some(version) = os_release.get("VERSION") {
-            return Ok(version.trim_matches('"').to_string());
-        }
-
-        Ok("Unknown Distribution Version".to_string())
-    }
-
-    fn detect_hostname() -> Result<String> {
-        let hostname = hostname::get()
-            .map_err(hardener_common::error::HardeningError::System)?
-            .to_string_lossy()
-            .to_string();
-        Ok(hostname)
-    }
-
-    fn detect_kernel_version() -> Result<String> {
-        let uname = nix::sys::utsname::uname().map_err(|e| {
-            hardener_common::error::HardeningError::System(std::io::Error::other(e.to_string()))
-        })?;
-
-        Ok(uname.release().to_string_lossy().to_string())
-    }
-}
-
 impl Default for Context {
     fn default() -> Self {
         Self::new()
@@ -217,7 +108,7 @@ impl Default for Context {
 }
 
 impl Context {
-    /// Creates a new Context with default system information.
+    /// Creates a new Context that runs on the local host.
     ///
     /// This will be used during normal operations.
     pub fn new() -> Context {
@@ -229,13 +120,6 @@ impl Context {
             audit_log: Arc::new(RwLock::new(Vec::new())),
             audit_logger: None,
             checkpoint_manager: None,
-            system_info: SystemInfo::detect().unwrap_or_else(|_| SystemInfo {
-                system_architecture: "Unknown".to_string(),
-                system_distribution: "Unknown".to_string(),
-                system_distribution_version: "Unknown".to_string(),
-                system_hostname: "Unknown".to_string(),
-                system_kernel_version: "Unknown".to_string(),
-            }),
             executor,
         }
     }
@@ -295,11 +179,6 @@ impl Context {
 
         log.push(entry);
         Ok(())
-    }
-
-    /// Returns a reference to the system information.
-    pub fn system_info(&self) -> &SystemInfo {
-        &self.system_info
     }
 
     /// Returns a reference to the system executor.

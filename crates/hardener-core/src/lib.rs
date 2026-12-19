@@ -53,7 +53,7 @@ pub use plugin::{Checkpoint, CheckpointId, CheckpointManager, HardeningPlugin};
 
 // Re-export system-specific types only when feature is enabled
 #[cfg(feature = "system")]
-pub use context::{Context, PluginAuditEntry, SystemInfo};
+pub use context::{Context, PluginAuditEntry};
 
 // Re-export executor types
 pub use executor::{

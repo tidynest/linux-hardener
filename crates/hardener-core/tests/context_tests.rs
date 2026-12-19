@@ -1,17 +1,6 @@
 use hardener_common::types::PluginId;
 use hardener_core::context::AuditOperation;
-use hardener_core::{Context, PluginAuditEntry, SystemInfo};
-
-#[test]
-fn test_system_info_detection() {
-    let info = SystemInfo::detect().unwrap();
-
-    assert!(!info.system_distribution.is_empty());
-    assert!(!info.system_distribution_version.is_empty());
-    assert!(!info.system_kernel_version.is_empty());
-    assert!(!info.system_hostname.is_empty());
-    assert!(!info.system_architecture.is_empty());
-}
+use hardener_core::{Context, PluginAuditEntry};
 
 #[test]
 fn test_audit_entry_creation() {

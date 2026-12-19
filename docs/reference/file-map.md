@@ -112,7 +112,7 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 |------|---------|-------------|
 | `src/lib.rs` | Module exports, feature flags | Re-exports all public types |
 | `src/plugin.rs` | Core plugin trait and types | `HardeningPlugin`, `Finding`, `ScanResult`, `ApplyResult` |
-| `src/context.rs` | Execution context | `Context`, `SystemInfo` |
+| `src/context.rs` | Execution context | `Context`, `PluginAuditEntry` |
 | `src/plugin_manager.rs` | Plugin orchestration | `PluginManager` |
 | `src/registry.rs` | Plugin registration | `PluginRegistry` |
 | `src/config.rs` | Configuration structs | `HardenerConfig`, `GlobalConfig`, `PluginConfig`, `PolicyException` |
@@ -129,7 +129,7 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 | `src/config/scope/tests.rs` | Unit tests for `src/config/scope.rs`, 20 tests: the review interval over `ComplianceFramework::ALL` rather than over id strings, the expiry arithmetic including the deadline day itself, the four ways a date is missing or unparseable (each of which makes the exclusion invalid rather than perpetual), the host predicate in both directions and case-insensitively, the TOML round trip with and without the section present, and the calendar rules a library swap must keep: a date the calendar lacks is refused, unpadded numbers are accepted as chrono does, and a twelve month addition clamps to the last day of a short month | Test-only; `super` resolves to `crate::config::scope` |
 | `src/config_loader/tests.rs` | Unit tests for `src/config_loader.rs` | Test-only; `super` resolves to `crate::config_loader` |
 | `src/config_validation/tests.rs` | Unit tests for `src/config_validation.rs` | Test-only; `super` resolves to `crate::config_validation` |
-| `src/context/tests.rs` | Unit tests for `src/context.rs` | Test-only; `super` resolves to `crate::context`. `SystemInfo`'s detectors and `read_os_release` are private, so `tests/context_tests.rs` cannot reach them |
+| `src/context/tests.rs` | Unit tests for `src/context.rs` | Test-only; `super` resolves to `crate::context`. `PluginAuditEntry::current_timestamp` is private, so `tests/context_tests.rs` cannot reach it |
 | `src/plugin/tests.rs` | Unit tests for `src/plugin.rs` | Test-only; `super` resolves to `crate::plugin` |
 | `src/inventory/tests.rs` | Unit tests for `src/inventory.rs` | Test-only; `super` resolves to `crate::inventory` |
 | `src/config_write/tests.rs` | Unit tests for `src/config_write.rs`, 13 tests: the mode preservation and new-file arms of the writer, both arms of `read_or_empty`, the entry a successful write files, the entry a failed write files while the cause still reaches the caller, a write with no logger still landing, and the two audit-directory tests that moved here from `hardener-cli` with the function they exercise | Test-only; `super` resolves to `crate::config_write` |
@@ -1043,11 +1043,11 @@ evidence ledger records is 2793 and not this table's sum.
 | hardener-common | `error.rs`, `file_utils.rs`, `binary_utils.rs`, `text.rs`, `vendor_config.rs`, `executor/mod.rs`, `executor/mock.rs` | `common_types.rs`, `error_tests.rs`, `file_utils_tests.rs`, `common/mod.rs` | 139 |
 | hardener-compliance | `generator.rs`, `profiles.rs`, `frameworks/iso27001.rs`, `output/mod.rs`, and five of `output/`: `text.rs`, `json.rs`, `csv.rs`, `html.rs`, `pdf.rs` | `assessment_honesty.rs`, `config_tests.rs`, `framework_tests.rs`, `report_tests.rs` | 143 |
 | hardener-state | `db.rs`, `hash_chain.rs`, `signing.rs`, `manager.rs`, `checkpoint.rs` | `audit_tests.rs`, `checkpoint_system.rs`, `db_tests.rs`, `scan_manager_tests.rs`, `signing_tests.rs`, `common/mod.rs` || 168 |
-| hardener-distro | `lib.rs` | - | 5 |
+| hardener-distro | `lib.rs` | - | 8 |
 | hardener-scheduler | `config.rs`, `db.rs`, `json_store.rs`, `runner.rs`, `daemon.rs`, `systemd.rs`, `schedule.rs`, `notification/*.rs` | - | 131 |
 | hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and fourteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 356 |
 | hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1160 |
-| hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `executor/local.rs`, `executor/ssh.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 254 |
+| hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `executor/local.rs`, `executor/ssh.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 251 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 89 |
 | hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs` | - | 154 |
 

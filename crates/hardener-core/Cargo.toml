@@ -12,7 +12,6 @@ async-trait = { workspace = true }
 hardener-common = { workspace = true }
 hardener-state = { workspace = true, optional = true }
 hardener-types = { workspace = true, features = ["clock"] }
-hostname = { workspace = true, optional = true }
 nix = { workspace = true, optional = true }
 openssh = { workspace = true, optional = true }
 petgraph = { workspace = true, optional = true }
@@ -32,5 +31,5 @@ hardener-common = { workspace = true, features = ["test-support"] }
 
 [features]
 default = ["system"]
-system = ["hostname", "nix", "petgraph", "hardener-state", "openssh"]
+system = ["nix", "petgraph", "hardener-state", "openssh"]
 test-support = ["hardener-common/test-support"]
