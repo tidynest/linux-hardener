@@ -16,7 +16,7 @@
 //! any `Match`, so this does not arise in practice; a configuration that does
 //! it would need checking by hand with `sshd -T`.
 
-use hardener_common::error::{HardeningError, Result};
+use hardener_common::error::{HardeningError, Result, is_permission_denied};
 use hardener_common::file_utils::{global_scope, split_directive};
 use hardener_core::context::Context;
 use std::path::{Path, PathBuf};
@@ -538,6 +538,25 @@ pub fn absolute_pattern(pattern: &str, including_path: &str) -> Option<PathBuf> 
     relative_base(including_path).map(|base| Path::new(base).join(path))
 }
 
+/// The error for a file or directory an Include names and this session could
+/// not read.
+///
+/// A refusal is kept apart from every other failure, as
+/// [`HardeningError::Privilege`], because it is the one a caller can act on:
+/// the scan reports the checks as waiting for root instead of failing. This
+/// tool's own fragment is `0600 root:root`, so on a host whose `sshd_config`
+/// is world-readable a refusal is what every scan without root meets once an
+/// apply has run. The decision is taken here, on the executor's own error,
+/// because the message alone does not carry it: a local read reports "Failed
+/// to read file" and keeps the refusal in the cause.
+fn unreadable(refused: bool, refusal: String, failure: String) -> HardeningError {
+    if refused {
+        HardeningError::Privilege(refusal)
+    } else {
+        HardeningError::Plugin(failure)
+    }
+}
+
 /// The files a pattern names, in the lexical order sshd processes them.
 ///
 /// A pattern that names a single existing file needs no directory listing. A
@@ -588,10 +607,14 @@ async fn expand_pattern(
     };
 
     let entries = ctx.executor().read_dir(&directory).await.map_err(|e| {
-        HardeningError::Plugin(format!(
-            "Cannot list {} to expand the Include pattern {pattern}: {e}",
-            directory.display()
-        ))
+        unreadable(
+            is_permission_denied(&e),
+            format!("listing {} requires root", directory.display()),
+            format!(
+                "Cannot list {} to expand the Include pattern {pattern}: {e}",
+                directory.display()
+            ),
+        )
     })?;
 
     let mut matched: Vec<PathBuf> = entries
@@ -673,9 +696,11 @@ fn expand_into<'a>(
                     let included_path = included.display().to_string();
                     let included_content =
                         ctx.executor().read_file(&included).await.map_err(|e| {
-                            HardeningError::Plugin(format!(
-                                "Cannot read the included file {included_path}: {e}"
-                            ))
+                            unreadable(
+                                is_permission_denied(&e),
+                                format!("reading {included_path} requires root"),
+                                format!("Cannot read the included file {included_path}: {e}"),
+                            )
                         })?;
                     expand_into(ctx, &included_path, &included_content, segments, depth - 1)
                         .await?;

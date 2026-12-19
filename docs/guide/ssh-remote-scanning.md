@@ -196,9 +196,11 @@ reports every SSH check as unchecked ("reading /etc/ssh/sshd_config requires
 root"), which leaves out the very settings a second factor is about. On the
 other distributions the main file is readable, and the drop-in this tool
 writes is not: `00-hardener.conf` is kept at `0600`, and with the second
-factor on it always exists. A scan as your own account then ends with the SSH
-plugin's scan marked as not completed, naming that file (measured on Arch on
-2026-12-15). For a full scan of any host with the second factor on, use the
+factor on it always exists. A scan as your own account then reports every SSH
+check as unchecked there as well, naming that file ("reading
+/etc/ssh/sshd_config.d/00-hardener.conf requires root"). Up to 1.10.0 it ended
+with the SSH plugin's scan marked as not completed instead (measured on Arch
+on 2026-12-15). For a full scan of any host with the second factor on, use the
 `Match` block below, as for an apply, or run the scan on the host itself as
 root.
 

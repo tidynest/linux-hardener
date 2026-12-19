@@ -150,6 +150,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A scan without root no longer fails on a drop-in it may not read
+  (#185).** The SSH plugin writes its own drop-in, `00-hardener.conf`, as
+  `0600 root:root`. Arch, Debian and Ubuntu keep `sshd_config` readable by
+  everyone, so after the first apply every scan as an ordinary user ended
+  with "scan did not complete: Cannot read the included file", and did not
+  say that root was what it lacked. A drop-in or drop-in directory that
+  refuses the read is now treated like a root-only `sshd_config`: the scan
+  completes, and each SSH check is listed as unchecked with "reading
+  /etc/ssh/sshd_config.d/00-hardener.conf requires root". A drop-in that
+  fails to read for any other reason still fails the scan. Found by the #185
+  login test on an Arch VM.
+- **A refused second factor is explained once, not three times (#185).** The
+  apply printed the same paragraph after the plugin's count, as the failed
+  change, and again as that change's detail. The count now stands alone
+  where a failed change beneath it carries the explanation, and a change's
+  detail is left out where its description already holds it word for word.
+  This is in the text output of `apply` for every plugin. JSON output is
+  unchanged.
+- **An apply says which lines it takes out of the SSH drop-in (#185).** Each
+  apply rewrites `00-hardener.conf` to the directives that still need it, so
+  a line left out is removed from the host. Switching the second factor off
+  reported one rewrite and a restart while `AuthenticationMethods`,
+  `KbdInteractiveAuthentication yes` and `UsePAM yes` left the file. The
+  apply now lists them in one change: "`00-hardener.conf` no longer sets:
+  ...". The dry run does not preview that line yet.
 - **An audit apply whose load failed is retried by the next run (#211).** The
   apply loaded the rules only when it had changed a file. A run whose
   `augenrules --load` failed had already written the files, so every later

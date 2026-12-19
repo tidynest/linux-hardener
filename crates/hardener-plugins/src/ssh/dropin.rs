@@ -13,6 +13,7 @@
 //! Nothing here may be reused for that without flipping the ordering.
 
 use hardener_common::error::{HardeningError, Result};
+use hardener_common::file_utils::split_directive;
 use hardener_core::context::Context;
 use std::path::Path;
 
@@ -62,6 +63,27 @@ pub(super) fn render(directives: &[Directive]) -> String {
         rendered.push('\n');
     }
     rendered
+}
+
+/// The lines of the fragment as it stood that `kept` no longer carries.
+///
+/// A rewrite replaces the whole file and a removal deletes it, so a directive
+/// left out is taken off the host with no change naming it. That is how the
+/// apply which switches the second factor off came to report one rewrite and
+/// a restart while three lines left the file. Keywords are compared the way
+/// sshd reads them, without regard to case.
+pub(super) fn dropped<'a>(previous: &'a str, kept: &[Directive]) -> Vec<&'a str> {
+    previous
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter(|line| {
+            let (keyword, _) = split_directive(line);
+            !kept
+                .iter()
+                .any(|directive| directive.keyword.eq_ignore_ascii_case(keyword))
+        })
+        .collect()
 }
 
 /// Writes the fragment, or removes it when no directive needs it.

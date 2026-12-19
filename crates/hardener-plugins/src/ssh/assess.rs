@@ -13,7 +13,7 @@ use super::{
 };
 
 use hardener_common::{
-    error::Result,
+    error::{HardeningError, Result},
     types::{FindingCategory, PluginId, Severity},
     vendor_config::{LayeredRead, read_layered},
 };
@@ -120,32 +120,43 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
     let resolved = match include::resolve(ctx, &main.path, &config_content).await {
         Ok(resolved) => resolved,
         Err(e) => {
-            // Without the included files the effective configuration is
-            // unknown, and guessing from the main file alone is the false
-            // pass this replaces.
             let duration_us = start_time.elapsed().as_micros() as u64;
-            return Ok(ScanResult {
-                scan_plugin_id: plugin_id,
-                scan_success: false,
-                scan_findings: vec![],
-                scan_unchecked: unchecked_ssh_checks(
-                    &format!(
+            let (reason, blocker, error) = match &e {
+                // A drop-in or drop-in directory only root may read is the
+                // root-only main file one Include further in, and gets the
+                // same answer: the checks wait for root, and the scan did
+                // not fail. This tool's own fragment is 0600, so without
+                // this arm the first apply turned every later scan without
+                // root into a failed one.
+                HardeningError::Privilege(refusal) => {
+                    (refusal.clone(), crate::refusal_blocker(ctx).await, None)
+                }
+                // Without the included files the effective configuration is
+                // unknown, and guessing from the main file alone is the
+                // false pass this replaces. What is left here is nesting
+                // past the depth limit, a pattern this tool cannot expand
+                // and a read that failed without being refused, so root is
+                // not known to help.
+                _ => (
+                    format!(
                         "{} was read, but the Include directives it carries \
-                             could not be resolved, so the effective configuration \
-                             is unknown: {e}",
+                         could not be resolved, so the effective configuration \
+                         is unknown: {e}",
                         main.path
                     ),
-                    // `include::resolve` fails on nesting past its depth
-                    // limit, a directory it cannot list, an included file it
-                    // cannot read, and a pattern naming no directory. Only
-                    // one of those is a refusal root would lift, and nothing
-                    // here knows which happened.
                     UncheckedBlocker::Unknown,
+                    Some(format!(
+                        "Cannot resolve sshd_config Include directives: {e}"
+                    )),
                 ),
+            };
+            return Ok(ScanResult {
+                scan_plugin_id: plugin_id,
+                scan_success: error.is_none(),
+                scan_findings: vec![],
+                scan_unchecked: unchecked_ssh_checks(&reason, blocker),
                 scan_duration_us: duration_us,
-                scan_error: Some(format!(
-                    "Cannot resolve sshd_config Include directives: {e}"
-                )),
+                scan_error: error,
                 scan_skipped: None,
             });
         }

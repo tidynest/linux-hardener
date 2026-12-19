@@ -3,7 +3,8 @@
 use colored::Colorize;
 use hardener_common::types::Severity;
 use hardener_core::{
-    ApplyResult, PluginMetadata, ScanResult, ValidationReport, plugin::UncheckedCheck,
+    ApplyResult, PluginMetadata, ScanResult, ValidationReport,
+    plugin::{Change, UncheckedCheck},
 };
 use hardener_state::{Checkpoint, FileState, RollbackResult};
 use hardener_types::{DivergenceState, RollbackDivergence, time};
@@ -382,9 +383,7 @@ pub fn apply_results(format: &OutputFormat, results: &[(PluginMetadata, ApplyRes
                     };
                     println!("  {} {}", status, change.change_description);
 
-                    if !change.change_success
-                        && let Some(err) = &change.change_error
-                    {
+                    if let Some(err) = change_error_detail(change) {
                         println!("{}", format_change_error(err));
                     }
                 }
@@ -407,12 +406,34 @@ pub fn apply_results(format: &OutputFormat, results: &[(PluginMetadata, ApplyRes
 /// where [`apply_summary`] reads "no changes needed" and would contradict the
 /// error beside it. That is the firewall plugin's "No firewall backend" shape,
 /// which returns an empty change list.
+///
+/// The error is left out where a failed change printed beneath already says
+/// it, which is how the SSH plugin reports a refused second factor: the same
+/// paragraph as the plugin's error and as a failed change. The count on this
+/// line says something failed, and the change says what, once.
 fn apply_result_line(result: &ApplyResult) -> String {
+    let said_by_a_change = |err: &str| {
+        result
+            .apply_changes
+            .iter()
+            .any(|change| !change.change_success && change.change_description.contains(err))
+    };
     match &result.apply_error {
         Some(err) if result.apply_changes.is_empty() => err.clone(),
-        Some(err) => format!("{}: {err}", apply_summary(result)),
-        None => apply_summary(result),
+        Some(err) if !said_by_a_change(err) => format!("{}: {err}", apply_summary(result)),
+        _ => apply_summary(result),
     }
+}
+
+/// The detail printed under a failed change, when it adds anything.
+///
+/// `None` for a change that succeeded, for one that carries no error, and for
+/// one whose description already holds the error word for word.
+fn change_error_detail(change: &Change) -> Option<&str> {
+    change
+        .change_error
+        .as_deref()
+        .filter(|err| !change.change_success && !change.change_description.contains(err))
 }
 
 /// Builds the per-plugin summary phrase for apply output. When any change
