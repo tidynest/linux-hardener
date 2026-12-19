@@ -5,10 +5,12 @@
 use hardener_common::types::{ComplianceFramework, PluginId, Severity};
 use hardener_core::{
     Change, CommandOutput, Context, ExceptionOutcome, MockExecutor, PasswordPolicy, PluginConfig,
-    PolicyException, SystemExecutor, plugin::HardeningPlugin,
+    PolicyException, SystemExecutor,
+    plugin::{ApplyResult, HardeningPlugin},
 };
 use hardener_plugins::PamHardeningPlugin;
 use hardener_types::DeclineReason;
+use std::path::Path;
 use std::sync::Arc;
 
 /// The secure fixture's login.defs, in the space-separated format.
@@ -3521,6 +3523,158 @@ async fn validate_fails_the_dry_run_when_no_module_reads_the_file() {
     );
 }
 
+// === A missing module the operator has accepted (#200 follow-up) ===
+
+/// The classic rows `/etc/security/pwquality.conf` holds.
+const PWQUALITY_ROWS: [&str; 6] = [
+    "minlen",
+    "dcredit",
+    "ucredit",
+    "lcredit",
+    "ocredit",
+    "maxrepeat",
+];
+
+/// A config with an exception of `value` for each of `rows`.
+fn excepting(rows: &[&str], value: &str) -> PluginConfig {
+    let mut config = PluginConfig::default();
+    for row in rows {
+        config.exceptions.insert(
+            (*row).to_string(),
+            PolicyException {
+                value: value.to_string(),
+                allowed: true,
+                reason: "Password quality is enforced by the directory service".to_string(),
+                approved_by: None,
+                approved_date: None,
+                ticket: None,
+                expires: None,
+            },
+        );
+    }
+    config
+}
+
+async fn apply_without_pwquality(config: &PluginConfig) -> (ApplyResult, Arc<MockExecutor>) {
+    let executor = Arc::new(with_backup_cp(
+        stack_without_pwquality(),
+        "/etc/security/pwquality.conf",
+    ));
+    let mut ctx = Context::with_executor(executor.clone());
+    let result = PamHardeningPlugin::new()
+        .apply(&mut ctx, config)
+        .await
+        .expect("apply must run rather than abort");
+    (result, executor)
+}
+
+fn fails_for_the_missing_module(result: &ApplyResult) -> bool {
+    result
+        .apply_changes
+        .iter()
+        .any(|c| !c.change_success && c.change_description.contains("pam_pwquality.so"))
+}
+
+/// A missing module is a fact about the host, and on some hosts a chosen one:
+/// Gentoo's pambase loads no `pam_pwhistory` unless a USE flag asks for it.
+/// An operator who has recorded that, with a reason, must be able to get a
+/// clean run. The value such an exception documents is the one the scan
+/// reports for the state, "not enforced".
+#[tokio::test]
+async fn apply_passes_a_missing_module_every_row_of_the_file_accepts() {
+    let before =
+        stack_without_pwquality().files()[Path::new("/etc/security/pwquality.conf")].clone();
+    let (result, executor) =
+        apply_without_pwquality(&excepting(&PWQUALITY_ROWS, "not enforced")).await;
+
+    assert!(
+        !fails_for_the_missing_module(&result),
+        "an accepted deviation is not a failed change, got: {:?}",
+        result.apply_changes
+    );
+    assert!(result.apply_success, "got: {:?}", result.apply_changes);
+    assert_eq!(
+        executor.files()[Path::new("/etc/security/pwquality.conf")],
+        before,
+        "a file the operator has said nothing reads must be left as it is"
+    );
+    for row in PWQUALITY_ROWS {
+        assert!(
+            result
+                .apply_changes
+                .iter()
+                .any(|c| c.is_skipped() && c.change_description.starts_with(&format!("{row}:"))),
+            "{row} must be recorded as skipped for its exception, got: {:?}",
+            result.apply_changes
+        );
+    }
+}
+
+/// The hazard an exception here must not open: `minlen = "14"` accepts a
+/// 14-character minimum, and a host that loads no module enforces none at all.
+/// Honouring it would pass the run on a deviation nobody accepted.
+#[tokio::test]
+async fn an_exception_for_a_value_does_not_accept_a_missing_module() {
+    let (result, _) = apply_without_pwquality(&excepting(&PWQUALITY_ROWS, "14")).await;
+    assert!(fails_for_the_missing_module(&result));
+    assert!(!result.apply_success);
+}
+
+/// One accepted row does not speak for the file: the other five are still
+/// written into a file nothing reads.
+#[tokio::test]
+async fn a_missing_module_is_not_accepted_by_some_of_its_rows() {
+    let (result, _) = apply_without_pwquality(&excepting(&["minlen"], "not enforced")).await;
+    assert!(fails_for_the_missing_module(&result));
+    assert!(!result.apply_success);
+}
+
+#[tokio::test]
+async fn validate_passes_a_missing_module_every_row_of_the_file_accepts() {
+    let ctx = Context::with_executor(Arc::new(stack_without_pwquality()));
+
+    let report = PamHardeningPlugin::new()
+        .validate(&ctx, &excepting(&PWQUALITY_ROWS, "not enforced"))
+        .await
+        .expect("validate runs");
+
+    assert!(
+        !report.has_blocking_issue(),
+        "the dry run must agree with the apply it previews, got: {:?}",
+        report.validation_report_issues
+    );
+    assert_eq!(
+        report.validation_report_exceptions.len(),
+        PWQUALITY_ROWS.len(),
+        "each accepted row is shown, got: {:?}",
+        report.validation_report_exceptions
+    );
+}
+
+/// The scan keeps the finding and marks it as a documented deviation, so the
+/// gap stays in the report with the reason beside it.
+#[tokio::test]
+async fn scan_marks_an_accepted_missing_module_as_a_documented_deviation() {
+    let ctx = Context::with_executor(Arc::new(stack_without_pwquality()));
+
+    let result = PamHardeningPlugin::new()
+        .scan(&ctx, &excepting(&PWQUALITY_ROWS, "not enforced"))
+        .await
+        .expect("scan runs");
+
+    let minlen = result
+        .scan_findings
+        .iter()
+        .find(|f| f.finding_id == "pam-minlen")
+        .expect("the missing module is still reported");
+    assert!(
+        matches!(minlen.finding_exception, ExceptionOutcome::Applied(_)),
+        "got: {:?}",
+        minlen.finding_exception
+    );
+    assert_eq!(minlen.finding_exception_key.as_deref(), Some("minlen"));
+}
+
 // === A host already stricter than the baseline (no-loosen) ===
 
 /// A hardening tool must never leave a host less secure than it found it. The
@@ -4131,39 +4285,50 @@ async fn a_pam_finding_names_the_exception_key_that_silences_it() {
     );
 }
 
-/// The same finding id, from a host where the directive is not about a value
-/// at all: the module that would read it is absent, so the setting is already
-/// whatever it should be and simply reaches nothing. An exception documents a
-/// value an operator accepts, so there is nothing here for one to say, and
-/// offering a key would offer a setting that changes nothing.
+/// The same finding id, from a host where the module that would read the
+/// directive is absent. The finding used to offer no exception key, because
+/// an exception changed nothing there. One for the value the finding shows,
+/// "not enforced", now accepts the state, so the key is offered and, as for
+/// every other finding, what the finding shows is what the operator writes.
+/// An exception for a value the file could hold says nothing about a module
+/// that is missing, and must not annotate it.
 #[tokio::test]
-async fn a_pam_finding_that_is_not_about_a_value_offers_no_exception_key() {
-    let executor =
-        stack_without_pwquality().with_read_permission_denied("/etc/security/pwquality.conf");
-    let ctx = Context::with_executor(Arc::new(executor));
+async fn a_pam_finding_for_an_absent_module_offers_a_key_for_that_state_only() {
+    let scan = |config: PluginConfig| async move {
+        let executor =
+            stack_without_pwquality().with_read_permission_denied("/etc/security/pwquality.conf");
+        let ctx = Context::with_executor(Arc::new(executor));
+        PamHardeningPlugin::new()
+            .scan(&ctx, &config)
+            .await
+            .expect("scan runs")
+            .scan_findings
+            .into_iter()
+            .find(|f| f.finding_id == "pam-minlen")
+            .expect("an absent module is still reported")
+    };
 
-    let result = PamHardeningPlugin::new()
-        .scan(&ctx, &PluginConfig::default())
-        .await
-        .expect("scan runs");
-
-    let minlen = result
-        .scan_findings
-        .iter()
-        .find(|f| f.finding_id == "pam-minlen")
-        .expect("an absent module is still reported");
-
+    let minlen = scan(PluginConfig::default()).await;
     // The positive control: this must be the module-absent finding and not the
-    // ordinary one, or the assertion below is about the wrong site entirely.
+    // ordinary one, or the assertions below are about the wrong site entirely.
     assert!(
         minlen.finding_description.contains("pam_pwquality.so"),
         "this test is about the module-absent finding, got: {}",
         minlen.finding_description,
     );
+    assert_eq!(minlen.finding_exception_key.as_deref(), Some("minlen"));
+
     assert!(
-        minlen.finding_exception_key.is_none(),
-        "a finding that is not about a value must advertise no exception key, got: {:?}",
-        minlen.finding_exception_key,
+        scan(excepting(&["minlen"], &minlen.finding_current_value))
+            .await
+            .is_policy_excepted(),
+        "an exception for the value the finding shows must annotate it",
+    );
+    assert!(
+        !scan(excepting(&["minlen"], "14"))
+            .await
+            .is_policy_excepted(),
+        "an exception for a minimum length does not accept having none",
     );
 }
 

@@ -843,7 +843,27 @@ under either policy, because it tightens: `minlen = "24"` under
 PAM stack loads `pam_pwquality.so`. Where the scan does not find it, it reports
 the module as not loaded against each directive, and `apply` still writes
 `pwquality.conf` but reports the PAM run as not fully successful, because the
-step that remains, adding the module to the stack, is the operator's. Some
+step that remains, adding the module to the stack, is the operator's. The same
+holds for `pam_faillock.so` and `pam_pwhistory.so` and their files.
+
+A host that is meant to run without one of these modules can say so. Record an
+exception with the value `not enforced` for every setting the file holds, and
+the run no longer fails for it, `apply` leaves the file alone, and the scan
+shows each finding as a documented deviation with your reason:
+
+```toml
+[pam.exceptions.remember]
+value = "not enforced"
+reason = "Password history is kept by the directory service"
+```
+
+`remember` is the only setting in `pwhistory.conf`, and `deny` the only one in
+`faillock.conf`. `pwquality.conf` holds six under the `classic` policy:
+`minlen`, the four credits and `maxrepeat`. An exception for a value, such as
+`minlen` with `value = "14"`, does not count here: it accepts a 14-character
+minimum, and a host that loads no module has none. Gentoo's `pambase` loads
+`pam_pwhistory.so` only with its `pwhistory` USE flag, which is off by
+default, so a stock Gentoo host needs either the flag or this exception. Some
 distributions do not load it by default; Arch's `pambase` `system-auth` did
 not, as far as the archived copy shows. The scan looks for it in `system-auth`,
 `password-auth` and `common-password`, and does not follow which of those files
@@ -855,12 +875,46 @@ would satisfy the scan while `passwd` never runs it, and one added to
 `/etc/pam.d/passwd` would work while the scan reports it as not loaded. Check
 with `grep -n include /etc/pam.d/passwd`.
 
-Gentoo's `pambase` loads pam_passwdqc rather than pam_pwquality by default: its
-`passwdqc` USE flag is on by default and cannot be combined with `pwquality`.
-On such a host the pwquality rows report the module as not loaded, and neither
-policy changes which passwords are accepted; passwdqc takes its settings from
-`/etc/security/passwdqc.conf` (passwdqc.conf(5)). Gentoo is not among the
-distributions this tool is tested on.
+**Hosts that load pam_passwdqc.** Gentoo's `pambase` loads pam_passwdqc rather
+than pam_pwquality by default: its `passwdqc` USE flag is on by default and
+cannot be combined with `pwquality`. Where the PAM stack loads pam_passwdqc and
+not pam_pwquality, the pwquality settings above are left out and the selected
+policy is stated in passwdqc's own settings, in
+`/etc/security/passwdqc.conf` (passwdqc.conf(5)):
+
+| Setting | `classic` | `nist-800-63b` |
+|---|---|---|
+| `enforce` | `everyone` | `everyone` |
+| `min` | `disabled,disabled,disabled,disabled,N` | `N,N,N,N,N` |
+| `max` | not managed | at least `64` |
+| `random` | `0` | not managed |
+
+`N` is the `minlen` of the selected policy, 14 or 15, or your own `minlen`
+under `[pam.directives]` where that is longer. Gentoo ships `enforce=none`,
+which warns about a weak password and then accepts it, so nothing else in the
+file has any effect until that row is met. The classic `min` accepts only
+passwords with all four character classes. passwdqc does not count a capital
+at the start or a digit at the end as a class, so it is stricter than
+pwquality's credits: it refused `Password1234567!`. `random=0` stops passwdqc
+offering a generated passphrase, because it accepts the one it offers whatever
+the class rule says. Under the NIST policy a host that asks for no character
+classes gets the same Info finding as on a pwquality host, so the CIS, DISA
+STIG and PCI DSS controls for those classes fail and do not pass.
+
+`maxrepeat` has no passwdqc setting and is reported as unchecked on such a
+host. An exception is recorded under the names `passwdqc_enforce`,
+`passwdqc_min`, `passwdqc_max` and `passwdqc_random`, and
+`passwdqc_min_classes` for the Info finding.
+
+`apply` writes `/etc/security/passwdqc.conf` and never the PAM stack. passwdqc
+reads no file unless its stack line names one with `config=`, and an option
+written after `config=` on that line beats the file. So a line with no
+`config=`, a line that names another file, and a value set after `config=` are
+each reported as a step for you to take by hand, and the run does not report
+success. A host that loads both modules keeps the pwquality settings and its
+passwdqc settings are not checked. The settings were measured with `pwqcheck`
+from passwdqc 2.1.0 in the `gentoo/stage3` image on 2026-12-19. Gentoo is not
+among the distributions the test suites run on.
 
 Arguments written on the `pam_pwquality.so` line itself, such as `minclass=4`
 or `dcredit=-1`,
@@ -883,8 +937,8 @@ random words from a phrase someone made up, and it has no notion of a word
 count, so the 15-character minimum makes room for long passphrases without
 being able to require them. Choosing the words at random, with dice or a
 generator over a published list, is what makes a passphrase strong. A different
-module, pam_passwdqc, can go further, and this tool does not manage it:
-passwdqc.conf(5) offers `passphrase=N`, "The number of words required for a
+module, pam_passwdqc, can go further, and this tool does not manage that part
+of it: passwdqc.conf(5) offers `passphrase=N`, "The number of words required for a
 passphrase", and `random=N,only`, whose `only` modifier "can be used to
 disallow user-chosen passwords". A password is then accepted only if it
 contains the passphrase passwdqc generated and offered ("Any passphrase that
