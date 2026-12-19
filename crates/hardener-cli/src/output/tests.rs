@@ -985,3 +985,45 @@ fn unix_seconds_are_rendered_as_utc_by_format_timestamp() {
 fn a_timestamp_the_library_cannot_hold_is_shown_as_unknown() {
     assert_eq!(format_timestamp(253402300799), "Unknown");
 }
+
+/// A plugin that reports one failure as its error and as a failed change has
+/// it printed once, under the change.
+///
+/// The SSH plugin's refused second factor is that shape, and its paragraph of
+/// explanation reached the terminal three times in one result: after the
+/// count, as the change, and as the change's detail. Read off an Arch VM on
+/// 2026-12-15.
+#[test]
+fn a_failure_the_change_already_states_is_printed_once() {
+    let reason = "these accounts could not get past the password prompt: keyonly";
+    let mut refused = apply_result(vec![Change {
+        change_description: format!("Second factor not applied: {reason}"),
+        change_error: Some(reason.to_string()),
+        ..change(ChangeType::ConfigFile, false)
+    }]);
+    refused.apply_error = Some(format!("Second factor not applied: {reason}"));
+
+    assert_eq!(
+        apply_result_line(&refused),
+        "0 of 1 change(s) applied, 1 failed"
+    );
+    assert_eq!(change_error_detail(&refused.apply_changes[0]), None);
+}
+
+/// The detail still prints wherever it says something the description does
+/// not, and never under a change that succeeded.
+#[test]
+fn change_error_detail_keeps_what_the_description_lacks() {
+    let failed = Change {
+        change_description: "Reload audit rules".to_string(),
+        change_error: Some("augenrules exited 1".to_string()),
+        ..change(ChangeType::Service, false)
+    };
+    assert_eq!(change_error_detail(&failed), Some("augenrules exited 1"));
+
+    let succeeded = Change {
+        change_error: Some("stale".to_string()),
+        ..change(ChangeType::Service, true)
+    };
+    assert_eq!(change_error_detail(&succeeded), None);
+}

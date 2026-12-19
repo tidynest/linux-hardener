@@ -801,6 +801,101 @@ async fn scan_reports_directives_unchecked_when_sshd_config_is_root_only() {
     );
 }
 
+/// A drop-in only root may read is the same situation as a root-only main
+/// file, one Include further in, and gets the same answer.
+///
+/// This tool writes `00-hardener.conf` as `0600 root:root`, so on a
+/// distribution that keeps `sshd_config` world-readable (Arch, Debian, Ubuntu)
+/// the first apply used to turn every later scan without root into "scan did
+/// not complete", with a blocker of `Unknown` that hid the remedy. Measured on
+/// an Arch VM on 2026-12-15, where cloud-init's own drop-in is `0600` as well.
+#[tokio::test]
+async fn scan_reports_directives_unchecked_when_a_drop_in_is_root_only() {
+    const DROPIN: &str = "/etc/ssh/sshd_config.d/00-hardener.conf";
+    let mock = MockExecutor::new()
+        .with_file("/etc/ssh/sshd_config", SHIPPED_LAYOUT)
+        .with_directory("/etc/ssh/sshd_config.d")
+        .with_file(DROPIN, "PermitRootLogin no\n")
+        .with_read_permission_denied(DROPIN)
+        .with_command("id", &["-u"], ok_output("1000\n"));
+    let ctx = Context::with_executor(Arc::new(mock));
+    let result = SshHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(
+        result.scan_success,
+        "a refusal root would lift is not a failed scan: {:?}",
+        result.scan_error
+    );
+    assert!(result.scan_error.is_none());
+    assert!(result.scan_findings.is_empty());
+    assert_eq!(result.scan_unchecked.len(), 11);
+    for unchecked in &result.scan_unchecked {
+        assert_eq!(
+            unchecked.unchecked_blocker,
+            UncheckedBlocker::Privilege,
+            "the operator must be told root is what is missing"
+        );
+        assert_eq!(
+            unchecked.unchecked_reason,
+            format!("reading {DROPIN} requires root"),
+            "the reason must name the file that refused, not the one that was read"
+        );
+    }
+}
+
+/// The directory the Include names can refuse the listing as well, which is
+/// how Gentoo and RHEL ship it for anyone but root.
+#[tokio::test]
+async fn scan_reports_directives_unchecked_when_the_drop_in_directory_is_root_only() {
+    let mock = MockExecutor::new()
+        .with_file("/etc/ssh/sshd_config", SHIPPED_LAYOUT)
+        .with_directory("/etc/ssh/sshd_config.d")
+        .with_read_dir_permission_denied("/etc/ssh/sshd_config.d")
+        .with_command("id", &["-u"], ok_output("1000\n"));
+    let ctx = Context::with_executor(Arc::new(mock));
+    let result = SshHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(result.scan_success);
+    assert_eq!(result.scan_unchecked.len(), 11);
+    assert!(result.scan_unchecked.iter().all(|unchecked| {
+        unchecked.unchecked_blocker == UncheckedBlocker::Privilege
+            && unchecked.unchecked_reason == "listing /etc/ssh/sshd_config.d requires root"
+    }));
+}
+
+/// A drop-in that fails to read for any other reason still fails the scan.
+/// Only a refusal is something root would lift, so only a refusal may be
+/// reported as one.
+#[tokio::test]
+async fn scan_still_fails_when_a_drop_in_is_unreadable_for_another_reason() {
+    // Listed by the directory and holding no content: the mock answers "file
+    // not found" for it, which is a read failure that is not a refusal.
+    let mock = MockExecutor::new()
+        .with_file("/etc/ssh/sshd_config", SHIPPED_LAYOUT)
+        .with_directory("/etc/ssh/sshd_config.d")
+        .with_directory("/etc/ssh/sshd_config.d/50-broken.conf");
+    let ctx = Context::with_executor(Arc::new(mock));
+    let result = SshHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(!result.scan_success);
+    assert!(result.scan_error.is_some());
+    assert!(
+        result
+            .scan_unchecked
+            .iter()
+            .all(|unchecked| unchecked.unchecked_blocker == UncheckedBlocker::Unknown)
+    );
+}
+
 /// A host with no `sshd_config` in either layer must record the directives as
 /// unchecked, not as nothing at all.
 ///
@@ -3209,6 +3304,91 @@ async fn apply_prunes_a_fragment_nothing_needs_any_more() {
                 && args.contains(&"/etc/ssh/sshd_config.d/00-hardener.conf".to_string())),
         "the fragment must be removed once nothing overrides the main file, commands: {:?}",
         executor.log().commands_executed
+    );
+}
+
+/// A rewrite of the fragment says which lines it left out.
+///
+/// The apply that switches the second factor off rewrote the fragment without
+/// its three second-factor lines and reported one rewrite and a restart, so
+/// nothing in the output said the second factor was gone. Read off an Arch VM
+/// on 2026-12-15.
+#[tokio::test]
+async fn apply_names_the_lines_it_takes_out_of_the_fragment() {
+    const DROPIN: &str = "/etc/ssh/sshd_config.d/00-hardener.conf";
+    let executor = dropin_apply_commands(
+        MockExecutor::new()
+            .with_file(
+                "/etc/ssh/sshd_config",
+                "Include /etc/ssh/sshd_config.d/*.conf\nX11Forwarding no\n",
+            )
+            .with_directory("/etc/ssh/sshd_config.d")
+            .with_file(
+                DROPIN,
+                "# Managed by linux-hardener.\n\
+                 AuthenticationMethods publickey,keyboard-interactive\n\
+                 KbdInteractiveAuthentication yes\n\
+                 UsePAM yes\n",
+            )
+            .with_command_program("rm", ok_output("")),
+    );
+
+    let result = run_ssh_apply(&executor).await;
+
+    let named: Vec<&str> = result
+        .apply_changes
+        .iter()
+        .map(|change| change.change_description.as_str())
+        .filter(|description| description.starts_with(DROPIN))
+        .collect();
+    assert_eq!(
+        named.len(),
+        1,
+        "one change for the one write, got: {:?}",
+        result.apply_changes
+    );
+    for line in [
+        "AuthenticationMethods publickey,keyboard-interactive",
+        "KbdInteractiveAuthentication yes",
+        "UsePAM yes",
+    ] {
+        assert!(
+            named[0].contains(line),
+            "{line} left the file unnamed: {}",
+            named[0]
+        );
+    }
+}
+
+/// A first write of the fragment took nothing out, and says nothing of it.
+#[tokio::test]
+async fn a_first_write_of_the_fragment_names_no_line_taken_out() {
+    let executor = dropin_apply_commands(
+        MockExecutor::new()
+            .with_file(
+                "/etc/ssh/sshd_config",
+                "Include /etc/ssh/sshd_config.d/*.conf\n",
+            )
+            .with_directory("/etc/ssh/sshd_config.d")
+            .with_file(
+                "/etc/ssh/sshd_config.d/50-redhat.conf",
+                "X11Forwarding yes\n",
+            ),
+    );
+
+    let result = run_ssh_apply(&executor).await;
+
+    assert!(
+        dropin_written(&executor).is_some(),
+        "positive control: this apply must write the fragment"
+    );
+    assert!(
+        !result
+            .apply_changes
+            .iter()
+            .any(|change| change.change_description.contains("no longer sets")),
+        "got: {:?}",
+        result.apply_changes
     );
 }
 

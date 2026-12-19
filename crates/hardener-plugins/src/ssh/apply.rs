@@ -447,9 +447,12 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
     // success.
     if dropin_changed {
         match dropin::write_dropin(ctx, &to_dropin).await {
-            Ok(()) => committed.extend(
-                verify_dropin_precedence(ctx, config_path, &to_dropin, &config_content).await,
-            ),
+            Ok(()) => {
+                committed.extend(
+                    verify_dropin_precedence(ctx, config_path, &to_dropin, &config_content).await,
+                );
+                committed.extend(dropped_from_dropin(current_dropin.as_deref(), &to_dropin));
+            }
             Err(e) => {
                 committed.push(Change {
                     change_description: format!("Failed to write {}", dropin::DROPIN_PATH),
@@ -493,6 +496,26 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
         apply_checkpoint_id: checkpoint_id,
         apply_error: second_factor_refusal
             .map(|reason| format!("Second factor not applied: {reason}")),
+    })
+}
+
+/// The change naming what a rewrite or removal of the fragment took out of it.
+///
+/// `None` where the fragment was not there before, could not be read, or
+/// loses nothing. One change for all the lines, because they leave in one
+/// write of one file.
+fn dropped_from_dropin(previous: Option<&str>, kept: &[dropin::Directive]) -> Option<Change> {
+    let dropped = dropin::dropped(previous?, kept);
+    (!dropped.is_empty()).then(|| Change {
+        change_description: format!(
+            "{} no longer sets: {}. sshd takes each from the next file that sets it, or \
+             from its own default",
+            dropin::DROPIN_PATH,
+            dropped.join("; ")
+        ),
+        change_type: ChangeType::ConfigFile,
+        change_success: true,
+        change_error: None,
     })
 }
 

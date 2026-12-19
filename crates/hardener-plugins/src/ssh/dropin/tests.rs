@@ -47,3 +47,31 @@ fn the_fragment_says_who_owns_it() {
     );
     assert!(rendered.contains("linux-hardener"));
 }
+
+#[test]
+fn dropped_names_the_lines_a_rewrite_leaves_out() {
+    let previous = render(&[
+        directive("AuthenticationMethods", "publickey,keyboard-interactive"),
+        directive("KbdInteractiveAuthentication", "yes"),
+        directive("PasswordAuthentication", "no"),
+        directive("UsePAM", "yes"),
+    ]);
+    assert_eq!(
+        dropped(&previous, &[directive("passwordauthentication", "no")]),
+        vec![
+            "AuthenticationMethods publickey,keyboard-interactive",
+            "KbdInteractiveAuthentication yes",
+            "UsePAM yes",
+        ],
+        "the header is no directive, and a keyword is the same in any case"
+    );
+}
+
+#[test]
+fn dropped_is_empty_when_every_line_is_kept_and_whole_when_none_is() {
+    let previous = render(&[directive("X11Forwarding", "no")]);
+    // A new value for a kept keyword is a change to that line, which the
+    // apply already reports, and not a line taken out.
+    assert!(dropped(&previous, &[directive("X11Forwarding", "yes")]).is_empty());
+    assert_eq!(dropped(&previous, &[]), vec!["X11Forwarding no"]);
+}
