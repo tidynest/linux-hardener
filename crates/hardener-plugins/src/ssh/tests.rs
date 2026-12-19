@@ -93,3 +93,19 @@ fn every_covered_ssh_control_can_be_reported_unchecked() {
         &[],
     );
 }
+
+/// The server example sets SSH directives. Each has to be one this plugin
+/// manages and has to survive the clamp, or the file would promise a
+/// tightening that never happens.
+// assertions-in-helper: `assert_directives_tighten` holds them, shared with the
+// other plugin whose section of the example it checks.
+#[test]
+fn the_server_example_tightens_every_ssh_directive_it_sets() {
+    let config = crate::example_configs::load("server.toml");
+    crate::example_configs::assert_directives_tighten(&config.ssh, |name| {
+        SSH_DIRECTIVES
+            .iter()
+            .find(|d| d.ssh_directive_name == name)
+            .map(|d| (d.ssh_secure_value, resolved_target(d, &config.ssh)))
+    });
+}

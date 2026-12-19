@@ -60,6 +60,11 @@ const POLICY_AGNOSTIC_FRAMEWORKS: [ComplianceFramework; 4] = [
     ComplianceFramework::SOC2,
 ];
 
+/// True for a framework that asks only that a password policy be followed.
+pub(super) fn is_policy_agnostic(framework: ComplianceFramework) -> bool {
+    POLICY_AGNOSTIC_FRAMEWORKS.contains(&framework)
+}
+
 /// The frameworks whose current text still requires a rule the NIST policy
 /// drops, so the only ones a departure fails, with the name a finding gives
 /// each.
@@ -88,7 +93,7 @@ const DEPARTURE_FRAMEWORKS: [(ComplianceFramework, &str); 3] = [
 
 /// What the NIST policy drops when it switches a composition rule off, in a
 /// few words to follow a colon in a change line.
-const NO_COMPOSITION_RULES: &str = "no composition rules";
+pub(super) const NO_COMPOSITION_RULES: &str = "no composition rules";
 
 /// One benchmark row as the NIST policy rewrites it.
 struct NistRule {
@@ -303,7 +308,7 @@ pub(super) fn rule_mappings(directive: &PolicyDirective) -> Vec<ComplianceMappin
     match directive.relaxation {
         Some(_) => mappings
             .into_iter()
-            .filter(|mapping| POLICY_AGNOSTIC_FRAMEWORKS.contains(&mapping.compliance_framework))
+            .filter(|mapping| is_policy_agnostic(mapping.compliance_framework))
             .collect(),
         None => mappings,
     }
@@ -311,7 +316,7 @@ pub(super) fn rule_mappings(directive: &PolicyDirective) -> Vec<ComplianceMappin
 
 /// The controls a departure finding carries: those of the benchmark check
 /// that belong to a framework still requiring the dropped rule.
-fn departure_mappings(name: &str) -> Vec<ComplianceMapping> {
+pub(super) fn departure_mappings(name: &str) -> Vec<ComplianceMapping> {
     get_pam_compliance_mappings(name)
         .into_iter()
         .filter(|mapping| is_departure_framework(mapping.compliance_framework))
@@ -328,7 +333,7 @@ fn is_departure_framework(framework: ComplianceFramework) -> bool {
 
 /// "CIS, DISA STIG and PCI DSS", naming only the departure frameworks that
 /// `mappings` contains, in the order the constant lists them.
-fn departure_framework_names(mappings: &[ComplianceMapping]) -> String {
+pub(super) fn departure_framework_names(mappings: &[ComplianceMapping]) -> String {
     let names: Vec<&str> = DEPARTURE_FRAMEWORKS
         .iter()
         .filter(|(framework, _)| {
@@ -449,7 +454,7 @@ pub(super) fn unmet_by_either_finding(
             let compliance: Vec<ComplianceMapping> = get_pam_compliance_mappings(name)
                 .into_iter()
                 .filter(|mapping| {
-                    POLICY_AGNOSTIC_FRAMEWORKS.contains(&mapping.compliance_framework)
+                    is_policy_agnostic(mapping.compliance_framework)
                         || is_departure_framework(mapping.compliance_framework)
                 })
                 .collect();

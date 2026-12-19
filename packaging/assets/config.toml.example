@@ -83,8 +83,8 @@ enabled = true
 [pam]
 enabled = true
 
-# Which password rules to enforce (default "benchmark"):
-#   "benchmark"     character classes (one digit, upper, lower, other),
+# Which password rules to enforce (default "classic"):
+#   "classic"       character classes (one digit, upper, lower, other),
 #                   minlen 14 and a 90-day maximum age for new accounts:
 #                   the rules every earlier release enforced, in the style
 #                   of the CIS and DISA STIG benchmarks (not their exact

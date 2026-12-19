@@ -758,7 +758,12 @@ fn every_impact_that_points_at_a_file_names_it() {
         let Some(conf_path) = directive.pam_config_file.conf_path() else {
             continue;
         };
-        let mut impacts = vec![module_absent_finding(directive, "pam_pwquality", conf_path)];
+        let mut impacts = vec![module_absent_finding(
+            directive,
+            "pam_pwquality",
+            conf_path,
+            &PluginConfig::default(),
+        )];
         if directive.pam_directive_name == MIN_DAYS_DIRECTIVE {
             impacts.push(min_days_unenforceable_finding(directive));
         }
@@ -782,4 +787,46 @@ fn every_impact_that_points_at_a_file_names_it() {
         checked > 0,
         "no impact text was examined, so this test proved nothing"
     );
+}
+
+/// The server example sets PAM directives. Each has to be one this plugin
+/// manages and has to survive the clamp, or the file would promise a
+/// tightening that never happens.
+// assertions-in-helper: `assert_directives_tighten` holds them, shared with the
+// other plugin whose section of the example it checks.
+#[test]
+fn the_server_example_tightens_every_pam_directive_it_sets() {
+    let config = crate::example_configs::load("server.toml");
+    crate::example_configs::assert_directives_tighten(&config.pam, |name| {
+        PAM_DIRECTIVES
+            .iter()
+            .find(|d| d.pam_directive_name == name)
+            .map(|d| (d.pam_secure_value, clamped_baseline(d, &config.pam)))
+    });
+}
+
+/// The `password` lines of Gentoo's `system-auth`, as pambase 20251104 writes
+/// them.
+const GENTOO_PASSWORD_STACK: &str = "\
+password\trequired\tpam_passwdqc.so config=/etc/security/passwdqc.conf\n\
+password\trequired\tpam_unix.so try_first_pass shadow use_authtok nullok yescrypt\n";
+
+#[tokio::test]
+async fn a_gentoo_stack_loads_passwdqc_and_not_pwquality() {
+    use hardener_common::executor::MockExecutor;
+    use std::sync::Arc;
+
+    let executor = MockExecutor::new().with_file("/etc/pam.d/system-auth", GENTOO_PASSWORD_STACK);
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    assert!(matches!(
+        read_module_presence(&ctx, PASSWDQC_CONF).await,
+        ModulePresence::InStack
+    ));
+    assert!(matches!(
+        read_module_presence(&ctx, PWQUALITY_CONF).await,
+        ModulePresence::NotInStack {
+            module: "pam_pwquality.so"
+        }
+    ));
 }

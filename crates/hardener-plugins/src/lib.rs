@@ -17,6 +17,8 @@
 //! plugin cannot inherit silence about what a rollback left behind.
 
 pub mod audit;
+#[cfg(test)]
+pub(crate) mod example_configs;
 pub mod firewall;
 pub mod kernel;
 pub mod mac;

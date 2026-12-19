@@ -24,6 +24,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turns automatic updates on. On Arch and openSUSE the automatic updates
   check is a manual item. The findings map to no compliance control yet.
   Exceptions go under `[updates.exceptions]`, keyed by the finding id.
+- **The PAM plugin manages pam_passwdqc where it replaces pam_pwquality
+  (#200).** Gentoo loads pam_passwdqc by default, so the pwquality settings
+  were reported as "not loaded" there and neither password policy changed
+  which passwords the host accepted. On a host whose PAM stack loads
+  pam_passwdqc and not pam_pwquality, the scan now checks
+  `/etc/security/passwdqc.conf` against the selected policy and `apply`
+  writes it: `enforce`, `min`, and `random` or `max` depending on the policy.
+  Gentoo ships `enforce=none`, which only warns about a weak password, and
+  that is the first thing reported. As with pwquality, the PAM stack itself
+  is never edited, so a value set on the stack line is reported as a manual
+  step. Gentoo is not yet one of the distributions the test suites run on.
+- **A missing PAM module can be recorded as accepted.** Where the stack
+  does not load `pam_pwquality`, `pam_faillock` or `pam_pwhistory`, `apply`
+  writes the module's file anyway and reports the run as failed, and nothing
+  the operator could record changed that. An exception with the value
+  `not enforced` for every setting in the file now does: the run no longer
+  fails for it, the file is left alone, and the scan shows the findings as
+  documented deviations. An exception for a value in the file does not
+  count, because accepting `minlen = 14` is not accepting no minimum at all.
+- **Example configurations for a server and for a desktop (#199).** The
+  baseline is one set of values, and it is written for servers. Two files
+  under `docs/examples/` are a starting point for each kind of machine.
+  `server.toml` tightens four values to what the DISA STIG or CIS asks for.
+  `desktop.toml` keeps Bluetooth, printing, network discovery and mobile
+  broadband through exceptions, signed with your own name. They are files to
+  copy and edit, not presets the tool selects by name. The tests load both,
+  so a setting that is renamed later fails the build.
 - **`hardener audit verify` checks the audit log's hash chain (#213).** The
   code that walks the chain had tests but no command, so nobody could run it
   without writing Rust. The new command reads your own log, or the file given
@@ -165,6 +192,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The packaged example config named a password policy that no longer
+  exists.** `config.toml.example` still called the default policy
+  `"benchmark"`, the name it had before it became `"classic"`. The line is a
+  comment, so nothing broke, but copying the name into `password_policy` gave
+  an error. It says `"classic"` now.
 - **A scan without root no longer fails on a drop-in it may not read
   (#185).** The SSH plugin writes its own drop-in, `00-hardener.conf`, as
   `0600 root:root`. Arch, Debian and Ubuntu keep `sshd_config` readable by
