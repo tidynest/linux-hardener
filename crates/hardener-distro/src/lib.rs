@@ -55,15 +55,7 @@ impl Distribution {
     /// # Errors
     /// Returns an error if required fields are missing or the distribution is unsupported.
     pub fn from_os_release(content: &str) -> hardener_common::error::Result<Self> {
-        let mut os_release_data = std::collections::HashMap::new();
-        for line in content.lines() {
-            if let Some((key, value)) = line.split_once("=") {
-                // Remove quotes from value
-                let clean_value = value.trim_matches('"');
-                os_release_data.insert(key.to_string(), clean_value.to_string());
-            }
-        }
-
+        let os_release_data = parse_os_release(content);
         let distro_name = Self::extract_field(&os_release_data, "ID")?;
         let distro_version = Self::extract_field(&os_release_data, "VERSION_ID")
             .unwrap_or_else(|_| "rolling".to_string());
@@ -121,6 +113,45 @@ impl Distribution {
             )),
         }
     }
+}
+
+/// Reads `os-release` content into its `KEY=value` pairs.
+///
+/// os-release(5) gives values shell quoting, and both kinds occur: Gentoo
+/// single-quotes every value, most others double-quote. Lines starting with
+/// `#` are comments.
+fn parse_os_release(content: &str) -> std::collections::HashMap<String, String> {
+    content
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key.to_string(), unquote(value)))
+        .collect()
+}
+
+/// Removes one layer of shell quoting from an os-release value.
+///
+/// Single quotes are literal. Inside double quotes a backslash escapes
+/// `"`, `\`, `$` and `` ` `` and is kept before anything else. A value
+/// without a matching pair of quotes is returned as written.
+fn unquote(value: &str) -> String {
+    let quoted = |quote: char| value.strip_prefix(quote)?.strip_suffix(quote);
+    if let Some(inner) = quoted('\'') {
+        return inner.to_string();
+    }
+    let Some(inner) = quoted('"') else {
+        return value.to_string();
+    };
+    let mut chars = inner.chars().peekable();
+    let mut out = String::with_capacity(inner.len());
+    while let Some(c) = chars.next() {
+        let escaped = (c == '\\')
+            .then(|| chars.next_if(|next| matches!(next, '"' | '\\' | '$' | '`')))
+            .flatten();
+        out.push(escaped.unwrap_or(c));
+    }
+    out
 }
 
 #[cfg(test)]

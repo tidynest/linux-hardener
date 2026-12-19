@@ -676,7 +676,7 @@ impl KernelHardeningPlugin {
 pub fn get_plugin_config(&self, plugin_id: &str) -> &PluginConfig { }
 pub fn is_plugin_enabled(&self, plugin_id: &str) -> bool { }
 pub fn has_valid_exception(&self, key: &str) -> Option<&PolicyException> { }
-pub fn system_info(&self) -> &SystemInfo { }
+pub fn checkpoint_manager(&self) -> Option<&Arc<CheckpointManager>> { }
 
 // ❌ BAD:
 pub fn dist() -> Result<Distribution> { }      // Abbreviation
@@ -1227,13 +1227,13 @@ pub fn version_major(&self) -> Option<u32> { }
 fn extract_field(data: &HashMap<String, String>, field_name: &str) -> Result<String> { }
 fn map_to_family(distro_id: &str) -> Result<DistroFamily> { }
 
-// Methods (hardener-core::SystemInfo, which reads the same file for itself):
-fn read_os_release() -> Result<HashMap<String, String>> { }
-fn detect_distribution() -> Result<String> { }
+// Free functions in the same module:
+fn parse_os_release(content: &str) -> HashMap<String, String> { }
+fn unquote(value: &str) -> String { }
 ```
 
-Neither reader holds its path in a constant: `/etc/os-release` is written at the
-two call sites.
+The reader does not hold its path in a constant: `/etc/os-release` is written
+at the call site.
 
 ### Plugin Domain
 
