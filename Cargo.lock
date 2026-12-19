@@ -2092,6 +2092,7 @@ dependencies = [
  "async-trait",
  "hardener-common",
  "hardener-core",
+ "hardener-distro",
  "hardener-state",
  "hardener-types",
  "nix",

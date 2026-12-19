@@ -41,6 +41,7 @@ listed under [Sources](#sources).
 - [Audit rules](#audit-rules)
 - [File permissions](#file-permissions)
 - [Mandatory access control](#mandatory-access-control)
+- [Patch latency](#patch-latency)
 - [Proposing a change](#proposing-a-change)
 - [Sources](#sources)
 
@@ -816,6 +817,23 @@ loaded, or no MAC system at all each produce a finding with the steps to take by
 hand. Severities in the code are High for SELinux not enforcing and for
 AppArmor with no profiles, and Medium for profiles in complain mode and for no
 MAC system.
+
+---
+
+## Patch latency
+
+The patch latency plugin reports and never changes the host, so it has limits
+and no targets. The limits are constants in
+`crates/hardener-plugins/src/updates/mod.rs` and cannot be set from a config
+file.
+
+| Check | Limit | Severity | Where the value comes from | What the guides say |
+|---|---|---|---|---|
+| `updates_security_pending` | No security update waiting. On Arch, the last full upgrade at most 7 days old | High | Maintainer's decision, 2026-12-19. Arch labels no package as a security update, so the date of the last `pacman -Syu` stands in for a count | Not compared with any guide yet. |
+| `updates_automatic_off` | Something installs security updates without a person | Medium | Maintainer's decision, 2026-12-19 | Not compared with any guide yet. Arch advises against unattended upgrades, which is why the check is a manual item there. |
+| `updates_metadata_stale` | Package lists at most 7 days old (`STALE_AFTER_DAYS`) | Medium | Maintainer's decision, 2026-12-19. The design guessed seven and the figure was confirmed, with no guide behind it | Not compared with any guide yet. |
+
+None of the three findings carries a compliance mapping.
 
 ---
 

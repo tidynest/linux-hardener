@@ -49,6 +49,7 @@ pub fn validate_config(config: &HardenerConfig) -> Result<()> {
         ("audit", &config.audit.directives, accept_any_value),
         ("mac", &config.mac.directives, accept_any_value),
         ("services", &config.services.directives, accept_any_value),
+        ("updates", &config.updates.directives, accept_any_value),
     ] {
         validate_plugin_directives(section, directives, plugin_validator, &mut errors);
     }
@@ -94,6 +95,7 @@ fn misplaced_password_policies(config: &HardenerConfig) -> Vec<String> {
         ("mac", &config.mac),
         ("permissions", &config.permissions),
         ("services", &config.services),
+        ("updates", &config.updates),
     ]
     .into_iter()
     .filter(|(_, plugin)| plugin.password_policy.is_some())
@@ -155,7 +157,7 @@ fn validate_plugin_directives(
     }
 }
 
-/// The audit, mac and services plugins declare no directive value format of
+/// The audit, mac, services and updates plugins declare no directive value format of
 /// their own, so the universal checks are the whole of their validation. This
 /// says that deliberately, where their omission from the table said nothing.
 fn accept_any_value(_key: &str, _value: &str) -> std::result::Result<(), String> {

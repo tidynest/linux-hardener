@@ -18,7 +18,7 @@ use leptos::prelude::*;
 /// this screen recorded plugins that do not exist.
 ///
 /// These are values, not labels: the checkbox text comes from
-/// [`plugin_display_name`], so this screen and Hardening name the same eight
+/// [`plugin_display_name`], so this screen and Hardening name the same nine
 /// areas the same way. `tests::every_plugin_id_resolves_to_a_display_name` is
 /// what fails if the two tables drift apart.
 const PLUGIN_IDS: &[&str] = &[
@@ -30,6 +30,7 @@ const PLUGIN_IDS: &[&str] = &[
     "audit-hardening",
     "permissions-hardening",
     "mac-hardening",
+    "updates-latency",
 ];
 
 #[component]
@@ -189,9 +190,9 @@ mod tests {
     #[test]
     fn every_plugin_id_resolves_to_a_display_name() {
         // Top level, and not merely a guard against the loop running zero
-        // times: eight is what the registry declares, so a short list is a
+        // times: nine is what the registry declares, so a short list is a
         // hardening area an operator can no longer schedule at all.
-        assert_eq!(PLUGIN_IDS.len(), 8, "the registry declares eight areas");
+        assert_eq!(PLUGIN_IDS.len(), 9, "the registry declares nine areas");
         for id in PLUGIN_IDS {
             assert_ne!(
                 plugin_display_name(id),

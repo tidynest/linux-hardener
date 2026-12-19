@@ -134,6 +134,7 @@ These names are used with `--plugin` in `scan` and `apply`:
 | `permissions` | File and directory permission auditing |
 | `audit` | Audit daemon (auditd) rule configuration |
 | `mac` | Mandatory Access Control (SELinux, AppArmor) |
+| `updates` | Patch latency: pending security updates, stale package lists, automatic updates. Reports only |
 
 Short names (above) and full names (e.g. `kernel-hardening`, `ssh-hardening`) are
 both accepted. A short name matches by prefix up to the first hyphen, so the
@@ -289,7 +290,8 @@ sudo hardener rollback abc123                # Restore to that checkpoint
 
 **One rollback undoes one plugin, not one apply.** `apply --all` records a
 separate `<plugin>-pre-apply` checkpoint for each plugin it runs, so a single
-whole-system apply leaves eight of them, and `rollback` takes exactly one id.
+whole-system apply leaves eight of them, the ninth plugin recording none
+because `updates` changes nothing, and `rollback` takes exactly one id.
 Reverting a full harden therefore means eight invocations, newest first, with
 the ids read off `checkpoint list`; rolling back only the newest leaves the
 other seven plugins hardened. This is deliberate rather than an oversight. The
@@ -540,7 +542,7 @@ List all available security plugins with their descriptions.
 hardener plugins
 ```
 
-No flags. Displays the 8 built-in plugins with their IDs, names, versions, and descriptions.
+No flags. Displays the 9 built-in plugins with their IDs, names, versions, and descriptions.
 
 ---
 
@@ -1347,4 +1349,4 @@ hardener history export <SESSION_ID> [FLAGS]
 | `SESSION_ID` | UUID of the session to export | |
 | `-o`, `--output <FILE>` | Output file path. JSON is the only document this command produces, so a path ending in one of the report formats this tool renders elsewhere (`.csv`, `.htm`, `.html`, `.pdf`, `.txt`) is refused rather than filled with JSON. Any other path is written as given, including one with no extension and one whose name merely contains dots, such as `backups.2026.08.03` | `session-<first 8 chars of id>.json` |
 
-**Last Updated**: 2026-12-07
+**Last Updated**: 2026-12-19

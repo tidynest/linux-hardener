@@ -201,6 +201,25 @@ not a figure to quote against a run today.
 > [issue tracker](https://github.com/tidynest/linux-hardener/issues) is
 > the authoritative list and this section is the narrative around it.
 
+### Open: patch latency plugin follow-ups (added 2026-12-19)
+
+The ninth plugin, `updates-latency`, reports pending security updates, stale
+package lists and whether automatic updates are on. It is unreleased and has
+no issue yet. Four things are left:
+
+- Add it to the `PLUGINS` table in `scripts/test/full-test-suite.sh` and amend
+  the pinned totals from a real cross-distribution run.
+- Run the cross-distribution, differential and CLI walk suites, and the
+  Playwright specs, with the plugin registered. None has been run since it
+  was added, and a full scan now carries its findings.
+- Read `systemctl is-enabled` for the dnf-automatic timers on a booted Fedora
+  and Rocky host.
+- Decide whether the findings map to a compliance control, and compare the
+  seven day limit with the guides.
+
+What was not measured is listed in
+[reference/what-is-not-proven.md](reference/what-is-not-proven.md).
+
 ### Done: GUI/UX redesign (shipped in v1.5.0)
 
 Merged as PR #25 (`6e861b7`). Phases 0-6 covered the Dashboard, Analysis and
@@ -503,7 +522,7 @@ linux-hardener/
 │   ├── hardener-types/      # WASM-compatible shared type definitions
 │   ├── hardener-cli/        # CLI interface (entry point)
 │   ├── hardener-core/       # Core scanning/execution engine
-│   ├── hardener-plugins/    # 8 security hardening plugins
+│   ├── hardener-plugins/    # 9 security plugins        
 │   ├── hardener-scheduler/  # Daemon for scheduled scanning
 │   ├── hardener-state/      # Checkpoint/audit trail (Ed25519 signed)
 │   ├── hardener-compliance/ # PDF report generation (pdf feature)
@@ -556,4 +575,4 @@ hardener-scheduler
 
 *This document is prepared for continuity between development sessions.*
 
-**Last Updated**: 2026-12-04
+**Last Updated**: 2026-12-19

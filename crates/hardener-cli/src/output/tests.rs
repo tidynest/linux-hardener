@@ -235,11 +235,11 @@ fn checkpoint_list_footer_states_the_total_when_nothing_is_hidden() {
 
 /// The text listing must name the category the JSON already carries.
 ///
-/// `plugins --format json` emits `plugin_category` for all eight plugins and
+/// `plugins --format json` emits `plugin_category` for all nine plugins and
 /// the text listing omitted it entirely, so the two views of the same command
 /// disagreed about what a plugin is. The category is what tells an operator
-/// which of the eight to reach for; the description alone leaves them reading
-/// all eight.
+/// which of the nine to reach for; the description alone leaves them reading
+/// all nine.
 #[test]
 fn the_plugin_detail_line_names_the_category() {
     let mut plugin = metadata("SSH Hardening");

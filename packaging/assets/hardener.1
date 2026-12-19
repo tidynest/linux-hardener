@@ -158,7 +158,7 @@ It scans for misconfigurations, applies recommended security settings, and gener
 compliance reports against industry frameworks.
 The tool supports Arch, Debian, Fedora, RHEL, and openSUSE distributions.
 .PP
-Eight built-in security plugins cover the following areas:
+Nine built-in security plugins cover the following areas:
 .TP
 .B kernel
 Sysctl parameters: ASLR, pointer restriction, ptrace scope, SYN cookies, and more.
@@ -183,6 +183,9 @@ Linux Audit subsystem rules for monitoring security-relevant events.
 .TP
 .B mac
 Mandatory Access Control status (SELinux or AppArmor).
+.TP
+.B updates
+Patch latency: pending security updates, stale package lists, and whether automatic updates are on. Reports only and changes nothing.
 .PP
 All changes are checkpointed before application, allowing safe rollback to any
 previous state.

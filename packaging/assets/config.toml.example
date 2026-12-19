@@ -19,7 +19,7 @@
 # Plugins to enable (empty = all enabled).
 # Valid IDs: ssh-hardening, kernel-hardening, firewall-hardening,
 #            pam-hardening, audit-hardening, mac-hardening,
-#            permissions-hardening, service-minimisation
+#            permissions-hardening, service-minimisation, updates-latency
 enabled_plugins = []
 
 # Plugins to explicitly disable (takes precedence over enabled_plugins).
@@ -141,3 +141,17 @@ enabled = true
 # value = "active"
 # allowed = true
 # reason = "Print server required in this environment"
+
+# ─────────────────────────────────────────────
+# Patch Latency
+# ─────────────────────────────────────────────
+# Reports pending security updates, package lists older than seven days and
+# whether anything installs updates automatically. It only reports: apply
+# changes nothing, and the scan never refreshes the package lists.
+[updates]
+enabled = true
+
+# [updates.exceptions.updates_automatic_off]
+# value = "manual"
+# allowed = true
+# reason = "Patched by hand in the monthly maintenance window"

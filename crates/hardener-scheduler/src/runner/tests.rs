@@ -52,6 +52,7 @@ fn registered() -> Vec<String> {
         "audit-hardening",
         "permissions-hardening",
         "mac-hardening",
+        "updates-latency",
     ]
     .iter()
     .map(|id| (*id).to_string())

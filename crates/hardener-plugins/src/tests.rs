@@ -61,8 +61,8 @@ fn every_registered_plugin_declares_its_coverage() {
     // declares its coverage" by having none, which is the reassuring answer a
     // check that cannot reach the question always gives.
     assert!(
-        registered.len() >= 8,
-        "the registry listed fewer than the 8 plugins this workspace registers, so the loop below covers less than it was written to; an emptiness guard would pass on a registry down to one"
+        registered.len() >= 9,
+        "the registry listed fewer than the 9 plugins this workspace registers, so the loop below covers less than it was written to; an emptiness guard would pass on a registry down to one"
     );
     for metadata in registered {
         assert!(
@@ -81,7 +81,7 @@ fn every_registered_plugin_declares_its_coverage() {
 /// overrode, and reports the deviations its exceptions document as
 /// violations.
 ///
-/// The routing is a hand-written match over eight literals because
+/// The routing is a hand-written match over nine literals because
 /// `HardenerConfig` names its sections as struct fields, leaving nothing to
 /// derive it from; the registry is the only thing that can say the match is
 /// complete. `hardener-core` cannot see the registry, which is why this
@@ -97,8 +97,8 @@ fn every_registered_plugin_routes_to_its_own_config_section() {
         .list()
         .expect("the registry lists its plugins");
     assert!(
-        registered.len() >= 8,
-        "the registry listed fewer than the 8 plugins this workspace registers, so the loop below covers less than it was written to; an emptiness guard would pass on a registry down to one"
+        registered.len() >= 9,
+        "the registry listed fewer than the 9 plugins this workspace registers, so the loop below covers less than it was written to; an emptiness guard would pass on a registry down to one"
     );
     for metadata in registered {
         let id = metadata.plugin_id.as_str();
@@ -111,7 +111,7 @@ fn every_registered_plugin_routes_to_its_own_config_section() {
 }
 
 /// `HARDENER_ENABLED_PLUGINS` and `HARDENER_DISABLED_PLUGINS` are checked
-/// against `ConfigLoader::KNOWN_PLUGIN_IDS`, a hand-written list of eight
+/// against `ConfigLoader::KNOWN_PLUGIN_IDS`, a hand-written list of nine
 /// literals, for the same reason the config routing above is hand-written:
 /// `hardener-core` cannot depend on the crate that holds the registry, so it
 /// cannot ask. This is the guard that asks on its behalf.

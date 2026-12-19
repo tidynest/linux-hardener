@@ -1,8 +1,8 @@
 # Plugin authoring guide
 
-**Last Updated**: 2026-11-26
+**Last Updated**: 2026-12-19
 
-How to write a new hardening plugin. The 8 existing plugins in
+How to write a new hardening plugin. The 9 existing plugins in
 `crates/hardener-plugins/src/` are the best worked examples; this page
 explains the contract they all follow, so a new plugin fits the engine, the
 CLI, the desktop app, remote (SSH) targets, and the compliance reports
@@ -44,7 +44,7 @@ picking them back up did not fix.
 Per-method contract:
 
 - **`metadata()`**: returns `PluginMetadata` (`plugin_id`, `plugin_name`,
-  `plugin_version`, `plugin_description`, `plugin_category`). All eight
+  `plugin_version`, `plugin_description`, `plugin_category`). All nine
   plugins hand-write it, along with `dependencies()`, `scan()`, `apply()`,
   `validate()` and `divergences_after_rollback()`; `reloads_for_path()` and
   `reload_after_rollback()` are the only opt-in overrides with defaults. The
@@ -119,7 +119,8 @@ Per-method contract:
   to report that claim without having made it. Scoping is the
   implementation's job, not the caller's: `restored` is the list of paths the
   rollback put back, and a plugin returns an empty vector when none of them
-  are its business. All eight plugins now answer it: kernel and firewall
+  are its business. `updates-latency` applies nothing and returns an empty
+  vector. The eight plugins that apply anything all answer it now: kernel and firewall
   first (#138, #139), then ssh, pam, audit, mac, services and permissions
   (#142). Two of those eight answer with a ceiling rather than a clean
   reading. `mac-hardening` and `audit-hardening` return `Unverifiable` rows
@@ -475,7 +476,7 @@ the same file. That table is where the per-plugin rows live, not
 `compliance_coverage()`, which reads them: `compliance_coverage` and
 `coverage_for` both fold over the one table so they can never disagree about
 which plugin assesses which control. The table's return type is a fixed-size
-array, `[(&'static str, Vec<ComplianceMapping>); 8]`, so a ninth plugin has to
+array, `[(&'static str, Vec<ComplianceMapping>); 9]`, so a tenth plugin has to
 widen the arity as well as add the row; the compiler says so, and the
 `every_registered_plugin_declares_its_coverage` test fails for a plugin
 registered without one. The registry is the single

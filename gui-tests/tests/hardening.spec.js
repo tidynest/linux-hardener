@@ -52,12 +52,13 @@ test.describe('Configure', () => {
     }
   });
 
-  // T-CONF-03: Eight plugin areas present
-  test('T-CONF-03: eight plugin areas with correct names', async ({ page }) => {
-    await expect(pluginBoxes(page)).toHaveCount(8);
+  // T-CONF-03: Nine plugin areas present
+  test('T-CONF-03: nine plugin areas with correct names', async ({ page }) => {
+    await expect(pluginBoxes(page)).toHaveCount(9);
     for (const name of [
       'Kernel Hardening', 'SSH Hardening', 'Firewall', 'PAM Authentication',
       'Service Minimisation', 'Audit Rules', 'File Permissions', 'MAC System',
+      'Patch Latency',
     ]) {
       await expect(plugins(page).getByRole('checkbox', { name, exact: true })).toBeVisible();
     }
@@ -75,10 +76,10 @@ test.describe('Configure', () => {
     expect(await checkedPluginCount(page)).toBe(2);
   });
 
-  // T-CONF-06: High profile - all 8 on
-  test('T-CONF-06: High profile enables all 8 plugins', async ({ page }) => {
+  // T-CONF-06: High profile - all 9 on
+  test('T-CONF-06: High profile enables all 9 plugins', async ({ page }) => {
     await level(page, 'High').check();
-    expect(await checkedPluginCount(page)).toBe(8);
+    expect(await checkedPluginCount(page)).toBe(9);
   });
 
   // T-CONF-07: A manual change moves the profile to Custom

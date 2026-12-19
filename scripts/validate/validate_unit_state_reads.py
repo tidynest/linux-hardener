@@ -103,7 +103,7 @@ CRATES = Path("crates")
 
 # The number of production `systemctl is-enabled` call sites, pinned rather than
 # counted off the registry, which would follow the registry down.
-EXPECTED_SITE_COUNT = 5
+EXPECTED_SITE_COUNT = 6
 
 # The literal every site passes today. A call that builds this string any other
 # way is invisible here, which the docstring says rather than hides.
@@ -128,6 +128,14 @@ STATUS_READ = "output.success()"
 # Every production call site, keyed by file and enclosing function, answering
 # `word` or `exit-status` with the reason that answer is right there.
 REGISTRY = {
+    ("hardener-plugins/src/updates/mod.rs", "dnf_automatic"): (
+        "word",
+        "asks whether a dnf-automatic timer will fire after the next boot, and "
+        "only the exact word `enabled` says so; `alias` exits zero too, and "
+        "Fedora's dnf-automatic.timer answers `alias` whether or not the "
+        "dnf5-automatic.timer it points at is enabled, measured in a "
+        "fedora:44 container on 2026-12-19",
+    ),
     ("hardener-plugins/src/firewall/mod.rs", "unit_boot_persistence"): (
         "word",
         "tells the operator which of the several ways of not starting at boot "

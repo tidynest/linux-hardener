@@ -26,7 +26,7 @@ fn summary_of(config: &HardenerConfig) -> Vec<String> {
 fn a_config_with_no_opinion_enables_every_plugin() {
     let enabled = summary_of(&HardenerConfig::default());
 
-    assert_eq!(enabled.len(), 8, "got {enabled:?}");
+    assert_eq!(enabled.len(), 9, "got {enabled:?}");
     assert!(enabled.contains(&"mac-hardening".to_string()));
 }
 
@@ -34,8 +34,8 @@ fn a_config_with_no_opinion_enables_every_plugin() {
 ///
 /// This is the case that matters most: `disabled_plugins = ["mac-hardening"]`
 /// is the documented way to decline the MAC plugin, whose live behaviour no
-/// reading has ever confirmed. The card said eight plugins for a file that
-/// runs seven.
+/// reading has ever confirmed. The card said every plugin for a file that
+/// runs one fewer.
 #[test]
 fn a_globally_disabled_plugin_is_not_reported_as_enabled() {
     let mut config = HardenerConfig::default();
@@ -43,7 +43,7 @@ fn a_globally_disabled_plugin_is_not_reported_as_enabled() {
 
     let enabled = summary_of(&config);
 
-    assert_eq!(enabled.len(), 7, "got {enabled:?}");
+    assert_eq!(enabled.len(), 8, "got {enabled:?}");
     assert!(
         !enabled.contains(&"mac-hardening".to_string()),
         "the plugin the config declines must not be counted: {enabled:?}"
@@ -51,7 +51,7 @@ fn a_globally_disabled_plugin_is_not_reported_as_enabled() {
 }
 
 /// The allow list is the other, and it is the wider error: a config naming one
-/// plugin reported all eight.
+/// plugin reported every one.
 #[test]
 fn an_allow_list_narrows_the_reported_set_to_itself() {
     let mut config = HardenerConfig::default();
@@ -69,7 +69,7 @@ fn a_section_disabled_by_its_own_flag_is_still_excluded() {
 
     let enabled = summary_of(&config);
 
-    assert_eq!(enabled.len(), 7, "got {enabled:?}");
+    assert_eq!(enabled.len(), 8, "got {enabled:?}");
     assert!(!enabled.contains(&"kernel-hardening".to_string()));
 }
 
@@ -85,9 +85,9 @@ fn a_section_disabled_by_its_own_flag_is_still_excluded() {
 fn every_section_id_resolves_to_its_own_section() {
     // Named unconditionally, so an empty sweep below cannot pass in silence.
     let stock = HardenerConfig::default();
-    assert_eq!(plugin_sections(&stock).len(), 8);
+    assert_eq!(plugin_sections(&stock).len(), 9);
 
-    for index in 0..8 {
+    for index in 0..9 {
         let mut config = HardenerConfig::default();
         let id = plugin_sections(&config)[index].0.to_string();
 
@@ -101,6 +101,7 @@ fn every_section_id_resolves_to_its_own_section() {
             "audit-hardening" => &mut config.audit,
             "permissions-hardening" => &mut config.permissions,
             "mac-hardening" => &mut config.mac,
+            "updates-latency" => &mut config.updates,
             other => panic!("unknown section id {other}"),
         };
         section.enabled = Some(false);
@@ -111,7 +112,7 @@ fn every_section_id_resolves_to_its_own_section() {
             "{id} was disabled in its own section and still reported enabled, \
              which is what happens when the id does not reach `get_plugin_config`"
         );
-        assert_eq!(enabled.len(), 7, "only {id} should have left: {enabled:?}");
+        assert_eq!(enabled.len(), 8, "only {id} should have left: {enabled:?}");
     }
 }
 

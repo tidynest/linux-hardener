@@ -33,6 +33,8 @@ pub struct HardenerConfig {
     pub permissions: PluginConfig,
     /// Services hardening plugin configuration.
     pub services: PluginConfig,
+    /// Patch latency plugin configuration.
+    pub updates: PluginConfig,
     /// Compliance reporting policy, including declared-not-applicable controls.
     pub compliance: scope::ComplianceConfig,
 }
@@ -366,6 +368,7 @@ impl HardenerConfig {
             "mac-hardening" => &self.mac,
             "permissions-hardening" => &self.permissions,
             "service-minimisation" => &self.services,
+            "updates-latency" => &self.updates,
             _ => {
                 warn!("Unknown plugin ID '{plugin_id}', returning empty config");
                 &EMPTY
@@ -396,6 +399,7 @@ impl HardenerConfig {
             "mac-hardening" => Some("mac"),
             "permissions-hardening" => Some("permissions"),
             "service-minimisation" => Some("services"),
+            "updates-latency" => Some("updates"),
             _ => None,
         }
     }

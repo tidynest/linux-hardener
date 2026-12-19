@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// The config file's own eight plugin sections, each under the plugin id that
+/// The config file's own nine plugin sections, each under the plugin id that
 /// owns it.
 ///
 /// These are fields of `HardenerConfig` rather than a second copy of the
@@ -13,7 +13,7 @@ use super::*;
 /// `every_section_id_resolves_to_its_own_section` pins: an id that drifts
 /// falls through to that function's empty default, which reports enabled
 /// whatever the file says.
-pub(crate) fn plugin_sections(config: &HardenerConfig) -> [(&'static str, &PluginConfig); 8] {
+pub(crate) fn plugin_sections(config: &HardenerConfig) -> [(&'static str, &PluginConfig); 9] {
     [
         ("kernel-hardening", &config.kernel),
         ("ssh-hardening", &config.ssh),
@@ -23,6 +23,7 @@ pub(crate) fn plugin_sections(config: &HardenerConfig) -> [(&'static str, &Plugi
         ("audit-hardening", &config.audit),
         ("permissions-hardening", &config.permissions),
         ("mac-hardening", &config.mac),
+        ("updates-latency", &config.updates),
     ]
 }
 

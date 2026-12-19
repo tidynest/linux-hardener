@@ -191,6 +191,7 @@ fn test_config_serialization() {
         mac: marked(false, "mac", "enforcing"),
         permissions: marked(true, "permissions", "/etc/shadow"),
         services: marked(false, "services", "cups"),
+        updates: marked(true, "updates", "updates_automatic_off"),
         compliance: ComplianceConfig {
             // Not `Default::default()`. An empty map round-trips whatever the
             // field definitions say, so `ScopeExclusion`'s `Serialize` was

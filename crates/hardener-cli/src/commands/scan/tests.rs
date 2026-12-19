@@ -25,6 +25,7 @@ const ALL_IDS: &[&str] = &[
     "mac-hardening",
     "permissions-hardening",
     "service-minimisation",
+    "updates-latency",
 ];
 
 /// Whether any real plugin id answers to this `--plugin` entry.

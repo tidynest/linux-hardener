@@ -31,7 +31,7 @@ use std::{fs, io, io::Write, path::PathBuf, sync::Arc};
 /// for `"control_status": "Fail"` finds nothing and calls the host clean.
 ///
 /// Extracted from `run` so the decision can be tested without standing up a
-/// scan; `run` reaches this point only after eight plugins have executed.
+/// scan; `run` reaches this point only after nine plugins have executed.
 fn resolve_output_format(
     report_format: Option<&str>,
     cli_format: CliOutputFormat,
@@ -85,7 +85,7 @@ pub async fn run(
     let output_format = resolve_output_format(report_format.as_deref(), cli_format)?;
 
     // Judged before the scan, not at the point of writing: this is an argument
-    // contradicting an argument, and running eight plugins, or a whole remote
+    // contradicting an argument, and running nine plugins, or a whole remote
     // scan under `--ssh`, before saying so wastes everything it cost. `history
     // export` judges its own path before it opens the database for the same
     // reason.

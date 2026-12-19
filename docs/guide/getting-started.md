@@ -1,6 +1,6 @@
 # Getting started
 
-**Last Updated**: 2026-08-10
+**Last Updated**: 2026-12-19
 
 A task-oriented tour of the hardener for new users: scan a system, read the
 findings, preview and apply hardening, roll it back, and produce a first
@@ -21,8 +21,8 @@ Scanning is read-only and needs no root:
 hardener scan
 ```
 
-This runs all 8 security plugins (kernel, SSH, firewall, PAM, services,
-permissions, audit, MAC) and prints each finding with a severity, the current
+This runs all 9 security plugins (kernel, SSH, firewall, PAM, services,
+permissions, audit, MAC, updates) and prints each finding with a severity, the current
 value, and the recommended value.
 
 Useful variations:

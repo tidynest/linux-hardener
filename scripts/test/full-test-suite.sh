@@ -36,6 +36,11 @@ REPORT_DIR="/tmp/hardener-test-reports"
 #
 # The prose these comments used to carry said "All 6 compliance frameworks"
 # beside seven of them, which is why the number now lives in exactly one place.
+#
+# PLUGINS holds the eight plugins that apply changes. The ninth, updates-latency,
+# only reports and is not in the table yet: adding it moves the pinned totals,
+# and those are amended from a real run. The full scan in section 2 and the
+# `--all` runs still reach it.
 PLUGINS=(
     "audit-hardening"
     "firewall-hardening"
@@ -495,7 +500,7 @@ test_basic_commands() {
     run_test "hardener systemd --help" "\"$BINARY\" systemd --help"
     run_test "hardener plugins --help" "\"$BINARY\" plugins --help"
 
-    run_test_output "hardener plugins (lists all 8)" "\"$BINARY\" plugins" "audit-hardening"
+    run_test_output "hardener plugins (lists the plugins)" "\"$BINARY\" plugins" "audit-hardening"
 }
 
 test_scan_all_plugins() {
