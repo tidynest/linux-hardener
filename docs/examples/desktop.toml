@@ -1,0 +1,55 @@
+# Linux Hardener: example configuration for a desktop or a notebook
+#
+# The built-in baseline is written for servers. It stops, disables and masks
+# four services that a desktop often needs. A directive cannot loosen a
+# check, so the way to keep such a service is an exception: the scan still
+# lists the finding, labelled as a documented deviation, and `apply` leaves
+# the service alone.
+#
+# Two ways to use it:
+#   1. Copy it to /etc/linux-hardener/config.toml.
+#   2. Keep your own file there and pass this one on top:
+#        sudo hardener scan --config /path/to/desktop.toml
+#
+# Before you use it:
+#   - Delete the block of every service you do not use. An exception you do
+#     not need is a service left running for nothing.
+#   - Put your own name in approved_by. You are the one who accepts the
+#     risk on this machine, and the report prints that name.
+#   - Add an expires date if you want to be asked again later, for example
+#     expires = "2027-12-31". After that date the finding counts again.
+
+[services.exceptions."bluetooth"]
+value = "enabled"
+allowed = true
+reason = "Bluetooth keyboard, mouse or headphones are used on this machine"
+approved_by = "your name here"
+
+[services.exceptions."cups"]
+value = "enabled"
+allowed = true
+reason = "This machine prints"
+approved_by = "your name here"
+
+[services.exceptions."avahi-daemon"]
+value = "enabled"
+allowed = true
+reason = "Finds printers and other devices on the local network"
+approved_by = "your name here"
+
+[services.exceptions."ModemManager"]
+value = "enabled"
+allowed = true
+reason = "This machine uses a mobile broadband modem"
+approved_by = "your name here"
+
+# A developer who attaches a debugger to a running process needs the kernel
+# setting below at 1, where the baseline asks for 2. An exception for a
+# kernel setting only counts while its value matches what the machine has
+# right now, so check that first with `sysctl kernel.yama.ptrace_scope` and
+# uncomment the block only if it prints 1.
+# [kernel.exceptions."kernel.yama.ptrace_scope"]
+# value = "1"
+# allowed = true
+# reason = "gdb and strace attach to running processes during development"
+# approved_by = "your name here"

@@ -244,31 +244,45 @@ async fn get_latest_scan_breaks_a_same_second_tie_by_insertion_order() {
     // later-inserted session must still win the "latest" pick.
     let (manager, _dir) = create_test_manager().await;
 
-    let first_id = manager.start_session().await.unwrap();
-    manager
-        .complete_session(&first_id, ScanStatus::Completed, 0, 1)
-        .await
-        .unwrap();
+    // The tie is the case under test, and a pair of sessions does not
+    // establish that one happened: two `start_session` calls microseconds
+    // apart almost always share a second, but a pair that straddles a boundary
+    // is decided by `started_at` alone and never consults the tiebreak. Such a
+    // pair is thrown away and another is made, which is later than every
+    // session before it, so the newest pair is always the one the query has to
+    // order. Failing on the first straddle instead made the test red about
+    // once in a few hundred runs for a reason that was not a defect.
+    const ATTEMPTS: usize = 5;
+    let mut tied_second_id = None;
+    for _ in 0..ATTEMPTS {
+        let mut pair = Vec::with_capacity(2);
+        for _ in 0..2 {
+            let id = manager.start_session().await.unwrap();
+            manager
+                .complete_session(&id, ScanStatus::Completed, 0, 1)
+                .await
+                .unwrap();
+            pair.push(id);
+        }
 
-    let second_id = manager.start_session().await.unwrap();
-    manager
-        .complete_session(&second_id, ScanStatus::Completed, 0, 1)
-        .await
-        .unwrap();
-
-    // The tie is the case under test, and nothing so far has established that
-    // one happened: two `start_session` calls microseconds apart almost always
-    // share a second, but a run that straddles a boundary would be decided by
-    // `started_at` alone and pass without the tiebreak ever being consulted.
-    // Refusing that run is the difference between a test that checks the
-    // ordering and one that checks the clock.
-    let sessions = manager.list_sessions(10).await.unwrap();
-    let started_at: Vec<i64> = sessions.iter().map(|s| s.session_started_at).collect();
-    assert_eq!(
-        started_at[0], started_at[1],
-        "this run straddled a second boundary, so it never exercised the tie \
-         it is named for; re-run rather than reading it as a pass"
-    );
+        let newest: Vec<i64> = manager
+            .list_sessions(2)
+            .await
+            .unwrap()
+            .iter()
+            .map(|s| s.session_started_at)
+            .collect();
+        if newest[0] == newest[1] {
+            tied_second_id = pair.pop();
+            break;
+        }
+    }
+    let second_id = tied_second_id.unwrap_or_else(|| {
+        panic!(
+            "{ATTEMPTS} pairs in a row straddled a second boundary, so the tie \
+             this test is named for never happened"
+        )
+    });
 
     let (session, _) = manager.get_latest_scan().await.unwrap().unwrap();
     assert_eq!(session.session_id, second_id);

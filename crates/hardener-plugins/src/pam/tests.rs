@@ -783,3 +783,19 @@ fn every_impact_that_points_at_a_file_names_it() {
         "no impact text was examined, so this test proved nothing"
     );
 }
+
+/// The server example sets PAM directives. Each has to be one this plugin
+/// manages and has to survive the clamp, or the file would promise a
+/// tightening that never happens.
+// assertions-in-helper: `assert_directives_tighten` holds them, shared with the
+// other plugin whose section of the example it checks.
+#[test]
+fn the_server_example_tightens_every_pam_directive_it_sets() {
+    let config = crate::example_configs::load("server.toml");
+    crate::example_configs::assert_directives_tighten(&config.pam, |name| {
+        PAM_DIRECTIVES
+            .iter()
+            .find(|d| d.pam_directive_name == name)
+            .map(|d| (d.pam_secure_value, clamped_baseline(d, &config.pam)))
+    });
+}
