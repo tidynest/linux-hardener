@@ -344,6 +344,7 @@ impl ConfigLoader {
             mac: Self::merge_plugin(base.mac, overlay.mac)?,
             permissions: Self::merge_plugin(base.permissions, overlay.permissions)?,
             services: Self::merge_plugin(base.services, overlay.services)?,
+            updates: Self::merge_plugin(base.updates, overlay.updates)?,
             compliance: Self::merge_compliance(base.compliance, overlay.compliance)?,
         })
     }
@@ -466,6 +467,7 @@ impl ConfigLoader {
         "permissions-hardening",
         "service-minimisation",
         "ssh-hardening",
+        "updates-latency",
     ];
 
     fn parse_and_validate_env_list(input: &str, var_name: &str) -> Result<Vec<String>> {

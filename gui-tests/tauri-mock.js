@@ -805,6 +805,7 @@
     { plugin_id: 'audit-hardening', plugin_name: 'Audit Hardening', plugin_description: 'Configures auditd rules for system auditing', plugin_category: 'Audit', plugin_version: '1.0.0' },
     { plugin_id: 'permissions-hardening', plugin_name: 'Permissions Hardening', plugin_description: 'Fixes insecure file and directory permissions', plugin_category: 'FileSystem', plugin_version: '1.0.0' },
     { plugin_id: 'mac-hardening', plugin_name: 'MAC Hardening', plugin_description: 'Enforces SELinux or AppArmor mandatory access controls', plugin_category: 'MandatoryAccessControl', plugin_version: '1.0.0' },
+    { plugin_id: 'updates-latency', plugin_name: 'Patch Latency', plugin_description: 'Reports pending security updates and stale package lists', plugin_category: 'Services', plugin_version: '1.0.0' },
   ];
 
   // ---- Command Handler ----

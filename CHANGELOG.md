@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A ninth plugin reports how far behind on security updates a host is.**
+  Nothing looked at patching before, so a host with months of security
+  updates waiting scanned as clean as one patched that morning. The new
+  `updates` plugin reports pending security updates as a High finding with
+  the count, package lists older than seven days, and a host where nothing
+  installs security updates without a person. It reads what the package
+  manager already holds on disk and never refreshes it, so a scan makes no
+  network call. Where old lists show nothing pending, the check is reported
+  as unchecked and not as clean, because an old list cannot know. Arch
+  labels no package as a security update, so there the finding goes by the
+  date of the last full upgrade in `pacman.log`, with the same seven day
+  limit. The plugin only reports: `apply` changes nothing, and it never
+  turns automatic updates on. On Arch and openSUSE the automatic updates
+  check is a manual item. The findings map to no compliance control yet.
+  Exceptions go under `[updates.exceptions]`, keyed by the finding id.
 - **`hardener audit verify` checks the audit log's hash chain (#213).** The
   code that walks the chain had tests but no command, so nobody could run it
   without writing Rust. The new command reads your own log, or the file given

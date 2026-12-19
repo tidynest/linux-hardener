@@ -1,7 +1,8 @@
-//! The eight hardening plugins, and the coverage set they declare.
+//! The nine plugins, and the coverage set they declare.
 //!
 //! Each module implements `HardeningPlugin` for one area: [`kernel`], [`ssh`],
 //! [`firewall`], [`pam`], [`services`], [`audit`], [`permissions`] and [`mac`].
+//! The ninth, [`updates`], reports patch latency and changes nothing.
 //!
 //! **Every plugin declares its own per-control coverage**, aggregated by
 //! [`compliance_coverage`], and that declaration is what decides whether a
@@ -12,7 +13,7 @@
 //! compliance. Five instances of exactly that were found and fixed, and every
 //! plugin now asserts the invariant in its own tests.
 //!
-//! `divergences_after_rollback` has no trait default on purpose, so a ninth
+//! `divergences_after_rollback` has no trait default on purpose, so a new
 //! plugin cannot inherit silence about what a rollback left behind.
 
 pub mod audit;
@@ -36,6 +37,7 @@ pub mod services;
 pub(crate) mod shell_config;
 pub mod ssh;
 pub(crate) mod strictness;
+pub mod updates;
 
 /// Re-exports for the fuzz targets under `fuzz/`, and for nothing else.
 ///
@@ -322,6 +324,7 @@ pub use pam::PamHardeningPlugin;
 pub use permissions::PermissionsHardeningPlugin;
 pub use services::ServicesHardeningPlugin;
 pub use ssh::SshHardeningPlugin;
+pub use updates::UpdatesLatencyPlugin;
 
 /// Creates a plugin registry with all available hardening plugins registered.
 ///
@@ -353,6 +356,9 @@ pub fn create_plugin_registry() -> hardener_core::PluginRegistry {
     registry
         .register(Box::new(SshHardeningPlugin::new()))
         .expect("failed to register ssh plugin");
+    registry
+        .register(Box::new(UpdatesLatencyPlugin::new()))
+        .expect("failed to register updates plugin");
     registry
 }
 
@@ -394,7 +400,7 @@ pub fn coverage_for(plugin_id: &str) -> Option<Vec<hardener_common::types::Compl
 /// about which plugin assesses which control.
 /// `every_registered_plugin_declares_its_coverage` keeps it in step with the
 /// registry.
-fn coverage_table() -> [(&'static str, Vec<hardener_common::types::ComplianceMapping>); 8] {
+fn coverage_table() -> [(&'static str, Vec<hardener_common::types::ComplianceMapping>); 9] {
     [
         ("audit-hardening", audit::coverage()),
         ("firewall-hardening", firewall::coverage()),
@@ -404,6 +410,7 @@ fn coverage_table() -> [(&'static str, Vec<hardener_common::types::ComplianceMap
         ("permissions-hardening", permissions::coverage()),
         ("service-minimisation", services::coverage()),
         ("ssh-hardening", ssh::coverage()),
+        ("updates-latency", updates::coverage()),
     ]
 }
 

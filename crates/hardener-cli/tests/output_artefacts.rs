@@ -187,7 +187,7 @@ fn systemd_generate_honours_the_global_json_format() {
 /// compiles, passes clippy at `-D warnings`, leaves every unit test green, and
 /// restores the defect in full.
 ///
-/// It also pins that the refusal comes before the scan: eight plugins, or a
+/// It also pins that the refusal comes before the scan: nine plugins, or a
 /// whole remote scan, must not be paid for before one argument is compared with
 /// another.
 #[test]

@@ -179,7 +179,7 @@ pub fn area_href(tile: &AreaTile) -> &'static str {
     }
 }
 
-/// Eight tiles, one per hardening area, each a link to where the area is
+/// Nine tiles, one per area, each a link to where the area is
 /// acted on. Rebuilt from `area_tiles` whenever `scan_results` changes.
 #[component]
 pub fn AreaMap() -> impl IntoView {
@@ -291,7 +291,8 @@ mod tests {
                 "service",
                 "audit",
                 "permissions",
-                "mac"
+                "mac",
+                "updates"
             ]
         );
         assert!(tiles.iter().all(|t| t.status == AreaStatus::NotScanned));

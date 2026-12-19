@@ -297,8 +297,8 @@ test.describe('Findings', () => {
 
   // T-FIND-13/14: a plugin that produced no result is named, not left silent.
   //
-  // The fixture's inventory is 8 plugins and its scan covers 6, so audit and
-  // MAC are absent. That is exactly the state the notice exists for: a domain
+  // The fixture's inventory is 9 plugins and its scan covers 6, so audit, MAC
+  // and patch latency are absent. That is exactly the state the notice exists for: a domain
   // nobody scanned shows no findings, which looks the same as a clean one.
   //
   // Asserted rather than screenshotted. The theme sweep captures this view and
@@ -310,7 +310,8 @@ test.describe('Findings', () => {
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('Audit Hardening');
     await expect(notice).toContainText('MAC Hardening');
-    await expect(notice).toContainText('2 of the 8');
+    await expect(notice).toContainText('Patch Latency');
+    await expect(notice).toContainText('3 of the 9');
   });
 
   // The green half. Before a scan every plugin is trivially absent, and saying

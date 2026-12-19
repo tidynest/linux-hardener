@@ -61,7 +61,8 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 │  ├─ PAM (authentication hardening)                              │
 │  ├─ Permissions (file permissions auditing)                     │
 │  ├─ Services (service minimisation)                             │
-│  └─ SSH (sshd_config hardening)                                 │
+│  ├─ SSH (sshd_config hardening)                                 │
+│  └─ Updates (patch latency, report only)                        │
 └─────────────────────────────────────────────────────────────────┘
                               │
               ┌───────────────┴───────────────┐
@@ -127,7 +128,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 | `hardener-types` | WASM-compatible shared types (5 source files: `lib.rs`, `config_picker.rs`, `remote.rs`, `scheduler.rs`, `checkpoint.rs`; plus three `tests.rs` split out under issue #49) | `PluginId`, `Severity`, `Finding`, `ScanResult`, `UncheckedCheck`, `ApplyResult`, `ComplianceReport`, `RollbackResult`, `ValidationReport`, `ConfigSummary`, `RemoteHostProfile`, `RemoteConnectionStatus`, `RemoteConnectionInfo`, `HostsConfig`, `SchedulerUiConfig`, `NotificationUiConfig`, `TestNotificationResult`, `FleetHostScan`, `FleetHostStatus`, `SeverityTallies` |
 | `hardener-core` | Plugin framework, execution context, config | `HardeningPlugin`, `Context`, `PluginManager`, `HardenerConfig`, `ConfigLoader`, `LocalExecutor`, `SshExecutor` (re-exports `SystemExecutor` from hardener-common) |
 | `hardener-common` | Shared utilities, error types, executor abstraction, layered `/etc` + `/usr/etc` configuration resolution | `HardeningError`, `SystemExecutor`, `FileMetadata`, `CommandOutput`, `MockExecutor`, `ConfigLayer`, `LayeredRead`, `read_layered()`, `vendor_path_for()`, file utilities (re-exports types from hardener-types) |
-| `hardener-plugins` | 8 security plugin implementations | All plugin structs |
+| `hardener-plugins` | 9 security plugin implementations | All plugin structs |
 | `hardener-state` | Checkpoint, audit, and scan-session persistence | `CheckpointManager`, `AuditLogger`, `ScanHistoryManager` |
 | `hardener-compliance` | Compliance framework mapping | `ReportGenerator`, frameworks (PDF behind `pdf` feature) |
 | `hardener-distro` | Distribution detection | `Distribution`, `DistroFamily` |
@@ -436,6 +437,7 @@ pub trait FirewallBackend: Send + Sync {
 | `PermissionsHardeningPlugin` | FileSystem | Modes of 9 critical paths. Ownership and SUID/SGID binaries are not checked |
 | `ServicesHardeningPlugin` | Services | Five services a typical server does not need |
 | `SshHardeningPlugin` | Network | 8 sshd directives and 3 algorithm allow-lists |
+| `UpdatesLatencyPlugin` | Services | Pending security updates, the age of the package lists and whether automatic updates are on. Reports only |
 
 Every value these plugins check, with its comparison, severity and where it
 came from, is listed in

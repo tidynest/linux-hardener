@@ -50,8 +50,8 @@ Usually, and here is the boundary of that word.
 cannot round-trip, and no test asserts that it can. If a path this tool touches
 on your host is not text, its restore is unproven.
 
-**Seven of the eight plugins have a rollback reading written against a real
-system, and the kernel's is the one to read the small print on.**
+**Seven of the eight plugins that apply anything have a rollback reading
+written against a real system, and the kernel's is the one to read the small print on.**
 `scripts/test/verify-rollback.sh` re-reads kernel sysctl values, `sshd_config`
 content and directory modes after a rollback. Section 12A of
 `scripts/test/full-test-suite.sh` requires that the audit rules file the apply
@@ -172,11 +172,11 @@ passed 26; both are described below. **Five dated runs rather than a habit**,
 at 11, 18, 21, 23 and 26 checks: nothing runs this without a person.
 
 **A rollback can now say what it left diverged, and that capability is itself
-unproven by a container run.** Kernel and firewall were the first two of the
-eight plugins to ask their own subsystem after the reload whether the running
+unproven by a container run.** Kernel and firewall were the first two
+plugins to ask their own subsystem after the reload whether the running
 host still disagrees with what was restored: a managed sysctl that no surviving
 file names, and a `ufw` still enforcing over a restored `/etc/ufw/ufw.conf` that
-says `ENABLED=no`, or the reverse. **All eight answer now (#142)**, which the
+says `ENABLED=no`, or the reverse. **All eight that apply anything answer now (#142)**, which the
 paragraphs below take up one plugin at a time; the reading in this paragraph was
 taken while only those two did. `RollbackResult.rollback_divergences` carries one
 row per subject a probe examined, and distinguishes a measured disagreement
@@ -189,7 +189,8 @@ changed to add it: nothing is restarted, stopped or re-enabled because of what
 the probe found. **The other six were asked nothing when this was written**,
 because no probe had been written for them, not because nothing there could
 diverge. That is no longer the ceiling: the trait method carries no default body,
-so all eight plugins implement it and a ninth could not inherit silence. What
+so every plugin implements it and a new one cannot inherit silence. The ninth,
+`updates-latency`, answers with an empty list because its apply changes nothing. What
 each of the six actually earned, and which of their answers are ceilings rather
 than readings, is set out below.
 `scripts/test/verify-rollback.sh` gained an eighth arm, TEST 8, which removes
@@ -247,7 +248,8 @@ inside a container with its `--apply` flag; 12B additionally needs that
 container booted under systemd, and 12A needs a container no earlier `--apply`
 run has touched, or it reports its own reading void rather than passing it.
 
-**All eight plugins now answer what a rollback left diverged (#142), not two,
+**All eight plugins that apply anything now answer what a rollback left
+diverged (#142), not two,
 and three of the answers are a ceiling rather than a reading.** The trait's
 default was an empty vector, which this codebase treats as "everything
 checkable came back": six plugins were inheriting that claim without a probe
@@ -442,8 +444,10 @@ comparing the stored host key.
 
 ## When it says it changed something, did it?
 
-For seven plugins of eight there is an answer that does not come from this tool.
-For the eighth, mac, the only answer available on this machine is that it
+For seven of the eight plugins that apply anything there is an answer that does
+not come from this tool. The ninth plugin, `updates-latency`, never says it
+changed something, because its apply reports one skipped change and writes
+nothing. For the eighth, mac, the only answer available on this machine is that it
 changed nothing, which is what that host requires of it.
 
 A **live oracle** is the only grade of evidence that can catch a reader and a
@@ -561,11 +565,11 @@ two systems is present except the host itself. The safety point is this. Section
 per-plugin applies inside a container, on the stated grounds that there is no
 SELinux or AppArmor there. Section 15 then runs `apply --all`, which carries no
 container guard, and `crates/hardener-cli/src/commands/apply.rs` selects **every
-registered plugin** under `--all`, all eight of which are registered
+registered plugin** under `--all`, all nine of which are registered
 unconditionally in `crates/hardener-plugins/src/lib.rs`. So the two applies
 section 14 calls unsafe run anyway, one section later, and section 15 now says
 so rather than leaving it to be inferred: its check reads the apply's own JSON
-result document and fails a run in which any of the eight plugins left no
+result document and fails a run in which any of the eight plugins in its table left no
 result, which is what would catch `--all` quietly ceasing to select one. Reading
 the tool's account of itself is the whole of what it can do, and no check
 anywhere reads the host back after that apply. **If you run
@@ -651,6 +655,46 @@ declare `x86_64` and `amd64` only, so no other architecture is claimed.
 `.github/workflows/ci.yml` runs on `ubuntu-latest`, a single distribution on a
 single runner image.
 
+**The patch latency plugin has run on one real host and in six unbooted
+container images, and no suite runs it.** `updates-latency` was run through
+the built CLI on the Arch development host on 2026-12-19. The same day a
+static build of the CLI scanned with it inside the stock images of Debian
+13.0, Ubuntu 26.04, Fedora 44, Rocky Linux 10.0, openSUSE Leap 16.0 and Arch,
+once as shipped and once after the package lists were refreshed. The
+refreshed runs counted between 14 and 57 pending security updates on the five
+that label them, and the shipped Debian and Ubuntu images were reported as
+having stale lists with the pending check unchecked. That was one run by
+hand, in rootless podman, and it is not repeated by anything. The
+cross-distribution and differential suites have not been run since the
+plugin was added, and `scripts/test/full-test-suite.sh` does not list it in
+its plugin table. The mock tests replay output captured from the same images.
+What is known to be unmeasured:
+
+- **Timer state on a booted system.** `systemctl is-enabled` was asked in
+  containers with systemd installed and not running. Whether a booted Fedora
+  or Rocky host prints the same words for the dnf-automatic timers is
+  unread. The stock Fedora and Rocky images carry no `systemctl`, so the
+  plugin's own run there reported the automatic updates check as unchecked.
+- **Whether the counts are right.** The plugin's count was not compared with
+  a second reading of the same host, such as the advisories the vendor lists
+  for that day.
+- **Ubuntu's `APT::Periodic::Enable "0"`.** The container image carries it
+  and the plugin reads it as automatic updates being off. Where the setting
+  comes from, and whether an installed Ubuntu has it, was not established, so
+  `updates_automatic_off` on Ubuntu may be reporting the image.
+- **openSUSE's unattended route.** None was identified, so the check is a
+  manual item there, as it is on Arch.
+- **A dnf run without root on Fedora.** Every dnf reading was taken as root.
+- **An Arch upgrade that leaves no `starting full system upgrade` line.**
+  The age is read from that line in `/var/log/pacman.log`. A front end that
+  upgrades without writing it reads as never upgraded, and an upgrade that
+  was started and then abandoned reads as done.
+- **The seven day limit.** It is the maintainer's decision of 2026-12-19 and
+  has not been compared with any guide.
+- **Compliance.** No control in any of the ten catalogues is mapped to these
+  findings, so a report does not change with them.
+- **The remote path.** Over SSH the plugin has mock evidence only.
+
 ---
 
 ## Can I point it at a fleet over SSH and believe what comes back?
@@ -716,14 +760,14 @@ copy of logic that already exists elsewhere is where it happens first.
 that handles it is asserted only in isolation.** `scan_with_executor` now
 records a plugin whose `scan` returns `Err` as a failed result rather than
 dropping it, which is what both local scan paths already did. No fixture reaches
-that arm: measured over a `MockExecutor` stubbing nothing, all eight plugins
+that arm: measured over a `MockExecutor` stubbing nothing, all nine plugins
 return `Ok`, three of them carrying `scan_success: false` because the host is
 too bare to assess rather than because anything failed. The `Err` arm is a
 transport failure part-way through a host, and nothing short of a live
 connection that drops mid-scan produces one. What is asserted is the rule in
 isolation, that `recorded_scan` turns an error into a failed result carrying its
-message, and separately that a bare host still yields eight accounted rows and
-not five.
+message, and separately that a bare host still yields nine accounted rows and
+not six.
 
 **The remote executor's own default coverage is three tests of seventeen**, and
 those three assert configuration shape and description formatting. The other
@@ -2357,7 +2401,7 @@ ledger, not a fresh reading.** The last measured pass is 2026-08-12; only a
 `cargo mutants` re-run confirms it.
 
 **Seven of the eleven workspace crates have never been mutation-tested at
-all:** `hardener-plugins` (all eight plugins), `hardener-compliance` (the
+all:** `hardener-plugins` (all nine plugins), `hardener-compliance` (the
 compliance renderers), `hardener-cli`, `hardener-scheduler`,
 `hardener-types`, `hardener-ui` and `src-tauri` (`linux-hardener-desktop`, the
 desktop). `hardener-distro` was

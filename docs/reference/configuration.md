@@ -89,6 +89,7 @@ Valid plugin IDs (full form):
 ```
 audit-hardening      firewall-hardening   kernel-hardening   mac-hardening
 pam-hardening        permissions-hardening service-minimisation ssh-hardening
+updates-latency
 ```
 
 ```toml
@@ -118,6 +119,7 @@ maps to the full plugin ID as follows:
 | `[mac]` | `mac-hardening` |
 | `[permissions]` | `permissions-hardening` |
 | `[services]` | `service-minimisation` |
+| `[updates]` | `updates-latency` |
 
 Every section accepts the same three keys:
 
@@ -1122,6 +1124,29 @@ a root session.
 
 ---
 
+### `[updates]`: patch latency is reported, never changed
+
+The `updates-latency` plugin has no directives. It scans and reports, and its
+apply records one skipped change and writes nothing, so `enabled` and
+`exceptions` are the only keys that do anything here. The seven day limit on
+the age of the package lists, and on the age of the last full upgrade on Arch,
+is fixed in the code and cannot be set from a config file.
+
+A host where nothing installs updates on purpose, because a person or another
+tool does it on a schedule, can record that as an exception:
+
+```toml
+[updates.exceptions.updates_automatic_off]
+value = "manual"
+allowed = true
+reason = "Patched by hand in the monthly maintenance window"
+```
+
+The scan never refreshes the package lists. It reads what the package manager
+already holds on disk, so a host with old lists gets `updates_metadata_stale`
+and, where the old lists show nothing pending, an unchecked entry in place of
+a clean result for `updates_security_pending`.
+
 ## Policy exceptions
 
 An exception documents an intentional, approved deviation from the secure
@@ -1333,17 +1358,17 @@ applies takes a checkpoint first and so stops at the capture above. It is
 what protects an embedding of the plugin crate that runs `apply` with no
 checkpoint manager configured.
 
-For `[services]`, `[mac]`, `[audit]`, and `[firewall]` this comparison does
-not apply on any path, including `apply`: the key itself names the deviating
+For `[services]`, `[mac]`, `[audit]`, `[firewall]` and `[updates]` this
+comparison does not apply on any path, including `apply`: the key itself names the deviating
 item and there is no single system value to compare, so `value` is advisory
 only; it is recorded in the audit trail but never matched. With no value to
-mismatch, these four can only be declined for one reason, expiry, but an
+mismatch, these five can only be declined for one reason, expiry, but an
 expired exception here is reported exactly as a value mismatch is
 elsewhere: the finding stays live and `scan` gains the same declined line,
 naming the date the exception lapsed.
 
 Because it is never matched, `apply --dry-run` does not print it either. The
-preview line for one of those four reads `left at 'unchanged'`, which claims
+preview line for one of the four that apply anything reads `left at 'unchanged'`, which claims
 only that the run left the setting alone. Printing the advisory field there
 would present text the operator wrote as a reading taken from the host, and it
 would be wrong exactly when the declaration has gone stale. `[firewall]` says
@@ -1358,8 +1383,10 @@ sysctl name for `[kernel]`, a PAM directive name for `[pam]` (for example
 (for example `cups`), an audit rule category for
 `[audit]` (`time-change`, `identity`, `network-change`, `perm-mod`,
 `privileged`, `delete`, `modules`), a baseline rule id for `[firewall]`
-(`loopback`, `established`, `ssh`, `drop_default`), and `selinux-enforcing` /
-`apparmor-enforce` for `[mac]`.
+(`loopback`, `established`, `ssh`, `drop_default`), `selinux-enforcing` /
+`apparmor-enforce` for `[mac]`, and the finding id for `[updates]`
+(`updates_security_pending`, `updates_automatic_off`,
+`updates_metadata_stale`).
 
 Some findings are about a subsystem rather than about a setting inside it, and
 those take a key naming the subsystem state. A rule that was never applied is a

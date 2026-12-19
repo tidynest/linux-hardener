@@ -118,7 +118,7 @@ fn matching_mode_exception_normalises_octal_spelling() {
 }
 
 /// The section a plugin's exceptions live under and the field
-/// [`HardenerConfig::get_plugin_config`] returns are two separate eight-arm
+/// [`HardenerConfig::get_plugin_config`] returns are two separate nine-arm
 /// matches that could drift apart in silence. Writing an exception under the
 /// named section and reading it back through the other match is the only
 /// thing that proves they did not.
@@ -133,6 +133,7 @@ fn every_plugin_reads_exceptions_from_the_section_it_names() {
         "mac-hardening",
         "permissions-hardening",
         "service-minimisation",
+        "updates-latency",
     ];
 
     for plugin_id in PLUGIN_IDS {

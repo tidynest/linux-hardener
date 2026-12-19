@@ -1198,12 +1198,12 @@ async fn scan_with_executor_filters_plugins_by_bare_id_prefix() {
 
 /// A plugin that cannot assess the host must still come back in the list.
 ///
-/// Over an executor stubbing nothing, three of the eight plugins report
+/// Over an executor stubbing nothing, three of the nine plugins report
 /// `scan_success: false` rather than erroring: firewall finds no backend, ssh
 /// finds no `sshd_config`, and service minimisation cannot run `systemctl`.
 /// They return `Ok` carrying the failure, so this pins the arm that matters
-/// most in practice, that a host too bare to assess produces eight accounted
-/// rows and not five. It does **not** exercise the `Err` arm, because no
+/// most in practice, that a host too bare to assess produces nine accounted
+/// rows and not six. It does **not** exercise the `Err` arm, because no
 /// plugin returns `Err` against this fixture; `recorded_scan` is asserted
 /// directly for that.
 #[tokio::test]
@@ -1227,7 +1227,7 @@ async fn scan_with_executor_accounts_for_every_plugin_including_the_ones_that_fa
     assert!(
         results.iter().any(|r| !r.scan_success),
         "a host stubbing nothing must defeat at least one plugin, or the \
-         assertion above is about eight clean scans and says nothing about \
+         assertion above is about nine clean scans and says nothing about \
          what happens to a failed one"
     );
     for result in &results {

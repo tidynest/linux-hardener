@@ -20,7 +20,7 @@ Tauri desktop backend at `src-tauri/` (package `linux-hardener-desktop`):
 | `hardener-common` | Executor abstraction, binary-path allowlist, vendor-layer resolution |
 | `hardener-core` | Plugin infrastructure, `LocalExecutor` and `SshExecutor`, config loading |
 | `hardener-distro` | `/etc/os-release` parsing and family detection |
-| `hardener-plugins` | The eight hardening plugins; every write to the host originates here |
+| `hardener-plugins` | The nine plugins, eight of which change the host; every write to the host originates here |
 | `hardener-state` | Checkpoints, Ed25519 signing, the hash-chain audit log, SQLite |
 | `hardener-compliance` | Report generation from finding content |
 | `hardener-scheduler` | The scheduled-scan daemon, its own database, and notifications |

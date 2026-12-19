@@ -79,6 +79,11 @@ const PLUGINS: &[PluginDef] = &[
         name: "MAC System",
         summary: "enables mandatory access control (AppArmor or SELinux)",
     },
+    PluginDef {
+        id: "updates",
+        name: "Patch Latency",
+        summary: "reports pending security updates and stale package lists, and changes nothing",
+    },
 ];
 
 /// The four segments of the protection-level control, in display order.
@@ -101,7 +106,7 @@ const PROFILES: &[(&str, &str)] = &[
 /// if the backend ever reports a plugin this build does not know about.
 ///
 /// `pub(crate)` for `schedule_section` and `fleet_apply_page`, which both
-/// listed the same eight areas and rendered their raw ids as labels, so the
+/// listed the same areas and rendered their raw ids as labels, so the
 /// Scheduler said `mac-hardening` and Fleet Apply said `audit-hardening` where
 /// this screen says "MAC System" and "Audit Rules". One table of names, three
 /// screens.
@@ -118,7 +123,7 @@ pub(crate) fn plugin_display_name(plugin_id: &str) -> &'static str {
         .unwrap_or("Unknown area")
 }
 
-/// The eight areas in the order this screen lists them, as (short id,
+/// The nine areas in the order this screen lists them, as (short id,
 /// display name). The Dashboard area map iterates this so its tiles carry
 /// the same names in the same order as the rows here.
 pub(crate) fn hardening_areas() -> impl Iterator<Item = (&'static str, &'static str)> {

@@ -46,7 +46,7 @@ This document describes the data flow for all major operations in the system.
 │  ├─ Load config via ConfigLoader (unless --audit)            │
 │  │   └─ Merge: defaults → /etc/ → ~/.config/ → CLI → env     │
 │  ├─ Create PluginRegistry                                    │
-│  │   └─ Register all 8 plugins                               │
+│  │   └─ Register all 9 plugins                               │
 │  ├─ Validate plugin filter (if --plugin specified)           │
 │  │   └─ Error if invalid plugin name, accepts short names    │
 │  ├─ Create Executor (Local or SSH based on --ssh flag)       │

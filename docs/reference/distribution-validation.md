@@ -574,15 +574,15 @@ sum to 149. Sections run in the order listed, which is not numeric order:
 
 | Section | Name | Checks | Description |
 |---------|------|--------|-------------|
-| 1 | Basic Commands | 11 | --version, --help, all subcommand help, plus `plugins` listing all 8 |
-| 2 | Scan All Plugins | 10 | Full scan, each of the 8 plugins individually, and a multi-plugin scan |
+| 1 | Basic Commands | 11 | --version, --help, all subcommand help, plus the `plugins` listing |
+| 2 | Scan All Plugins | 10 | Full scan, each of the 8 plugins in the suite's table individually, and a multi-plugin scan. `updates-latency` is not in the table yet and is reached only by the full scan |
 | 3 | Scan Filters | 8 | All 5 severity levels, --audit, --exit-code, --quiet |
 | 4 | Scan Output Formats | 5 | text and json rendered, csv and html refused at the parse, plus a JSON structure check |
 | 5 | Reports, All 10 Frameworks | 10 | cis, stig, nist, pci-dss, hipaa, gdpr, iso27001, soc2, 800-171, fedramp. The last three joined on 2026-08-19 and no matrix run has rendered them yet |
 | 5A | Report Profile Labels | 2 | The STIG and CIS headings name the identifier scheme this host is scored against, read off stdout. Section 5 above checks only the exit status, which a host scored against the wrong catalogue also returns. Two arms: the `rhel` container is Rocky Linux 10 and must carry `(DISA RHEL 10 STIG V1R1)` and `(CIS RHEL 10 Benchmark v1.0.1)`; the other five must carry `(RHEL 8 baseline IDs)` and an unlabelled CIS heading. Both arms are asserted, so a resolution that collapsed to one profile everywhere fails somewhere whichever way it collapsed. Two checks on every distribution, so the declared size does not vary with the container. Added 2026-08-21 and not yet met by a container |
 | 6 | Reports All Scenarios | 7 | server, workstation, government, healthcare, financial, gdpr, all |
 | 7 | Report Output Formats | 15 | text, json, csv, html and pdf for CIS, plus a PDF for each of the 10 frameworks |
-| 8 | Dry-Run All Plugins | 9 | --dry-run for all 8 plugins, plus --all |
+| 8 | Dry-Run All Plugins | 9 | --dry-run for the 8 plugins in the suite's table, plus --all |
 | 9 | Checkpoint Operations | 5 | list, create, list again, show, delete |
 | 10 | Daemon Commands | 2 | status, run-once (daemon start is skipped) |
 | 11 | History Commands | 5 | list, show, export, trends, regressions |
@@ -1302,7 +1302,7 @@ is the same state `T-FLEET-11` stood in below.
 parameterised and
 generate their cases at collection time: `themes.spec.js:200` produces 42
 screenshots (6 states x 7 themes), `contrast.spec.js:765` produces one case per
-theme, and `hardening.spec.js:643` produces one per viewport width. Reading the
+theme, and `hardening.spec.js:644` produces one per viewport width. Reading the
 runner rather than grepping the sources is therefore deliberate: a count of
 `test(` calls is 139 and understates the suite by 48.
 

@@ -322,7 +322,7 @@ pub fn classify_apply_result(result: &ApplyResult) -> ApplyOutcome {
     }
 }
 
-/// Short display label for one of the eight hardening areas, used only by
+/// Short display label for one of the nine areas, used only by
 /// [`partial_summary_sentence`]'s compact one-line header. Keyed on the
 /// same short id prefix `configure_section.rs`'s `PLUGINS`/
 /// `plugin_display_name` match against (e.g. `"pam-hardening".starts_with
@@ -334,7 +334,7 @@ pub fn classify_apply_result(result: &ApplyResult) -> ApplyOutcome {
 /// compact sentence ("PAM needs a manual step", not "PAM Authentication
 /// needs a manual step"). `utils` must not depend on
 /// `components::configure_section` (the dependency already runs the other
-/// way), so this repeats the eight short ids rather than importing
+/// way), so this repeats the nine short ids rather than importing
 /// `PLUGINS`; if a plugin's id prefix ever changes, both tables need
 /// updating together.
 const AREA_LABELS: &[(&str, &str)] = &[
@@ -346,6 +346,7 @@ const AREA_LABELS: &[(&str, &str)] = &[
     ("audit", "Audit"),
     ("permissions", "Permissions"),
     ("mac", "MAC"),
+    ("updates", "Updates"),
 ];
 
 /// The short label for a plugin id, matched on its prefix against

@@ -426,7 +426,8 @@ pub struct AuditLog { }       // Ambiguous (logger or entry?)
 ```rust
 // Pattern: <Domain>HardeningPlugin (standardised as of 2025-11-24)
 
-// ✅ GOOD (All 8 implemented plugins follow this pattern):
+// ✅ GOOD (The 8 plugins that harden follow this pattern; the report-only
+// ninth is `UpdatesLatencyPlugin`, named after its id `updates-latency`):
 pub struct KernelHardeningPlugin { }
 pub struct SshHardeningPlugin { }
 pub struct FirewallHardeningPlugin { }
@@ -1240,7 +1241,7 @@ two call sites.
 // Trait:
 pub trait HardeningPlugin { }
 
-// Structs (All 8 follow standardised pattern):
+// Structs (8 follow the standardised pattern, plus `UpdatesLatencyPlugin`):
 pub struct KernelHardeningPlugin { }
 pub struct SshHardeningPlugin { }
 pub struct FirewallHardeningPlugin { }

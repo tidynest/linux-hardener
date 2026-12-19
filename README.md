@@ -21,7 +21,7 @@ puts the host back. Findings map onto ten compliance frameworks, and a control
 the engine cannot actually assess is reported as needing manual review rather
 than assumed to pass.
 
-Written in Rust. One CLI binary, one desktop application, eight hardening
+Written in Rust. One CLI binary, one desktop application, nine security
 plugins, four distribution families.
 
 > New here? Start with the [getting started guide](docs/guide/getting-started.md).
@@ -147,6 +147,7 @@ The rollback takes its own snapshot first, so it too can be undone.
 | **Audit Rules Hardening** | auditd rule files (`auditd.conf` is checkpointed but not modified) |
 | **File Permissions Hardening** | file modes on account, boot and authentication paths (ownership is not checked) |
 | **MAC System Hardening** | SELinux and AppArmor detection and status. SELinux changes are runtime-only, and AppArmor reports manual steps rather than editing profiles |
+| **Patch Latency** | pending security updates, package lists older than seven days, and whether automatic updates are on. It reads the local package cache, never refreshes it, and its apply changes nothing |
 
 ### Compliance frameworks
 
@@ -558,7 +559,7 @@ hardened host still carries is in [upgrading](docs/guide/upgrading.md).
 ### Tests
 
 ```
-Rust workspace (cargo nextest run --workspace):  2685 passed, 0 failed, 46 skipped
+Rust workspace (cargo nextest run --workspace):  2722 passed, 0 failed, 46 skipped
 ```
 
 The 46 skipped tests need root, a live SSH host, or a specific firewall backend,

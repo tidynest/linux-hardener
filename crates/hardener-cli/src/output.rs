@@ -471,10 +471,10 @@ fn format_change_error(error: &str) -> String {
 /// The dimmed second line under each plugin in the text listing.
 ///
 /// The category leads it because that is the field the text view was missing:
-/// `plugins --format json` carries `plugin_category` for all eight plugins and
+/// `plugins --format json` carries `plugin_category` for all nine plugins and
 /// the table carried it for none, so the two views of one command disagreed
 /// about what a plugin is. It is also the field that answers "which of these
-/// eight do I want", which the description alone does not.
+/// nine do I want", which the description alone does not.
 fn plugin_detail_line(plugin: &PluginMetadata) -> String {
     format!("[{}] {}", plugin.plugin_category, plugin.plugin_description)
 }

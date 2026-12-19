@@ -548,7 +548,7 @@ Suggested stub entries:
 ```
 Validating plugin documentation...
 
-Found 8 plugins in source code:
+Found 9 plugins in source code:
   - Audit Rules Hardening (audit-hardening)
   - Kernel Hardening (kernel-hardening)
   ...
@@ -560,10 +560,10 @@ Checking README.md...
     - Deleted Plugin Name
 
 Checking docs/architecture/architecture.md...
-  ✓ All 8 plugins documented
+  ✓ All 9 plugins documented
 
 Checking plugin registry...
-  ✓ Registry has all 8 plugins
+  ✓ Registry has all 9 plugins
 
 Plugin documentation validation failed
 ```
@@ -1229,9 +1229,9 @@ sudo ./scripts/test/root-test-suite.sh --apply
 |----------|-------|-------------|
 | Environment | 4 | Root check, binary exists, container detection, `--version` |
 | Basic commands | 2 | `hardener --help`, `hardener plugins` |
-| Scan (root) | 9 | Full scan, 6 of 8 plugins individually (kernel, firewall, audit, ssh, pam, permissions; not services or mac), severity filter, `--exit-code` |
+| Scan (root) | 9 | Full scan, 6 of 9 plugins individually (kernel, firewall, audit, ssh, pam, permissions; not services, mac or updates), severity filter, `--exit-code` |
 | Reports | 8 | 6 of the 10 `ComplianceFramework` variants (cis, stig, nist, pcidss, hipaa, gdpr) + JSON + PDF |
-| Dry-run | 5 | `--all --dry-run`, then 4 of 8 plugins individually (kernel, firewall, permissions, ssh) |
+| Dry-run | 5 | `--all --dry-run`, then 4 of 9 plugins individually (kernel, firewall, permissions, ssh) |
 | Daemon/History | 2 | Database path, scan history |
 | Systemd | 2 | Generate, status commands |
 | Checkpoint | 1 | List checkpoints |
@@ -1282,7 +1282,7 @@ Binary: /project/target/release/hardener v0.3.3
 
 **Script**: `full-test-suite.sh`
 
-**Purpose**: Comprehensive non-interactive test of the hardener in one automated run. Tests all commands, all 8 plugins, **all 10 compliance frameworks**, all output formats, and all apply/rollback operations. It read "every single capability" and "all 7 frameworks" until 2026-08-16, then "7 of the 10" until 2026-08-19, both of which the `FRAMEWORKS` array did not support: SOC 2, NIST 800-171 r3 and FedRAMP were in `ComplianceFramework::ALL` and rendered by no run of this suite. The array names all ten as of 2026-08-19 and all six distributions rendered them at `5652bb45`. See [what-is-not-proven.md](../docs/reference/what-is-not-proven.md).
+**Purpose**: Comprehensive non-interactive test of the hardener in one automated run. Tests all commands, the 8 plugins that apply changes, **all 10 compliance frameworks**, all output formats, and all apply/rollback operations. It read "every single capability" and "all 7 frameworks" until 2026-08-16, then "7 of the 10" until 2026-08-19, both of which the `FRAMEWORKS` array did not support: SOC 2, NIST 800-171 r3 and FedRAMP were in `ComplianceFramework::ALL` and rendered by no run of this suite. The array names all ten as of 2026-08-19 and all six distributions rendered them at `5652bb45`. See [what-is-not-proven.md](../docs/reference/what-is-not-proven.md).
 
 **Usage**:
 ```bash
@@ -1299,13 +1299,13 @@ under `--apply`, 143 unbooted, 109 without `--apply`):
 | Section | Tests |
 |---------|-------|
 | 1. Basic Commands | --version, --help, all subcommand help |
-| 2. Scan All Plugins | Individual scan for all 8 plugins |
+| 2. Scan All Plugins | Individual scan for the 8 plugins in the suite's table. `updates-latency` is not in it yet and is reached only by the full scan |
 | 3. Scan Filters | All 5 severity levels, --audit, --exit-code |
 | 4. Scan Output Formats | text and json rendered; csv and html refused at the parse |
 | 5. Reports All Frameworks | cis, stig, nist, pcidss, hipaa, gdpr, iso27001 |
 | 6. Reports All Scenarios | server, workstation, government, healthcare, financial, gdpr, all |
 | 7. Report Output Formats | text, json, csv, html, pdf (generates PDFs for all frameworks) |
-| 8. Dry-Run All Plugins | --dry-run for all 8 plugins |
+| 8. Dry-Run All Plugins | --dry-run for the 8 plugins in the suite's table |
 | 9. Checkpoint Operations | list, create, show, delete |
 | 10. Daemon Commands | status, run-once |
 | 11. History Commands | list, show, export |
@@ -1481,7 +1481,7 @@ having stopped anything proves nothing.
 a finding only for a unit that is enabled or active, and every image shipped
 with none of the five units it assesses.
 
-**All eight plugins now have differential coverage, and two of them have it
+**All eight plugins that apply anything now have differential coverage, and two of them have it
 with a stated ceiling** (issue #47). The audit oracle is `augenrules`, the audit
 package's own merge tool, which needs no running auditd: the apply's reload
 fails inside a container by design and the merge happens before that failure, so

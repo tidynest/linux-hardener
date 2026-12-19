@@ -935,7 +935,7 @@ impl ApplyResult {
     /// `apply_success: false` cannot see a computed one, which is why the
     /// per-plugin sweep that preceded this reported itself complete.
     ///
-    /// Derived here rather than in the eight plugins so the next plugin to
+    /// Derived here rather than in each plugin so the next plugin to
     /// compute its success does not start out silent again.
     pub fn failure_reason(&self) -> Option<String> {
         if let Some(error) = &self.apply_error {
