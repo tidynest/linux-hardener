@@ -191,6 +191,7 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/lib.rs` | Module exports, helpers | `create_checkpoint_for_apply()`, `create_checkpoint_metadata_only_for_apply()`, `checkpoint_change()` (shared `ChangeType::Checkpoint` bookkeeping change), `reconcile_plugins_after_rollback()` (returns `RollbackReconciliation`: reload rows, then divergence rows), `create_plugin_registry()`, `compliance_coverage()` |
 | `src/macros.rs` | Plugin definition macro, `#[cfg(test)]` since #142 and compiled for this crate's own tests only, its sole caller. The `divergences_after_rollback` it generates returns an empty vector, which reads at every renderer as everything checkable came back, so a plugin written through the macro would publish that claim with nothing but a comment to warn its author. Gating the module is what withdraws it: `#[macro_export]` puts a macro at the crate root of every downstream build whatever the module's visibility | `define_plugin!` |
 | `src/scan_outcome.rs` | What this crate hands a compliance report: `plugin_inventory()`, every registered plugin paired with the coverage it declares, and `failed_scan()`, the stand-in result for a plugin whose scan errored. The flatten that used to live here moved to `hardener-compliance::scan_evidence`, behind `ReportGenerator::generate`, because being in front of the generator made it something every caller had to remember and one of them did not | `plugin_inventory()`, `failed_scan()` |
+| `src/example_configs.rs` | Test support, `#[cfg(test)]`. Loads a file under `docs/examples/` through the loader `--config` uses, and holds the assertion that every directive in a section is one the plugin manages and survives the tighten-only clamp. The ssh, pam and services tests each check their own section through it (#199) | `load()`, `assert_directives_tighten()` |
 | `src/strictness.rs` | The one definition of which direction counts as stricter for a configuration value, shared by the pam, ssh and kernel plugins. Comparing a host's value against the baseline for equality has no direction, so a stricter host reads as violating and apply writes the baseline over it; every variant here carries a direction, and there is deliberately no equality variant to give a directive added later. Also the single place an operator's directive override is clamped, so an override can tighten a target but never relax it | `Strictness` (`AtMost`, `AtLeast`, `NonZeroAtMost`, `PositiveAtMost`, `ClosestToZero`, `OffAtOrBelowZero`, `AtLeastOrUnlimited`, `Ranked`), `clamp_target()`, `violated_by()`, `is_stricter()`, `resolved_target()` |
 | `src/shell_config.rs` | Reads the last value a key is assigned in a shell-sourced configuration file, the format ufw's own init scripts and defaults files use: `.`-sourced by `ufw-init-functions`, so the last assignment wins and a commented-out line is not an assignment at all. Shared by the firewall plugin's ufw backend and its rollback divergence probe | `shell_value()` |
 | `src/fuzz_seams.rs` | Re-exports of the configuration parsers for the fuzz targets under `fuzz/`, compiled only under cargo-fuzz's `--cfg fuzzing`: the parsers stay unreachable from every other consumer, so the crate's public surface is unchanged where it ships | `ssh_include`, `pam_parsing`, `nftables_include` |
@@ -961,6 +962,13 @@ purpose-named directories.
 | `docs/guide/ssh-remote-scanning.md` | SSH remote scanning user guide |
 | `docs/guide/desktop-environment-compatibility.md` | Polkit agent matrix per desktop environment |
 
+### Example configurations (`docs/examples/`)
+
+| File | Purpose |
+|------|---------|
+| `docs/examples/server.toml` | Directives that tighten the baseline for a server, each with the guide its value comes from |
+| `docs/examples/desktop.toml` | Exceptions that keep Bluetooth, printing, network discovery and mobile broadband on a desktop |
+
 ### Reference (`docs/reference/`)
 
 | File | Purpose |
@@ -1023,9 +1031,9 @@ compares every row with the tree on each run. Treat them as the size of each
 crate's declared test surface, and read the workspace run itself for what
 passed.
 
-The table covers the ten crates under `crates/` and sums to 2537. The eleventh
+The table covers the ten crates under `crates/` and sums to 2540. The eleventh
 workspace member, `src-tauri`, carries 194 more, which is why the tree total the
-evidence ledger records is 2731 and not this table's sum.
+evidence ledger records is 2734 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
@@ -1035,7 +1043,7 @@ evidence ledger records is 2731 and not this table's sum.
 | hardener-distro | `lib.rs` | - | 5 |
 | hardener-scheduler | `config.rs`, `db.rs`, `json_store.rs`, `runner.rs`, `daemon.rs`, `systemd.rs`, `schedule.rs`, `notification/*.rs` | - | 131 |
 | hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and fourteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 356 |
-| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and all eight plugin modules (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (8 files), `*_mock_tests.rs` (9 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1098 |
+| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and all eight plugin modules (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (8 files), `*_mock_tests.rs` (9 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1101 |
 | hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `executor/local.rs`, `executor/ssh.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 254 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 89 |
 | hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs` | - | 154 |

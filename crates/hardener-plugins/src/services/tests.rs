@@ -279,3 +279,25 @@ fn every_covered_service_control_can_be_reported_unchecked() {
         &[],
     );
 }
+
+/// The desktop example keeps services through exceptions. A key that names
+/// no service in the baseline would be accepted by the loader and excuse
+/// nothing, so every key has to be a baseline service, and every exception
+/// has to be one the plugin honours as written.
+#[test]
+fn the_desktop_example_excepts_only_services_the_baseline_stops() {
+    let config = crate::example_configs::load("desktop.toml");
+    let services = &config.services;
+
+    assert!(!services.exceptions.is_empty());
+    for key in services.exceptions.keys() {
+        assert!(
+            UNNECESSARY_SERVICES.iter().any(|d| d.service_name == key),
+            "{key} is not a service the baseline stops"
+        );
+        assert!(
+            services.has_valid_exception(key).is_some(),
+            "the exception for {key} is not valid as written"
+        );
+    }
+}

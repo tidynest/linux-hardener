@@ -19,6 +19,10 @@ There are three separate files:
 | `~/.config/linux-hardener/hosts.toml` | Saved remote-host inventory for `batch` and the desktop Hosts page |
 | `packaging/assets/config.toml.example` (in the repository) | Annotated example installed by packages to `/etc/linux-hardener/config.toml` |
 
+Two more examples sit in the repository under `docs/examples/`, one for a
+server and one for a desktop; see
+[Example files for a server and a desktop](#example-files-for-a-server-and-a-desktop).
+
 ---
 
 ## File locations and precedence
@@ -74,6 +78,31 @@ Rules worth knowing:
   later source sets a non-empty list of its own.
 - Size limits: a config file may be at most 1 MiB, with at most 500 `directives`
   and 200 exceptions per plugin section.
+
+### Example files for a server and a desktop
+
+The baseline is one set of values, and a busy server and a notebook do not
+want the same ones ([#199](https://github.com/tidynest/linux-hardener/issues/199)).
+Two files under `docs/examples/` give each a starting point. Both hold only
+what differs from the baseline, and every line carries a comment saying why.
+
+| File | What it does |
+|------|--------------|
+| [`server.toml`](../examples/server.toml) | Tightens four values past the baseline: `ClientAliveCountMax`, `deny`, `remember` and `minlen`, each to what the DISA STIG or CIS asks for. Two riskier settings are in the file commented out, with the reason |
+| [`desktop.toml`](../examples/desktop.toml) | Keeps `bluetooth`, `cups`, `avahi-daemon` and `ModemManager` through exceptions, since the services plugin would otherwise stop and mask them |
+
+Copy one to `/etc/linux-hardener/config.toml`, or keep your own file there and
+pass the example on top with `--config`. Edit it first. The desktop file asks
+for your name in `approved_by`, because the person who accepts the risk on a
+machine is the one who runs it, and the report prints that name. Delete the
+block of every service you do not use.
+
+These are files to copy, not presets the tool knows about. Nothing selects one
+by name, a report does not say which one a host started from, and only one
+`--config` file can be passed. The tests load both files and check that every
+directive in them tightens the baseline and every exception names a service
+the baseline stops, so a renamed setting fails the build and does not sit
+unnoticed in an example.
 
 ---
 

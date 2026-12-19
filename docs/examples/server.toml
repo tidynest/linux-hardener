@@ -1,0 +1,49 @@
+# Linux Hardener: example configuration for a server
+#
+# This file holds only the settings that differ from the built-in baseline.
+# Every value here is stricter than the baseline, because a directive can
+# tighten a check and never loosen one. Each line says where its value comes
+# from, and docs/reference/baseline-sources.md has the baseline beside it.
+#
+# Two ways to use it:
+#   1. Copy it to /etc/linux-hardener/config.toml.
+#   2. Keep your own file there and pass this one on top:
+#        sudo hardener scan --config /path/to/server.toml
+#
+# Read it before you apply it. Delete the lines you do not want, then run
+# `hardener apply --dry-run` and read the preview.
+
+[ssh.directives]
+# The baseline lets sshd miss two keepalive answers before it drops a
+# client. The DISA STIG (RHEL-08-010200) asks for one, so a dead session is
+# gone after five minutes and not ten.
+ClientAliveCountMax = "1"
+
+[pam.directives]
+# The baseline locks an account after five failed logins, which is the CIS
+# value. The DISA STIG (RHEL-08-020011) asks for three.
+deny = "3"
+# The baseline refuses the last five passwords. CIS RHEL 10 (5.3.2.3.1) asks
+# for the last 24.
+remember = "24"
+# The baseline asks for 14 characters under the default password policy. The
+# DISA STIG (RHEL-08-020230) asks for 15. Under password_policy =
+# "nist-800-63b" the minimum is 15 already and this line changes nothing.
+minlen = "15"
+
+# The kernel baseline lets only root attach a debugger to a running process.
+# The Kernel Self Protection Project recommends 3, which lets nobody attach,
+# root included. gdb -p and strace -p then stop working. The kernel refuses
+# to lower the value again until a reboot, so a rollback cannot undo it
+# before then, and a DISA STIG report counts anything above 1 as a finding.
+# That is too much to switch on by copying a file, so it is commented out.
+# [kernel.directives]
+# "kernel.yama.ptrace_scope" = "3"
+
+# The firewall baseline accepts SSH from any address. A server reached from
+# one management network can narrow that. The address below is a placeholder
+# from the documentation range, so the block is commented out: the wrong
+# address here locks you out of the server. Put in your own network, keep a
+# console open and test a new login before you close the old one.
+# [firewall.directives]
+# "ssh.source" = "192.0.2.0/24"
