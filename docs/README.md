@@ -23,6 +23,8 @@ and stay at the repository root.
 |-----|--------------------------|
 | [reference/cli.md](reference/cli.md) | Look up any `hardener` command, subcommand, or flag |
 | [reference/configuration.md](reference/configuration.md) | Look up any `config.toml` or `hosts.toml` key, default, and effect |
+| [reference/pam.md](reference/pam.md) | See how `[pam]` judges password hashing and which password policy it enforces |
+| [reference/ssh-second-factor.md](reference/ssh-second-factor.md) | Turn on the opt-in SSH second factor, which asks for the account password after the key |
 | [examples/](examples/) | Start from a config file for a server or for a desktop instead of an empty one |
 | [reference/baseline-sources.md](reference/baseline-sources.md) | See every value the plugins check, where it came from, what the main guides ask for, and how to propose a change |
 | [reference/naming-conventions.md](reference/naming-conventions.md) | Follow the project's naming standards |
@@ -48,6 +50,7 @@ and stay at the repository root.
 | [contributing/plugin-authoring.md](contributing/plugin-authoring.md) | Write a new hardening plugin |
 | [contributing/documentation.md](contributing/documentation.md) | Validate and update the documentation |
 | [contributing/releasing.md](contributing/releasing.md) | Cut a release |
+| [contributing/desktop-identifiers.md](contributing/desktop-identifiers.md) | See why the polkit action ids and the Tauri bundle identifier differ on purpose |
 
 ## Design
 
@@ -70,5 +73,5 @@ and stay at the repository root.
 | [NEXT.md](NEXT.md) | Session handoff and current state |
 | [Issue tracker](https://github.com/tidynest/linux-hardener/issues) | Open work, one issue per item; the authoritative list |
 | [CHANGELOG.md](../CHANGELOG.md) | What each release changed, and what is merged but unreleased |
-| `plans/` | Completed and superseded plans, most of them under `plans/archive/` |
+| `plans/archive/` | Completed and superseded plans |
 | `assets/` | Logo and badge artwork |

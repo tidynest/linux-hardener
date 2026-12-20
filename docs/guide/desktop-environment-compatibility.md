@@ -1,27 +1,10 @@
 # Desktop Environment Compatibility
 
-**Last Updated**: 2026-08-07
+**Last Updated**: 2026-12-20
 
 Linux Hardener uses `pkexec` (polkit) for privilege escalation when
 applying hardening rules or rolling back checkpoints. This requires a running
 polkit authentication agent that presents the password dialog.
-
-## Identifier Namespaces (verified 2026-07-17, do not re-chase)
-
-Two deliberately different identifier namespaces exist:
-
-- **Polkit action ids:** `com.tidynest.linux-hardener.apply` /
-  `com.tidynest.linux-hardener.rollback`, declared in
-  `packaging/assets/com.tidynest.linux-hardener.policy`, installed by every package to
-  `/usr/share/polkit-1/actions/com.tidynest.linux-hardener.policy`
-  (the `package()` step of `packaging/PKGBUILD`; the rpm spec and debian rules
-  mirror it).
-  `scripts/test/polkit/detect-polkit-agent.sh` checks exactly this id and path, and they
-  agree with what ships.
-- **Tauri bundle identifier:** `com.ericjingryd.linux-hardener` in
-  `src-tauri/tauri.conf.json`. This names the desktop application bundle,
-  not the polkit action; the two are unrelated namespaces and their
-  difference is intentional, not drift.
 
 ## Polkit Agent Requirements
 
@@ -87,7 +70,6 @@ pkexec exit code to the error message the app shows and the fix.
 ### GNOME
 - The built-in agent on Wayland auto-focuses the password field
 - On Xorg, the standalone `polkit-gnome` agent must be explicitly started
-- GNOME 45+ changed dialog styling (rounded corners, header bar)
 
 ### KDE Plasma
 - The agent reads `icon_name` from the policy file and displays it in the dialog
@@ -96,12 +78,12 @@ pkexec exit code to the error message the app shows and the fix.
 - KDE system settings can override credential caching duration
 
 ### XFCE
-- `xfce-polkit` was added in XFCE 4.18 -- older versions need polkit-gnome
+- `xfce-polkit` was added in XFCE 4.18. Older versions need polkit-gnome
 - The agent is not always autostarted even when installed
 - Dialog is plain GTK3 without XFCE-specific theming
 
 ### Tiling WMs (Hyprland, Sway, i3)
-- No built-in polkit agent -- user must install and autostart one
+- No built-in polkit agent. The user must install and autostart one
 - `polkit-gnome` is the most common choice (lightweight, no DE dependencies)
 - `polkit-kde-agent` also works if KDE frameworks are already installed
 

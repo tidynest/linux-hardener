@@ -44,8 +44,8 @@ relocation landed with them: the validators live in `scripts/validate/`.
 | Proposal | State |
 |---|---|
 | `linux-hardener` vs `linux-system-hardener` naming (open question 2) | Resolved, **issue #51**, closed 2026-08-06. Not taken as this plan proposed it: the repository and the package moved instead, so no installed unit id, action id or runtime path changed. See the naming update above. |
-| Move `crates/hardener-compliance/src/fonts/NotoSans-*.ttf` out of `src/` | Not done; the two font files are still under `src/fonts/`. The OFL notice this plan asked for was added beside them as `LICENSE-noto-sans.txt` on 2026-11-03 (`76d4477d`). |
-| Factor the shared body out of `gui-test-inner.sh` and `tauri-gui-test-inner.sh` | Not done; both scripts still exist separately under `scripts/test/gui/`. |
+| Move `crates/hardener-compliance/src/fonts/NotoSans-*.ttf` out of `src/` | Not taken, and closed as of 2026-12-20. The two font files stay under `src/fonts/`. The OFL notice this plan asked for is beside them as `crates/hardener-compliance/src/fonts/LICENSE-noto-sans.txt`, added on 2026-11-03 (`76d4477d`). |
+| Factor the shared body out of `gui-test-inner.sh` and `tauri-gui-test-inner.sh` | Not taken. Measured and closed as not worth doing in **issue #244**, 2026-12-20: the two scripts share 27 of about 737 lines. Both stay under `scripts/test/gui/`. |
 | Retire the web-UI (non-Tauri) GUI test path (open question 4) | Settled by **issue #48**, closed 2026-08-08, and settled the other way: the path was kept and the suite rewritten against the redesigned GUI rather than retired. |
 | Runtime verification of the consolidated container script | `create-container.sh <distro>` is the documented and only path to the containers the cross-distro suite runs against, the seven in `DISTRO_ORDER` (`scripts/lib/common.sh`) plus `arch-nftables`, so every suite run exercises it, but no verification run is recorded in this file. Needs sudo. |
 | Runtime verification of the consolidated polkit script | Done in live desktop sessions; **issue #18** closed on 2026-09-01. |

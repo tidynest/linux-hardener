@@ -29,8 +29,8 @@
 //! over SSH, beside the same apply staged without the second factor, before
 //! anything is written, and an apply that fails a check leaves the second
 //! factor out, hardens everything else, and says why. The ways it looks for
-//! are listed on [`check`]; the ones it cannot see are listed in the
-//! configuration reference.
+//! are listed on [`check`]; the ones it cannot see are listed in
+//! `docs/reference/ssh-second-factor.md`.
 
 use super::{auth_methods, dropin, include::ResolvedConfig};
 use hardener_common::types::{ComplianceFramework, ComplianceMapping};

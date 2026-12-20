@@ -68,7 +68,7 @@ DOCUMENTED_CLAIMS: list[tuple[str, str, str]] = [
     ),
     (
         "mutants.out",
-        "docs/reference/evidence-ledger.md",
+        "docs/plans/archive/2026-12-20-mutation-testing-2026-08.md",
         "a mutation run leaves its output at the repository root",
     ),
     (

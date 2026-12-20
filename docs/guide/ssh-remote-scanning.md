@@ -9,7 +9,7 @@ SSH remote scanning allows you to:
 
 - **Scan** remote hosts for security issues
 - **Apply** hardening configurations remotely
-- **Rollback** changes using checkpoints
+- **Roll back** changes using checkpoints
 - **Generate** compliance reports from remote systems
 
 All four happen over SSH: the hardener tool runs locally and executes commands
@@ -51,12 +51,8 @@ scan a remote.
 - SSH key authentication (recommended)
 - SSH agent for passphrase-protected keys
 
-Remote hosts authenticate with an SSH key or agent only. There is no password
-code path anywhere in this tool, and the ssh layer it drives is invoked with
-`BatchMode=yes` and no stdin, so a host that will only accept a password fails
-at connect rather than prompting you for one. You can still reach it over a
-connection you opened yourself, with `--ssh-control-path`; see
-[Hosts that ask for a second factor](#hosts-that-ask-for-a-second-factor).
+A host that accepts passwords alone is covered under
+[Password Authentication](#password-authentication).
 
 ## Quick Start
 
@@ -172,7 +168,7 @@ yourself, typing the password into `ssh`, and pass its socket with
 
 A host that wants a key and then the account password (the SSH plugin's
 opt-in second factor, see the
-[configuration reference](../reference/configuration.md#ssh-a-key-then-the-account-password))
+[SSH second factor](../reference/ssh-second-factor.md))
 accepts the key and then asks a question this tool cannot answer. The connect
 fails with `Permission denied (keyboard-interactive)`, and the error now says
 so instead of telling you to load a key. There are two ways in.
@@ -291,15 +287,15 @@ privileged even if you launched the CLI as an unprivileged local user.
 Self-lockout guard: when apply runs as root over an SSH session, `PermitRootLogin`
 is only tightened to `prohibit-password` (key-based root login still works, so the
 session is not severed). The scan keeps recommending `no`, so a rescan honestly
-reports the residual gap - reaching `no` is a deliberate console step.
+reports the residual gap. Reaching `no` is a deliberate console step.
 
-### Rollback Changes
+### Roll Back Changes
 
 ```bash
 # List available checkpoints
 hardener --ssh root@server checkpoint list
 
-# Rollback to a specific checkpoint
+# Roll back to a specific checkpoint
 hardener --ssh root@server rollback abc123
 ```
 
@@ -363,13 +359,6 @@ The --all and --host flags are mutually exclusive. Output honours the global
 |  2   | At least one host errored/was unreachable, or a usage error    |
 |      | (no hosts selected, unknown --host name)                       |
 
-### Planned Follow-ups
-
-The current release covers concurrent fleet scanning with history persistence,
-per-host trend tracking, regression alerts, a read-only desktop Hosts scan view with
-compliance-score columns, and a Fleet Apply page for applying/rolling back
-hardening across saved hosts over SSH.
-
 ## Desktop Hosts Screen
 
 The desktop application's **Hosts** screen (under the Fleet group in the left
@@ -390,6 +379,13 @@ one screen; the old `/remote` route now just redirects here.
   compliance score strip, one cell per framework the scan carries posture for
 - Expand any row to see that host's compliance detail and its findings, listed
   and grouped by severity, in a collapsible panel built into the row itself
+
+**The compliance strip scores nine of the ten frameworks.**
+`FLEET_FRAMEWORKS` in `src-tauri/src/commands/fleet.rs` omits ISO 27001 deliberately:
+it is a column rather than a report, and ISO 27001's measured ceiling is 11.8
+per cent, so the column could never leave the critical band however well a host
+is hardened. Per-host ISO 27001 remains available through `--framework
+iso27001`.
 
 ### How it relates to the CLI
 
@@ -457,7 +453,7 @@ never gets mislabelled as an auth problem.
 
 Causes:
 - Wrong username
-- Key not authorized on remote
+- Key not authorised on remote
 - Key not loaded in SSH agent
 - The host offers passwords only, which this tool cannot use
 - The host accepted the key and asks for a second factor: the message ends
@@ -520,9 +516,7 @@ Solutions:
 ### Key-Based Authentication Is the Only Path
 
 Password authentication is vulnerable to brute-force attacks, which is why this
-tool never offers it and why the ssh layer beneath it is run with
-`BatchMode=yes`: there is nothing to disable and no flag that re-enables it. Use
-Ed25519 or RSA keys:
+tool never offers it. Use Ed25519 or RSA keys:
 
 ```bash
 # Generate a secure key

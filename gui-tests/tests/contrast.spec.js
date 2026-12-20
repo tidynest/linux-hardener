@@ -100,7 +100,7 @@ const fleetPanel = (ratio) =>
   `${ratio}:1 rendered on the fleet host panel, which no route reached until ` +
   '2026-08-20. Pre-existing rather than a regression: the route that found it ' +
   'is what changed. Maintainer design decision, see ' +
-  'docs/reference/what-is-not-proven.md.';
+  'docs/plans/archive/2026-12-20-contrast-log-2026-08.md.';
 
 const DEFERRED = {
   // `.severity_exception` was six of the thirteen and is FIXED, not deferred.

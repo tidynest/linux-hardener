@@ -106,9 +106,7 @@ sudo hardener checkpoint list            # Find the checkpoint ID
 sudo hardener rollback <checkpoint-id>   # Restore the captured state
 ```
 
-Both commands run under `sudo` on purpose. The checkpoint database is chosen
-from the user the command runs as, so an apply performed with `sudo` writes its
-checkpoint where only a `sudo` checkpoint command will find it; see section 6.
+Both commands run under `sudo` on purpose; section 6 says why.
 
 Rollback restores the exact file contents captured at apply time.
 

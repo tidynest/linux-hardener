@@ -24,8 +24,8 @@
 14. [Lifetime Names](#lifetime-names)
 15. [Field Names](#field-names)
 16. [Test Function Names](#test-function-names)
-17. [Documentation File Names](#documentation-file-names)
-18. [Examples by Domain](#examples-by-domain)
+17. [Leptos UI Names](#leptos-ui-names)
+18. [Documentation File Names](#documentation-file-names)
 
 ---
 
@@ -51,23 +51,7 @@ timestamp: u64
 
 **Use domain prefixes to disambiguate related concepts.**
 
-```rust
-// ✅ GOOD: Prefixed for clarity
-pub struct Distribution {
-    pub distro_family: DistroFamily,
-    pub distro_name: String,
-    pub distro_version: String,
-    pub distro_codename: Option<String>,
-}
-
-// ❌ BAD: Ambiguous without context
-pub struct Distribution {
-    pub family: DistroFamily,
-    pub name: String,
-    pub version: String,
-    pub codename: Option<String>,
-}
-```
+The `Distribution` example under [Field Names](#field-names) shows the rule.
 
 ### 3. Alphabetical Ordering
 
@@ -353,10 +337,10 @@ linux-hardener-desktop  # Tauri v2 desktop application (src-tauri)
 "no abbreviations" rule because they are idiomatic in Rust and used consistently
 throughout the codebase:
 
-- `ctx` -- Standard name for the `Context` parameter passed to all plugin trait methods
-- `cfg` -- Used in `#[cfg()]` attributes (Rust built-in conditional compilation)
-- `cmd` -- Common in CLI and executor contexts (e.g. `execute_command`, `firewall_cmd`)
-- `distro` -- Domain term for a Linux distribution (e.g. `distro_name`, `DistroFamily`, `hardener-distro`)
+- `ctx`, standard name for the `Context` parameter passed to all plugin trait methods
+- `cfg`, used in `#[cfg()]` attributes (Rust built-in conditional compilation)
+- `cmd`, common in CLI and executor contexts (e.g. `execute_command`, `firewall_cmd`)
+- `distro`, domain term for a Linux distribution (e.g. `distro_name`, `DistroFamily`, `hardener-distro`)
 
 The exemption is per line and per context, not per word. `scripts/validate/validate_naming.py`
 waives one of these four only where the line also matches its allowlist: `#[cfg(`,
@@ -549,24 +533,6 @@ pub enum FindingCategory {
     Services,
 }
 
-pub enum DistroFamily {
-    Debian,
-    RedHat,
-    Arch,
-    Suse,
-    Gentoo,
-}
-
-pub enum ActionType {
-    Scan,
-    Apply,
-    Rollback,
-    ConfigChange,
-    CheckpointCreate,
-    CheckpointDelete,
-    ScopeExclusion,
-}
-
 // ❌ BAD:
 pub enum Severity {
     severity_info,    // Wrong case, redundant prefix
@@ -711,12 +677,6 @@ async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyR
 async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { }
 async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport> { }
 
-// ✅ GOOD (Supporting methods):
-pub async fn validate_sshd_config(executor: &dyn SystemExecutor, candidate: &str) -> Result<()> { }
-pub fn select_algorithms(desired: &[&str], supported: &[String]) -> Vec<String> { }
-pub async fn create_checkpoint(&self, executor: &dyn SystemExecutor, checkpoint_name: &str,
-                               file_paths: &[&Path]) -> Result<CheckpointId> { }
-
 // ❌ BAD:
 fn do_scan(&self) { }              // Redundant "do_"
 fn apply_changes(&self) { }        // Too generic (apply what?)
@@ -733,13 +693,6 @@ pub fn execute_command(command: &str, args: &[&str]) -> Result<String> { }
 pub fn from_os_release(content: &str) -> Result<Distribution> { }
 fn generate_checkpoint_id() -> CheckpointId { }
 pub async fn verify_checkpoint(&self, checkpoint_id: &CheckpointId) -> Result<()> { }
-
-// ✅ GOOD (Domain-specific helpers):
-async fn execute_firewall_cmd(&self, ctx: &Context, args: &[&str]) -> Result<String> { }
-fn build_nft_rule_args(&self, rule: &Rule) -> Vec<String> { }
-fn parse_input_chain_rules(chain_output: &str) -> Vec<Vec<String>> { }
-async fn get_default_zone(&self, ctx: &Context) -> Result<String> { }
-pub fn get_baseline_rules() -> Vec<Rule> { }
 
 // ❌ BAD:
 fn exec_cmd(cmd: &str) { }         // Abbreviation
@@ -914,11 +867,6 @@ pub struct Mapping<K, V> {
     value: V,
 }
 
-// ✅ GOOD (descriptive generics for clarity):
-pub trait Adapter<Distribution, Backend> {
-    fn adapt(&self, distro: Distribution) -> Backend;
-}
-
 // ❌ BAD:
 pub struct Container<TYPE> {    // All caps (use T or Type)
     value: TYPE,
@@ -981,14 +929,6 @@ pub struct Distribution {
     pub distro_codename: Option<String>,
 }
 
-pub struct PluginMetadata {
-    pub plugin_id: PluginId,
-    pub plugin_name: String,
-    pub plugin_version: String,
-    pub plugin_description: String,
-    pub plugin_category: FindingCategory,
-}
-
 pub struct Checkpoint {
     pub checkpoint_id: CheckpointId,
     pub checkpoint_name: String,
@@ -996,16 +936,6 @@ pub struct Checkpoint {
     pub checkpoint_username: String,
     pub checkpoint_signature: Vec<u8>,
     pub host_key: String,
-}
-
-pub struct ScanResult {
-    pub scan_plugin_id: PluginId,
-    pub scan_success: bool,
-    pub scan_findings: Vec<Finding>,
-    pub scan_unchecked: Vec<UncheckedCheck>,
-    pub scan_duration_us: u64,
-    pub scan_error: Option<String>,
-    pub scan_skipped: Option<SkipReason>,
 }
 
 // ❌ BAD: Ambiguous field names without prefixes
@@ -1024,7 +954,7 @@ spells it, not as the rule would have it.
 
 **This rule is convention, not gate.** `validate_naming.py` checks case,
 abbreviations and British spelling; it has never checked field prefixes. It
-carried a `field_prefixes` table naming six of these types until 2026-08-19,
+carried a `field_prefixes` table naming six struct types until 2026-08-19,
 which no method read, so the table enforced nothing while reading like
 enforcement. It was deleted rather than implemented: the tree already follows
 the rule, with the one exception above, so a struct parser and an exception
@@ -1050,28 +980,12 @@ pub struct Finding {
     pub finding_exception_key: Option<String>,
 }
 
-pub struct ApplyResult {
-    pub apply_plugin_id: PluginId,
-    pub apply_success: bool,
-    pub apply_changes: Vec<Change>,
-    pub apply_checkpoint_id: Option<String>,
-    pub apply_error: Option<String>,
-}
-
 pub struct Rule {
     pub rule_description: String,
     pub rule_protocol: String,
     pub rule_port: String,
     pub rule_source: String,
     pub rule_action: String,
-}
-
-struct SshConfigDirective {
-    ssh_description: &'static str,
-    ssh_directive_name: &'static str,
-    ssh_secure_value: &'static str,
-    ssh_severity: Severity,
-    ssh_compare: Strictness,
 }
 
 // ❌ BAD:
@@ -1174,6 +1088,32 @@ fn test_apply() { }                             // Too generic
 
 ---
 
+## Leptos UI Names
+
+The frontend in `crates/hardener-ui` follows four rules of its own.
+
+- **Pages** are `<Name>Page` functions carrying `#[component]`, one per file in
+  `src/pages/`: `DashboardPage`, `HardeningPage`, `FleetApplyPage`.
+- **Reusable components** in `src/components/` take no suffix: `SecurityScore`,
+  `Card`, `ThemePicker`, never `SecurityScoreComponent`.
+- **Props and signals** say what they hold, and a boolean reads as a question:
+  `scan_results`, `selected_finding`, `is_scanning`, never `results` or
+  `scanning`.
+- **CSS classes** are kebab-case and match the component or purpose:
+  `dashboard-page`, `security-score score-good`.
+
+```rust
+// ✅ GOOD:
+#[component] pub fn HostsPage() -> impl IntoView { }
+pub is_scanning: RwSignal<bool>,
+
+// ❌ BAD:
+#[component] pub fn Dashboard() { }   // Page or component?
+pub scanning: RwSignal<bool>,         // Prefer is_scanning for a boolean
+```
+
+---
+
 ## Documentation File Names
 
 **Format**: `SCREAMING_SNAKE_CASE.md` at the repository root and at the top of
@@ -1202,635 +1142,6 @@ readme.md                              # Root documents are uppercase
 
 ---
 
-## Examples by Domain
-
-### Distribution Detection Domain
-
-```rust
-// Struct:
-pub struct Distribution {
-    pub distro_family: DistroFamily,
-    pub distro_name: String,
-    pub distro_version: String,
-    pub distro_codename: Option<String>,
-}
-
-// Enum:
-pub enum DistroFamily {
-    Debian,
-    RedHat,
-    Arch,
-    Suse,
-    Gentoo,
-}
-
-// Methods (hardener-distro::Distribution):
-pub fn detect() -> Result<Distribution> { }
-pub fn from_os_release(content: &str) -> Result<Distribution> { }
-pub fn version_major(&self) -> Option<u32> { }
-fn extract_field(data: &HashMap<String, String>, field_name: &str) -> Result<String> { }
-fn map_to_family(distro_id: &str) -> Result<DistroFamily> { }
-
-// Free functions in the same module:
-fn parse_os_release(content: &str) -> HashMap<String, String> { }
-fn unquote(value: &str) -> String { }
-```
-
-The reader does not hold its path in a constant: `/etc/os-release` is written
-at the call site.
-
-### Plugin Domain
-
-```rust
-// Trait:
-pub trait HardeningPlugin { }
-
-// Structs (8 follow the standardised pattern, plus `UpdatesLatencyPlugin`):
-pub struct KernelHardeningPlugin { }
-pub struct SshHardeningPlugin { }
-pub struct FirewallHardeningPlugin { }
-pub struct PamHardeningPlugin { }
-pub struct ServicesHardeningPlugin { }
-pub struct AuditHardeningPlugin { }
-pub struct PermissionsHardeningPlugin { }
-pub struct MacHardeningPlugin { }
-
-pub struct PluginMetadata {
-    pub plugin_id: PluginId,
-    pub plugin_name: String,
-    pub plugin_version: String,
-    pub plugin_description: String,
-    pub plugin_category: FindingCategory,
-}
-
-pub struct ScanResult {
-    pub scan_plugin_id: PluginId,
-    pub scan_success: bool,
-    pub scan_findings: Vec<Finding>,
-    pub scan_unchecked: Vec<UncheckedCheck>,
-    pub scan_duration_us: u64,
-    pub scan_error: Option<String>,
-    pub scan_skipped: Option<SkipReason>,
-}
-
-// Methods:
-impl HardeningPlugin for KernelHardeningPlugin {
-    fn metadata(&self) -> PluginMetadata { }
-    fn dependencies(&self) -> Vec<PluginId> { }
-    async fn scan(&self, ctx: &Context, config: &PluginConfig) -> Result<ScanResult> { }
-    async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult> { }
-    fn reloads_for_path(&self, path: &Path) -> bool { }
-    async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { }
-    async fn divergences_after_rollback(&self, ctx: &Context, restored: &[PathBuf]) -> Vec<RollbackDivergence> { }
-    async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport> { }
-}
-
-// Helper functions (kernel):
-async fn read_sysctl(&self, param: &str, ctx: &Context) -> Result<String> { }
-fn resolved_target(parameter: &KernelParameter, config: &PluginConfig) -> String { }
-fn parse_sysctl(content: &str) -> SysctlAssignments { }
-
-// Constants:
-const KERNEL_PARAMS: &[KernelParameter] = &[...];
-const SSH_DIRECTIVES: &[SshConfigDirective] = &[...];
-```
-
-### Checkpoint/State Management Domain
-
-```rust
-// Structs:
-pub struct CheckpointManager { }
-pub struct Checkpoint {
-    pub checkpoint_id: CheckpointId,
-    pub checkpoint_name: String,
-    pub checkpoint_timestamp: i64,
-    pub checkpoint_username: String,
-    pub checkpoint_signature: Vec<u8>,
-    pub host_key: String,
-}
-
-pub struct FileState {
-    pub file_path: String,
-    pub file_content: Option<Vec<u8>>,
-    pub file_permissions: u32,
-    pub file_owner_uid: u32,
-    pub file_owner_gid: u32,
-    pub file_link_target: Option<String>,
-    pub file_content_absence: Option<ContentAbsence>,
-}
-
-pub enum ContentAbsence {
-    ByDesign,   // no bytes stored on purpose: a directory, or an account
-                // database captured metadata-only
-    ReadFailed, // bytes were wanted and could not be read
-}
-
-// Methods:
-impl CheckpointManager {
-    pub fn new(db_pool: SqlitePool) -> Result<CheckpointManager> { }
-    pub fn new_with_signer(...) -> Result<CheckpointManager> { }
-    pub fn new_with_allowlist(...) -> Result<CheckpointManager> { }
-    pub async fn create_checkpoint(&self, executor: &dyn SystemExecutor,
-                                   checkpoint_name: &str, file_paths: &[&Path])
-        -> Result<CheckpointId> { }
-    pub async fn create_checkpoint_metadata_only(...) -> Result<CheckpointId> { }
-    pub async fn rollback(&self, executor: &dyn SystemExecutor,
-                          checkpoint_id: &CheckpointId) -> Result<RollbackResult> { }
-    pub async fn get_checkpoint(...) -> Result<(Checkpoint, Vec<FileState>)> { }
-    pub async fn list_checkpoints(&self) -> Result<Vec<Checkpoint>> { }
-    pub async fn latest_named_for_host(...) -> Result<Option<Checkpoint>> { }
-    pub async fn delete_checkpoint(&self, checkpoint_id: &CheckpointId) -> Result<()> { }
-    pub async fn verify_checkpoint(&self, checkpoint_id: &CheckpointId) -> Result<()> { }
-
-    fn generate_checkpoint_id() -> CheckpointId { }
-    async fn capture_file_state(&self, executor: &dyn SystemExecutor,
-                                file_path: &Path) -> Result<Vec<FileState>> { }
-    async fn restore_file_state_tracked(&self, executor: &dyn SystemExecutor,
-                                        file_state: &FileState)
-        -> (FileRestoreAction, Result<()>) { }
-}
-
-// Constants:
-const DEFAULT_DB_PATH: &str = "/var/lib/linux-hardener/checkpoints.db";  // hardener-state::db
-```
-
-### Audit Logging Domain
-
-```rust
-// Structs:
-pub struct AuditLogger { }
-pub struct AuditEntry {
-    pub entry_timestamp: Timestamp,
-    pub entry_action_type: ActionType,
-    pub entry_user: String,
-    pub entry_target: String,
-    pub entry_result: ActionResult,
-    pub entry_details: HashMap<String, String>,
-    pub entry_hash: Vec<u8>,
-}
-
-pub struct HashChain {
-    previous_hash: Vec<u8>,
-}
-
-// Enums:
-pub enum ActionType {
-    Scan,
-    Apply,
-    Rollback,
-    ConfigChange,
-    CheckpointCreate,
-    CheckpointDelete,
-    ScopeExclusion,
-}
-
-pub enum ActionResult {
-    Success,
-    Failure,
-}
-
-// Methods:
-impl AuditLogger {
-    pub async fn new(log_path: &str) -> Result<AuditLogger> { }
-    pub async fn log_action(&self, action_type: ActionType, user: &str, target: &str) -> Result<()> { }
-    pub async fn log_failure(&self, action_type: ActionType, user: &str, target: &str, error: &str) -> Result<()> { }
-    pub async fn verify_integrity(log_path: &str) -> Result<bool> { }
-    pub async fn verify_chain(log_path: &str) -> Result<ChainReport> { }
-    pub async fn query(log_path: &str, filter: QueryFilter) -> Result<Vec<AuditEntry>> { }
-}
-
-impl HashChain {
-    pub fn new() -> HashChain { }
-    pub fn next_hash(&self, data: &[u8]) -> Vec<u8> { }
-    pub fn update(&mut self, new_hash: Vec<u8>) { }
-    pub fn current_hash(&self) -> &[u8] { }
-    pub fn verify_entry(previous_hash: &[u8], data: &[u8], claimed_hash: &[u8]) -> bool { }
-}
-```
-
-### Firewall Management Domain
-
-```rust
-// Trait:
-pub trait FirewallBackend: Send + Sync { }
-
-// Structs:
-pub struct FirewallHardeningPlugin { }
-pub struct FirewalldBackend { }
-pub struct UfwBackend { }
-pub struct NftablesBackend { }
-
-pub struct Rule {
-    pub rule_description: String,
-    pub rule_protocol: String,
-    pub rule_port: String,
-    pub rule_source: String,
-    pub rule_action: String,
-}
-
-// Methods:
-impl FirewallBackend for FirewalldBackend {
-    fn backend_name(&self) -> &str { }
-    fn systemd_unit(&self) -> &'static str { }
-    async fn checkpoint_paths(&self, ctx: &Context) -> Result<Vec<String>> { }
-    async fn detect(&self, ctx: &Context) -> Result<bool> { }
-    async fn is_enabled(&self, ctx: &Context) -> Result<()> { }
-    async fn enable(&self, ctx: &Context) -> Result<()> { }
-    async fn reload(&self, ctx: &Context) -> Result<()> { }
-    async fn apply_rules(&self, ctx: &Context, rules: &[Rule]) -> Result<Vec<Change>> { }
-    fn get_default_rules(&self) -> Vec<Rule> { }
-}
-
-// Helper functions:
-pub fn get_baseline_rules() -> Vec<Rule> { }               // Module level
-pub fn validate_zone_name(name: &str) -> Result<()> { }    // firewalld
-async fn execute_firewall_cmd(&self, ctx: &Context, args: &[&str]) -> Result<String> { }
-async fn get_default_zone(&self, ctx: &Context) -> Result<String> { }
-fn build_nft_rule_args(&self, rule: &Rule) -> Vec<String> { }   // nftables
-fn build_ufw_rule_args(&self, rule: &Rule) -> Vec<String> { }   // ufw
-```
-
-### SSH Hardening Domain
-
-```rust
-// Struct:
-pub struct SshHardeningPlugin { }
-
-struct SshConfigDirective {
-    ssh_description: &'static str,
-    ssh_directive_name: &'static str,
-    ssh_secure_value: &'static str,
-    ssh_severity: Severity,
-    ssh_compare: Strictness,
-}
-
-// Constants:
-const SSH_DIRECTIVES: &[SshConfigDirective] = &[...];
-const SSH_CRYPTO_DIRECTIVES: &[SshCryptoDirective] = &[...];
-const SSHD_ADMIN_CONFIG_PATH: &str = "/etc/ssh/sshd_config";
-const SSHD_DROPIN_DIR: &str = "/etc/ssh/sshd_config.d";
-const SSH_DESIRED_KEX: &[&str] = &[...];
-const SSH_DESIRED_CIPHERS: &[&str] = &[...];
-const SSH_DESIRED_MACS: &[&str] = &[...];
-
-// Helper functions:
-pub async fn supported_algorithms(executor: &dyn SystemExecutor, query_arg: &str) -> Vec<String> { }
-pub fn select_algorithms(desired: &[&str], supported: &[String]) -> Vec<String> { }
-pub async fn validate_sshd_config(executor: &dyn SystemExecutor, candidate: &str) -> Result<()> { }
-pub fn sshd_validate_scratch_path() -> PathBuf { }
-fn resolved_target(directive: &SshConfigDirective, config: &PluginConfig) -> String { }
-async fn restart_ssh_service(ctx: &Context) -> Result<()> { }
-```
-
-### Service Minimisation Domain
-
-```rust
-// Struct:
-pub struct ServicesHardeningPlugin { }
-
-struct ServiceDirective {
-    service_description: &'static str,
-    service_name: &'static str,
-    service_severity: Severity,
-}
-
-// Constants:
-const UNNECESSARY_SERVICES: &[ServiceDirective] = &[
-    ServiceDirective {
-        service_description: "Bluetooth service - rarely needed on servers",
-        service_name: "bluetooth",
-        service_severity: Severity::High,
-    },
-    // ... more services
-];
-
-const ADMIN_UNIT_DIR: &str = "/etc/systemd/system";
-const ENABLED_STATES: &[&str] = &[...];
-
-// Helper functions:
-async fn is_service_exists(ctx: &Context, service_name: &str) -> Result<bool> { }
-async fn is_service_enabled(ctx: &Context, service_name: &str) -> Result<bool> { }
-async fn is_service_active(ctx: &Context, service_name: &str) -> Result<bool> { }
-async fn stop_service(ctx: &Context, service_name: &str) -> Result<()> { }
-async fn disable_service(ctx: &Context, service_name: &str) -> Result<()> { }
-async fn mask_service(ctx: &Context, service_name: &str) -> Result<()> { }
-fn unit_name(service_name: &str) -> String { }
-fn mask_link_paths(directives: &[&ServiceDirective]) -> Vec<PathBuf> { }
-```
-
-### Configuration Domain
-
-```rust
-// Root Config Struct:
-pub struct HardenerConfig {
-    pub global: GlobalConfig,
-    pub ssh: PluginConfig,
-    pub kernel: PluginConfig,
-    pub firewall: PluginConfig,
-    pub pam: PluginConfig,
-    pub audit: PluginConfig,
-    pub mac: PluginConfig,
-    pub permissions: PluginConfig,
-    pub services: PluginConfig,
-    pub updates: PluginConfig,
-    pub compliance: ComplianceConfig,
-}
-
-// Global Config (non-plugin settings):
-pub struct GlobalConfig {
-    pub enabled_plugins: Vec<String>,
-    pub disabled_plugins: Vec<String>,
-}
-
-// Per-Plugin Config (uniform for all plugins):
-pub struct PluginConfig {
-    /// `None` means the source did not mention the key, which is not the same
-    /// as mentioning it as `true`. Read it through `is_enabled()`.
-    pub enabled: Option<bool>,
-    pub directives: HashMap<String, String>,
-    pub exceptions: HashMap<String, PolicyException>,
-}
-
-// Methods:
-impl PluginConfig {
-    pub fn has_valid_exception(&self, key: &str) -> Option<&PolicyException> { }
-}
-
-impl HardenerConfig {
-    pub fn is_plugin_enabled(&self, plugin_id: &str) -> bool { }
-    pub fn get_plugin_config(&self, plugin_id: &str) -> &PluginConfig { }
-}
-
-// Policy Exception Struct:
-pub struct PolicyException {
-    pub value: String,
-    pub allowed: bool,
-    pub reason: String,
-    pub approved_by: Option<String>,
-    pub approved_date: Option<String>,
-    pub ticket: Option<String>,
-    pub expires: Option<String>,
-}
-
-// Methods:
-impl PolicyException {
-    pub fn is_expired(&self) -> bool { }
-    pub fn is_valid(&self) -> bool { }
-}
-
-// Finding Policy Exception (attached to Finding, in hardener-types):
-pub struct FindingPolicyException {
-    pub exception_allowed_value: String,
-    pub exception_reason: String,
-    pub exception_approved_by: Option<String>,
-    pub exception_approved_date: Option<String>,
-    pub exception_ticket: Option<String>,
-    pub exception_expires: Option<String>,
-    pub exception_is_expired: bool,
-}
-
-// Config Loader:
-pub struct ConfigLoader {
-    cli_config_path: Option<PathBuf>,
-    skip_defaults: bool,
-}
-
-// Methods and associated constants:
-impl ConfigLoader {
-    const SYSTEM_CONFIG_PATH: &'static str = "/etc/linux-hardener/config.toml";
-    const ENV_DISABLED_PLUGINS: &'static str = "HARDENER_DISABLED_PLUGINS";
-    const ENV_ENABLED_PLUGINS: &'static str = "HARDENER_ENABLED_PLUGINS";
-    const MAX_CONFIG_SIZE: u64 = 1_048_576;
-    const MAX_DIRECTIVES_PER_PLUGIN: usize = 500;
-    const MAX_EXCEPTIONS_PER_PLUGIN: usize = 200;
-
-    pub fn new() -> ConfigLoader { }
-    pub fn with_cli_config(mut self, path: PathBuf) -> ConfigLoader { }
-    pub fn skip_defaults(mut self) -> ConfigLoader { }
-    pub fn load(&self) -> Result<HardenerConfig> { }
-    pub fn system_config_path() -> Option<PathBuf> { }
-    pub fn user_config_path() -> Option<PathBuf> { }
-    fn merge_configs(base: HardenerConfig, overlay: HardenerConfig) -> Result<HardenerConfig> { }
-    fn apply_env_overrides(config: HardenerConfig) -> Result<HardenerConfig> { }
-}
-```
-
-The loader keeps its paths as associated constants on `ConfigLoader`, not as
-module-level ones, and the user path is built inline from `dirs::config_dir()`.
-
-### Scheduler/Daemon Domain
-
-```rust
-// Main Daemon Struct:
-pub struct Daemon {
-    daemon_config: SchedulerConfig,
-    daemon_runner: Arc<ScanRunner>,
-    daemon_scheduler: Option<JoinHandle<()>>,
-    daemon_shutdown_tx: Option<broadcast::Sender<()>>,
-    daemon_scan_in_progress: Arc<AtomicBool>,
-}
-
-// Scan Runner Struct (private fields, no runner_ prefix in the code today):
-pub struct ScanRunner {
-    db: Arc<ScanHistoryManager>,
-    json_store: Arc<JsonStore>,
-    min_severity: Severity,
-    plugins: Vec<String>,
-    host: String,
-    dispatcher: Option<NotificationDispatcher>,
-}
-
-// Scan Summary (for notifications):
-pub struct ScanSummary {
-    pub session_id: String,
-    pub host: String,
-    pub plugins_scanned: Vec<String>,
-    pub total_findings: usize,
-    pub critical_count: usize,
-    pub high_count: usize,
-    pub medium_count: usize,
-    pub low_count: usize,
-    pub info_count: usize,
-    pub json_path: Option<String>,
-    pub json_hash: Option<String>,
-    pub had_errors: bool,
-    pub regression: Option<RegressionInfo>,
-}
-
-// Trigger Type Enum:
-pub enum TriggerType {
-    Scheduled,  // Cron scheduler daemon
-    Manual,     // CLI command
-    Systemd,    // Systemd timer
-}
-
-// Scheduler Config Structs:
-pub struct SchedulerConfig {
-    pub enabled: bool,
-    pub schedule: String,               // Cron expression
-    pub plugins: Vec<String>,
-    pub min_severity: String,
-    pub storage: StorageConfig,
-    pub notifications: NotificationConfig,
-}
-
-pub struct StorageConfig {
-    pub database_path: PathBuf,
-    pub json_output_dir: PathBuf,
-    pub retention_count: u32,
-    pub retention_days: u32,
-}
-
-// Methods:
-impl Daemon {
-    pub fn new(config: SchedulerConfig, db: Arc<ScanHistoryManager>, json_store: Arc<JsonStore>) -> Daemon { }
-    pub async fn start(&mut self, plugin_manager: Arc<PluginManager>, ctx: Arc<Context>) -> Result<()> { }
-    pub async fn run_once(&self, plugin_manager: &PluginManager, ctx: &Context,
-                          trigger: TriggerType) -> Result<ScanSummary> { }
-    pub async fn stop(&mut self) -> Result<()> { }
-
-    async fn signal_handler(shutdown_tx: broadcast::Sender<()>) { }
-    async fn execute_scan(runner: Arc<ScanRunner>, plugin_manager: Arc<PluginManager>,
-                          ctx: Arc<Context>, scan_in_progress: Arc<AtomicBool>) { }
-    async fn shutdown_scheduler(&mut self, joined: Result<(), JoinError>) -> Result<()> { }
-}
-
-impl ScanRunner {
-    pub fn new(config: &SchedulerConfig, db: Arc<ScanHistoryManager>,
-               json_store: Arc<JsonStore>) -> ScanRunner { }
-    pub async fn run(&self, plugin_manager: &PluginManager, ctx: &Context,
-                     trigger: TriggerType) -> Result<ScanSummary> { }
-}
-
-// Notification System:
-#[async_trait]
-pub trait Notifier: Send + Sync {
-    async fn send(&self, summary: &ScanSummary) -> NotificationResult;
-    fn channel(&self) -> &str;
-}
-
-pub struct NotificationResult {
-    pub channel: String,
-    pub success: bool,
-    pub error: Option<String>,
-}
-
-pub struct EmailNotifier {
-    config: EmailConfig,
-    transport: AsyncSmtpTransport<Tokio1Executor>,
-}
-
-pub struct WebhookNotifier {
-    endpoint: WebhookEndpoint,
-    client: Client,
-}
-
-pub struct NotificationDispatcher {
-    notifiers: Vec<Box<dyn Notifier>>,
-    min_severity: Severity,
-    db: Arc<ScanHistoryManager>,
-    mode: NotifyMode,
-}
-
-impl NotificationDispatcher {
-    pub fn new(config: &NotificationConfig, db: Arc<ScanHistoryManager>) -> Self { }
-    pub async fn dispatch(&self, summary: &ScanSummary) -> Vec<NotificationResult> { }
-}
-
-// Helper functions:
-pub fn parse_severity(s: &str) -> Severity { }
-pub fn meets_severity_threshold(summary: &ScanSummary, min_severity: Severity) -> bool { }
-```
-
-### User Interface (Leptos) Domain
-
-```rust
-// Page Components (Route handlers):
-// Pattern: <Name>Page, one per file in src/pages/, all of them functions
-// carrying #[component], never structs.
-
-// ✅ GOOD (the seven routed pages):
-#[component] pub fn DashboardPage() -> impl IntoView { }
-#[component] pub fn AnalysisPage() -> impl IntoView { }
-#[component] pub fn HardeningPage() -> impl IntoView { }
-#[component] pub fn HostsPage() -> impl IntoView { }
-#[component] pub fn FleetApplyPage() -> impl IntoView { }
-#[component] pub fn SchedulerPage() -> impl IntoView { }
-#[component] pub fn SettingsPage() -> impl IntoView { }
-
-// ❌ BAD:
-#[component] pub fn Dashboard() { }      // Missing Page suffix (page or component?)
-#[component] pub fn ConfigPage() { }     // Abbreviation (spell Configuration out)
-
-// Reusable Components:
-// Pattern: <Name> without suffix, in src/components/
-
-// ✅ GOOD:
-#[component] pub fn SecurityScore() -> impl IntoView { }
-#[component] pub fn FindingsTab(...) -> impl IntoView { }
-#[component] pub fn ComplianceTab(...) -> impl IntoView { }
-#[component] pub fn Card(...) -> impl IntoView { }
-#[component] pub fn Modal(...) -> impl IntoView { }
-#[component] pub fn Sidebar(...) -> impl IntoView { }
-#[component] pub fn ThemePicker(...) -> impl IntoView { }
-#[component] pub fn SegmentedControl(...) -> impl IntoView { }
-
-// ❌ BAD:
-#[component] pub fn SecurityScoreComponent() { }  // Redundant suffix
-#[component] pub fn ComplTab() { }                // Abbreviation
-#[component] pub fn Score() { }                   // Too generic
-
-// Component Props (function parameters):
-// Pattern: Descriptive names, no special prefix needed
-
-// ✅ GOOD:
-#[component]
-pub fn Card(
-    #[prop(into, optional)] title: Option<String>,
-    #[prop(into, optional)] class: Option<String>,
-    #[prop(optional)] title_level: Option<HeadingLevel>,
-) -> impl IntoView { }
-
-// ❌ BAD:
-#[component]
-pub fn Card(#[prop(optional)] cfg: Option<HeadingLevel>) -> impl IntoView { }  // Abbreviation
-
-// UI State Signals:
-// Pattern: Descriptive names describing what they hold
-
-// ✅ GOOD:
-pub struct AppState {
-    pub scan_results: RwSignal<Vec<ScanResult>>,
-    pub selected_finding: RwSignal<Option<Finding>>,
-    pub is_scanning: RwSignal<bool>,
-    pub is_applying: RwSignal<bool>,
-}
-
-// ❌ BAD:
-pub struct AppState {
-    pub results: RwSignal<Vec<ScanResult>>,     // Too generic
-    pub finding: RwSignal<Option<Finding>>,     // Ambiguous (selected? current? any?)
-    pub scanning: RwSignal<bool>,               // Prefer is_scanning for boolean
-}
-
-// CSS Class Names:
-// Pattern: kebab-case matching component/purpose
-
-// ✅ GOOD:
-<div class="dashboard-page">
-<div class="analysis-page">
-<div class="security-score score-good">
-<div class="activity-item">
-<button class="btn btn-primary">
-
-// ❌ BAD:
-<div class="DashboardPage">     // Wrong case
-<div class="findingsGrid">      // Wrong case (camelCase)
-<span class="sev-badge">        // Abbreviation
-```
-
----
-
 ## Summary Checklist
 
 When naming any identifier in this project, verify:
@@ -1843,141 +1154,6 @@ When naming any identifier in this project, verify:
 - [ ] **No Abbreviations**: Are all words spelled out fully?
 - [ ] **Explicit Return Types**: (Constructors only) Does it return an explicit type rather than `Self`?
 - [ ] **Consistency**: Does it match existing patterns in the codebase?
-
----
-
-## Additions, November and December 2025
-
-### 2025-12-05 (GUI Styling)
-
-**CSS Styling**:
-- Added `styles.css` with dark terminal theme (~500 lines)
-- CSS Variables for colours, typography, spacing (e.g., `--bg-primary`, `--accent-green`, `--font-mono`)
-- Component class naming: `kebab-case` (e.g., `.security-score`, `.nav-links`, `.severity-badge`)
-- State class naming: `<component>-<state>` (e.g., `.score-good`, `.score-warning`, `.score-critical`, `.score-pending`)
-
-### 2025-12-05 (WASM Fix)
-
-**hardener-types Crate**:
-- New crate for WASM-compatible shared type definitions
-- Contains all types previously in hardener-common/src/types.rs, hardener-core/src/plugin.rs, hardener-compliance/src/report.rs
-- Dependencies: serde, chrono only (no system dependencies)
-- Key exports: `PluginId`, `Severity`, `FindingCategory`, `ComplianceFramework`, `Finding`, `ScanResult`, `ApplyResult`, `ComplianceReport`, `ControlResult`, `ComplianceSummary`
-
-**Type Re-exports**:
-- `hardener-common/src/types.rs` now uses `pub use hardener_types::*;`
-- `hardener-core/src/plugin.rs` now re-exports from hardener-types
-- `hardener-compliance/src/report.rs` now re-exports from hardener-types
-- `hardener-ui/src/types.rs` now uses `pub use hardener_types::*;`
-
-**hardener-compliance Feature Gate**:
-- krilla PDF library now behind `pdf` feature (default enabled)
-- Allows WASM builds to exclude native PDF dependencies
-
-### 2025-12-05 (History/Systemd)
-
-**History CLI Domain**:
-- Added `HistoryAction` enum with variants: `List`, `Show`, `Export`
-- CLI commands: `history list`, `history show`, `history export`
-- Helper functions: `list()`, `show()`, `export()`, `open_database()`, `format_timestamp()`, `print_session_detail()`, `truncate_string()`
-- Internal struct: `SessionDetail` for JSON serialisation
-
-**Systemd Integration Domain**:
-- Added `SystemdGenerator` struct for unit file generation
-- Added module-level helper functions: `service_name()`, `timer_name()`, `system_unit_path()`, `user_unit_path()`
-- Added `cron_to_calendar()` function for cron-to-systemd conversion
-- CLI commands: `systemd generate`, `systemd install`, `systemd uninstall`, `systemd status`
-- Added `SystemdAction` enum to CLI
-
-### 2025-12-04
-
-**Scheduler/Daemon Domain**:
-- Added `Daemon` struct for cron-scheduled scanning
-- Fields use `daemon_*` prefix: `daemon_config`, `daemon_runner`, `daemon_scheduler`, `daemon_shutdown_tx`, `daemon_scan_in_progress`
-- Added `ScanRunner` struct for scan orchestration
-- Added `ScanSummary` struct for notification payloads
-- Added `TriggerType` enum: `Scheduled`, `Manual`, `Systemd`
-- Added `JsonStore` struct for timestamped JSON output
-- Added `ScanHistoryManager` for SQLite scan history
-- Added `SchedulerConfig`, `StorageConfig`, `NotificationConfig` structs
-- Config fields use domain prefixes: `scheduler_*`, `storage_*`
-
-### 2025-11-24
-
-**Plugin Naming Standardisation**:
-- Standardised ALL plugin struct names to `*HardeningPlugin` pattern
-- Standardised ALL plugin IDs to use descriptive suffixes (e.g., `-hardening`)
-- Updated kernel plugin ID from `"kernel"` to `"kernel-hardening"` for consistency
-- Confirmed struct names: All 8 plugins now follow `<Domain>HardeningPlugin` pattern
-- Added comprehensive plugin ID naming convention documentation
-- Added rationale for descriptive suffixes (prevents ambiguity)
-- Special case documented: `"service-minimisation"` uses British spelling and descriptive function name
-
-**Plugin ID and Struct Name Reference**:
-- `KernelHardeningPlugin` → `"kernel-hardening"`
-- `SshHardeningPlugin` → `"ssh-hardening"`
-- `FirewallHardeningPlugin` → `"firewall-hardening"` (struct previously was `FirewallPlugin`)
-- `PamHardeningPlugin` → `"pam-hardening"`
-- `ServicesHardeningPlugin` → `"service-minimisation"` (struct previously was `ServicesPlugin`)
-- `AuditHardeningPlugin` → `"audit-hardening"`
-- `PermissionsHardeningPlugin` → `"permissions-hardening"`
-- `MacHardeningPlugin` → `"mac-hardening"` (struct previously was `MacPlugin`)
-
-**Bug Fix**:
-- Fixed critical frontend bug where configuration page was sending incorrect plugin IDs to backend
-- Only kernel plugin was working due to ID mismatch; now all 8 plugins work correctly
-
-**Verification**:
-- All 53 tests passing (36 plugin + 17 core)
-- Tauri application builds successfully
-- Backend plugin registration and ID resolution verified working
-- Known issue: Wayland/GBM graphics errors on some Linux configurations (workaround: use `GDK_BACKEND=x11`)
-
-### 2025-11-23
-
-**User Interface (Leptos) Domain**:
-- Added page component naming pattern: `<Name>Page` suffix for route handlers
-- Added reusable component naming: `<Name>` without suffix
-- Added component props patterns: descriptive names, no special prefixes
-- Added UI state signal patterns: descriptive names (e.g., `is_scanning`, `selected_finding`)
-- Added CSS class naming: kebab-case matching component/purpose
-- Comprehensive examples for all UI naming patterns
-
-### 2025-11-22
-
-**Firewall Management Domain**:
-- Added `FirewallBackend` trait
-- Added backend structs: `FirewalldBackend`, `UfwBackend`, `NftablesBackend`
-- Added `FirewallPlugin` struct
-- Added `Rule` struct with `rule_*` field prefixes
-- Added helper functions: `execute_firewall_cmd`, `get_default_zone`, `parse_nft_rule_line`, `build_nft_rule_args`, `get_baseline_rules`
-
-**SSH Hardening Domain**:
-- Added `SshHardeningPlugin` struct
-- Added `SshConfigDirective` struct with `ssh_*` field prefixes
-- Added constants: `SSH_DIRECTIVES`, `SSH_CONFIG_PATH`, `SSH_BACKUP_DIR`
-- Added helper functions: `parse_ssh_directive`, `apply_ssh_directive`, `create_ssh_config_backup`, `restart_ssh_service`
-
-**Service Minimisation Domain**:
-- Added `ServicesPlugin` struct
-- Added `ServiceDirective` struct with `service_*` field prefixes
-- Added constant: `UNNECESSARY_SERVICES`
-- Added helper functions: `is_service_exists`, `is_service_enabled`, `is_service_active`, `stop_service`, `disable_service`, `mask_service`
-
-**MAC (Mandatory Access Control) System Domain**:
-- Added `MacPlugin` struct
-- Added `MacSystem` enum (SELinux, AppArmor)
-- Added helper functions: `detect_mac_system`, `get_selinux_mode`, `set_selinux_enforcing`, `get_apparmor_status`, `count_apparmor_profiles`
-- Filesystem-based detection patterns: `/sys/fs/selinux`, `/sys/kernel/security/apparmor`
-- Command execution patterns: `getenforce`, `setenforce`, `aa-status`
-
-**Updated Patterns**:
-- Backend struct naming: `<Technology>Backend` (e.g., FirewalldBackend, NftablesBackend)
-- Rule field naming: All fields prefixed with `rule_` for clarity
-- SSH directive fields: All fields prefixed with `ssh_` for clarity
-- Service directive fields: All fields prefixed with `service_` for clarity
-- MAC system enum naming: Direct technology names (SELinux, AppArmor) without prefixes
-- Comprehensive examples added for all new domains
 
 ---
 

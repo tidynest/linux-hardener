@@ -11,23 +11,12 @@ readiness tooling check is `scripts/test/test-readiness-summary.sh`.
 `validate_all.py` shells out to both, which is why the run reports two more
 checks than there are Python validators.
 
-**No count is written here on purpose.** The figures read "twenty-three Python
-scripts, twenty validators, twenty-one checks" from 2026-08-08 until 2026-08-18,
-and by then they were 27, 24 and 25. All four numbers were exactly four low and
-internally consistent with each other, so the paragraph reconciled with itself
-while disagreeing with the directory. Read them off the tree:
+**No count is written here on purpose.** Read them off the tree:
 
 ```bash
 ls scripts/validate/*.py | wc -l                       # every script here
 ./scripts/validate/validate_all.py | tail -1           # checks the run reports
 ```
-
-The count that outgrew this paragraph is the same event
-`validate_test_counts.py` was written for: two validators landing on 2026-08-12
-made the evidence ledger's own validator row false the moment they landed. That
-check re-derives the number for the ledger and **cannot see this file**, because
-its `CROSS_DOCUMENT_SITES` list holds `README.md` and `scripts/README.md` and
-nothing else.
 
 ---
 
@@ -174,8 +163,7 @@ Reports a free function with no doc comment of its own sitting immediately
 after an item that carries a long one. Rust attaches a `///` block to the item
 that follows it, so inserting a new item between a comment and its function
 silently hands the comment over: one function is then documented as two things
-and the other as nothing, and nothing warns. It has happened eight times here,
-once to the rollback contract that decides whether a file may be deleted.
+and the other as nothing, and nothing warns.
 
 Fix a report either by moving the stolen half of the neighbour's doc down onto
 the function it describes, or by writing the function a line of its own. The
@@ -195,12 +183,7 @@ thing of the `cp` sites alone.
 
 The first is why the write can land at all, classifying each site as `ensured`
 (a `crate::ensure_directory` for that parent, named by the entry) or `exempt`
-(the parent is guaranteed by something else, and the entry says what). The same
-defect was fixed three times in three commits before this existed: a file
-written into a directory nothing ensures, which `write_file` cannot create
-because it lands its content through a temporary file in the target directory.
-All three were findable the moment the first was understood, but nothing swept
-for them, so they arrived one at a time across a day.
+(the parent is guaranteed by something else, and the entry says what).
 
 The second is whether a rollback reaches what the write created, classifying
 each site as `declared` (the path is named to this plugin's pre-apply
@@ -211,15 +194,11 @@ records only the children present when it runs, and a rollback walks only the
 rows it holds. A file the apply is about to create therefore has no row and
 survives the rollback meant to undo it, unless its path is declared in its own
 right: a declared path that is absent at capture is stored with a zero mode,
-which the restore reads as "remove this". That defect has been found twice, in
-the `systemctl mask` link and in the audit rules file.
+which the restore reads as "remove this".
 
 The third is not a classification but an assertion, and applies only to the
 sites whose argv[0] is the literal `cp`: every one of them must pass both `-p`
-and `--no-dereference` before the source and destination. Three plugins take a
-backup copy and all three answered that differently, pam passing neither flag,
-ssh only `-p` and audit only `--no-dereference`, so each lost what the others
-kept. A copy without `-p` records none of the source's mode, ownership or
+and `--no-dereference` before the source and destination. A copy without `-p` records none of the source's mode, ownership or
 timestamps, so restoring it hands the operator the file at whatever the umask
 gives; a copy without `--no-dereference` follows a symlink and records the
 target, so a config that is a link is backed up as some other file and the one
@@ -240,18 +219,7 @@ pin.
 
 What it proves is narrow, and the script's own docstring says so at length. It
 proves no site is unclassified on either question and that no literal `cp`
-copies without both flags. It does not prove any ensure
-is correct, covers the right parent, or runs before the write; it does not prove
-any declaration reaches the right path or is captured before the write; and it
-cannot see a file created by shell redirection, by a program named through a
-variable, or by a direct `std::fs` call. The flag assertion inherits that last
-blind spot exactly: a copy made through a variable, a shell, or any program
-other than a literal `cp` is not held to it. Most sharply, it cannot see the
-`systemctl mask` link that prompted the second question at all, because that
-file is created through `execute_command("systemctl", ...)` and admitting
-`systemctl` would admit every `start`, `stop` and `daemon-reload` beside it. The
-same blind spot covers `systemctl enable`, `augenrules --load`, and the firewall
-backends writing their persistence through `firewall-cmd --permanent` and `ufw`.
+copies without both flags.
 
 ### Unit state reads
 
@@ -268,24 +236,13 @@ exit 1, and `enabled-runtime` exits 0 although the next boot discards it. So
 "the command succeeded" does not mean "this unit starts at the next boot".
 
 A rule banning the exit status would be wrong, which is why this is a registry
-rather than a ban. Firewall reads the word and keeps a three-way answer, because
-it tells the operator which way the unit fails to start. Audit reads the word
-and reduces it to a boolean, because it only decides whether to enable; it
-judged the exit status until an `enabled-runtime` host read as compliant with
-nothing to start auditd after a reboot. Services judges the exit status
-deliberately, because a `static` unit reaches its unconditional mask only
-because of it, and reading the word there would leave a unit another unit can
-pull in unmasked.
+rather than a ban.
 
 What makes it more than a form is that the answer is cross-checked against the
 code: a site answering `word` must not read `output.success()` in the function
 holding it, and a site answering `exit-status` must. Flipping an implementation
 without touching its entry fails here. The cross-check is deliberately crude, as
-the script's docstring says at length, along with what it cannot see: a probe
-built through `format!`, a variable or a shell; `is-active` and the other
-subcommands, held out because their status and their word answer the same
-question; anything below the first `#[cfg(test)]` in a file, production or not;
-and whether the answer a site gives is the right one for its plugin.
+the script's docstring says at length, along with what it cannot see.
 
 Fix a report by adding an entry that names the file and enclosing function,
 answers `word` or `exit-status`, and says why, then moving
@@ -308,38 +265,20 @@ outside an archive carries a version line without being a declared target.
 The updater walks two lists and skips, in silence, any target whose file is
 missing or whose pattern matches nothing. A skipped target produces no update
 and no complaint, so the run reports "no changes needed" for work it never
-attempted. Five of the compliance framework files it named were deleted in
-`4039ed1`, and for six weeks afterwards the control counts in
-`architecture.md` described files that no longer existed while every run of the
-updater said there was nothing to do.
+attempted.
 
 The inverse direction is issue #54, and it exists because a list of files to
-rewrite cannot notice a file that should be on it. `data-flow.md` carried a
-version line for months without being declared, drifted to 1.4.0 while the
-release was 1.5.1, and was corrected by hand. Adding it to the list fixed that
-file and left the next one in exactly the same position, so the check now asks
-the question the list cannot ask of itself.
+rewrite cannot notice a file that should be on it.
 
 The version-line pattern is deliberately loose about where the colon sits.
-`architecture.md` writes `**Version:**` and `README.md` writes `**Version**:`,
-and that one character is what hid the first of them from the updater for
-months.
+`architecture.md` writes `**Version:**` and `README.md` writes `**Version**:`.
 
 Anything under an `archive` directory is exempt. An archived audit is supposed
 to name the version it was written for, and rewriting it would be the wrong kind
 of correct.
 
-Rewriting the updater to discover version lines rather than being told where
-they are was the other option and was rejected. A script that silently rewrites
-every version-shaped string it finds will eventually rewrite one meant to stay,
-such as a minimum-supported-version statement, and a wrong rewrite is worse than
-a stale line something complains about.
-
 It imports the target lists rather than restating them, because a second copy of
-a list is a second thing to drift. That import is also why the script sets
-`sys.dont_write_bytecode`: Python invalidates a `.pyc` on source mtime and size
-at one-second granularity, so a same-length edit landing within the same second
-is served from cache and the check reports on a file that no longer exists.
+a list is a second thing to drift.
 
 ### Test assertions
 
@@ -351,19 +290,13 @@ Checks that every test reaches an assertion on every path through its body.
 
 `--all` is the whole tree, and it is what `validate_all.py` runs. Without it the
 scope is the integration suites under `crates/*/tests/` and `src-tauri/tests/`
-alone. The gate used that narrow scope until issue #130, and it meant the check
-read 646 tests, reported them all clean, and never opened an inline
-`#[cfg(test)]` module under `src/`, which is where most of this workspace's
-tests live. A test that asserted nothing at all sat in that unread half. Run the
-narrow form for a faster local pass if you like, but the gate reads everything.
+alone. Run the narrow form for a faster local pass if you like, but the gate
+reads everything.
 
 A test whose only assertions sit inside an `if` with no `else`, or inside a loop
 over a collection that might be empty, does not assert when the condition does
 not hold. It still exits 0 and it still counts towards the suite total, which is
-the number everyone reads. Issue #46 is the family: seven plugin tests ran
-against whatever machine the suite was on and wrapped their real assertions in a
-conditional, so a host with no `sshd_config`, or no firewall, or nothing to
-flag, made them assert one string equality and pass.
+the number everyone reads.
 
 Constructs that cover all their own paths satisfy the check: a `match`, which
 Rust makes exhaustive, provided every arm asserts or panics; an `if`/`else`
@@ -403,21 +336,14 @@ Checks that each SVG under `docs/assets/badges/` renders the label and message
 that `scripts/badges/generate.js` declares for it.
 
 The generator is the declared source and `docs/contributing/releasing.md`
-documents regenerating from it as a release step, but nothing held the two
-together and they drifted: the generator declared version 1.5.0 and tests 1100+
-while the committed SVGs read 1.5.1 and 1191+. Somebody had edited the artefacts
-without the source, which made the documented procedure destructive, and the
-only warning would have been a reader noticing the front page had got worse.
+documents regenerating from it as a release step.
 
 Agreeing with the generator is not the same as being true, so a badge with a
 single authority in the repo is compared against that authority as well. `aur`
 is checked against `packaging/PKGBUILD`, and `version` and `rust` against
 `Cargo.toml`'s `version` and `rust-version`. A trailing plus in a badge marks a
 floor rather than an exact value, so the rust badge's `1.94+` is compared on the
-number in front of it. That second kind of check is what catches the case the
-first cannot: the AUR badge read 1.5.0
-while the published package was 1.5.1, with generator and artefact in perfect
-agreement about a release they were both behind. Where the authority itself
+number in front of it. Where the authority itself
 cannot be read, or its pattern matches nothing, that is reported rather than
 passed, because a cross-check that could not run must not read as one that
 agreed.
@@ -437,9 +363,7 @@ python3 scripts/validate/validate_readme_claims.py
 
 Holds each bullet of README.md's "Known limitations" against the code that
 would make it false. A limitation is a claim of absence, and absence leaves no
-structure for the other validators to read: one bullet said `scan --format
-json` did not serialise per-plugin success for a month after the renderer
-learned the field. Each machine-checked predicate reads the code that produces
+structure for the other validators to read. Each machine-checked predicate reads the code that produces
 the behaviour, and a bullet no parser can reach is registered as a judgement,
 so the summary counts it rather than skipping it.
 
@@ -455,9 +379,7 @@ ExceptionOutcome::NotConfigured` carries a comment above the field saying why.
 `ReportGenerator::has_live_finding` fails a compliance control on any finding
 whose exception did not apply, `NotConfigured` and a declined exception alike,
 so a hardcoded `NotConfigured` is not a missing feature: it silently overrides
-a deviation the operator wrote down and approved. Six of these shipped at once
-across firewall, mac and audit and none was a decision anyone had taken, while
-pam's module-absence finding is deliberate and says so at the site. Counting
+a deviation the operator wrote down and approved. Counting
 the sites cannot tell an oversight from a decision, and neither can a test,
 because a test asserting the field is `NotConfigured` passes just as happily
 on either. A comment beside it can, and it travels with the exemption.
@@ -484,19 +406,15 @@ or in the prose around the tables, is held to exactly the same rule, so no path
 in the document is exempt because of where it sits.
 
 Existence on its own would not be worth much, because any non-empty result passes
-it. Measured on a modified copy: stripping the backticks out of the Evidence
-column left eleven references and exit 0, and deleting every table row while
-keeping the prose left seven and exit 0, a ledger promising nothing reporting
-green. So the references are cross-checked against the ledger's structure. Every
+it. So the references are cross-checked against the ledger's structure. Every
 row of a capability table, meaning every row under a
 `| Claim | Evidence | Command | Ceiling |` header, must cite at least one path in
 its Evidence cell, and a run with no such row at all is failed rather than passed
-on whatever the prose still carries. Both of those gutting edits now die by name,
-as does emptying one row's Evidence cell while its claim stays.
+on whatever the prose still carries.
 
 The floor is derived from the document rather than written into the validator, so
-adding a row raises it with no edit here, and amending a citation, as Phase 3
-did, leaves it alone. What it cannot check is whether the named test exercises
+adding a row raises it with no edit here, and amending a citation leaves it
+alone. What it cannot check is whether the named test exercises
 the claim beside it; that judgement is made at review time, and this catches only
 the mechanical half.
 
@@ -516,9 +434,7 @@ two pass through a transform (`str_to_category`, `str_to_severity`), and three
 are local variables already deserialised from JSON earlier in the loop. A
 field given a hardcoded default such as `None` or `vec![]` instead compiles,
 passes every test that does not happen to assert on it, and drops the
-persisted value in silence. That is exactly how `finding_exception_key`
-shipped as a hardcoded `None`: nothing failed, and every scan history record
-silently lost its exception key.
+persisted value in silence.
 
 A comment written immediately above a hardcoded field exempts it, for a field
 that genuinely has no column, the same idiom Policy exception sites uses
@@ -543,37 +459,14 @@ the Rust type requires, carries no field that type does not have, and gives
 every enum-valued field a real variant name.
 
 The mock is a hand-written mirror of the types the Leptos frontend
-deserialises, and until this check existed nothing in the tree read it. Eight
-separate drifts had accumulated: a removed `finding_policy_exception` still
-being sent, missing `finding_exception`, `plugin_version` and `controls`, an
-invented `plugin_dependencies`, `Logging` and `AccessControl` where
-`FindingCategory` has neither, a framework key nothing could match, four
-frameworks absent outright, and a `window.__TAURI__` claiming a runtime it
-implemented half of.
-
-Every one of them failed in the same misleading way. The frontend reports
-"missing field `x`" into an alert box no Playwright test asserts on, the view
-that consumes the payload renders empty, and the suite reports what reads as a
-stale selector. A release cycle was spent believing an interface redesign had
-invalidated 34 tests.
+deserialises, and until this check existed nothing in the tree read it.
 
 The payloads are obtained by **running** the mock against a stubbed `window`
 and invoking each command, not by parsing the file, so what is compared is what
 serde actually receives. A field serde can supply is not required: `Option<T>`
-deserialises to `None` when absent and `#[serde(default)]` says so outright,
-and an earlier draft that ignored this reported three working fields as
-missing, which is the direction that would condemn a mock that works. An extra
-field is reported as well as a missing one, because a rename arrives as both
+deserialises to `None` when absent and `#[serde(default)]` says so outright.
+An extra field is reported as well as a missing one, because a rename arrives as both
 and naming only the missing half describes half the problem.
-
-A command the mock has no case for is a different failure, and it used to be an
-illegible one. The harness catches the rejected `invoke`, writes
-`{"error": ...}` to stdout and exits 3; the Python side reported stderr alone,
-so the whole message was `could not run the mock:` and an empty line. Both
-streams are now printed, whichever carried the reason. It matters because that
-is the failure a new probe produces on purpose: `get_host_history` was probed
-before the mock could answer it, and the point of writing the probe first is to
-read what the check says when the thing it checks is absent.
 
 ### .SRCINFO
 
@@ -586,8 +479,6 @@ Checks that `packaging/.SRCINFO` says what `packaging/PKGBUILD` declares.
 `.SRCINFO` is generated rather than edited, and it is the only file the AUR
 reads: the web interface, the search index and every helper resolve a package's
 version, dependencies and sources from it and never from the PKGBUILD beside it.
-It had fallen three releases behind, `pkgver` reading 1.2.2 against a PKGBUILD
-of 1.5.1, with the `source` line derived from it pointing at the wrong tarball.
 
 It asks twice on purpose. A full `makepkg --printsrcinfo` regeneration compared
 byte for byte is the whole truth and catches a field this check has never
@@ -606,9 +497,7 @@ python3 scripts/validate/validate_directory_modes.py
 
 Checks that every file stating a mode for the packaged directories agrees with
 `packaging/PKGBUILD`, and fails a tracked file that states one without being
-registered. When `/var/lib/linux-hardener` moved from 0755 to 0700, the
-packaging test that installs the directory and asserts its mode kept passing on
-the old value, because it took both from the same file.
+registered.
 
 ### CHANGELOG headings
 
@@ -621,8 +510,7 @@ and that every `## [version]` heading carries the link git's tags call for.
 
 A second `### Fixed` under one `## [version]` hides its own entries from anyone
 who found the first, and a release whose notes are cut from the file publishes
-the same heading twice with its entries split between them on no principle. It
-had happened seven times across three releases and nothing had looked.
+the same heading twice with its entries split between them on no principle.
 
 The comparison is on the exact heading text, which is deliberately narrow:
 `[1.0.3]` writes `### Added (Testing Infrastructure)` beside `### Fixed (GUI
@@ -634,9 +522,7 @@ version-history summary are not read as part of the release above them.
 The link check reads those definitions. A tagged release compares against the
 tagged release below it, the oldest links its own tag, `[Unreleased]` compares
 the newest tag with HEAD, and a heading with no tag carries no link, because
-the URL would lead nowhere. Nothing wrote these lines: nine releases, 1.6.0 to
-1.11.0, shipped without one while `[Unreleased]` compared against v1.5.1, and
-the six 0.x links pointed at tags that never existed. A release fails the
+the URL would lead nowhere. A release fails the
 check from the moment its tag exists until its link is added, and a clone
 with no tags fails rather than passing on nothing.
 
@@ -652,14 +538,11 @@ has only the repository.
 A link to a missing file is the obvious half. The half this exists for is
 invisible to the maintainer by construction: a link whose target sits on their
 disk but is gitignored. It opens in their editor, on every check they think to
-run, and 404s for everyone who clones. It had happened twice, both times into
-`docs/archive/`, which `.gitignore` ignores as a whole directory under the heading
-"Internal development documents (not for public repositories)".
+run, and 404s for everyone who clones.
 
 Relative targets are resolved against the linking file's own directory rather
-than matched as text, which is the whole point: the hand audit that missed
-`../archive/browser-automation.md` had grepped for `docs/archive/`, and those
-are the same directory written from one level down. Anchors are not resolved,
+than matched as text, so `docs/archive/` and `../archive/` are the same
+directory to it. Anchors are not resolved,
 because a hand audit of all 63 in the corpus found none broken.
 
 ### CLI documentation (slower)
@@ -819,17 +702,11 @@ Translucent fills are composited rather than skipped. An `rgba()` background has
 no one colour until it lands on an ancestor, so each is weighed over every
 opaque `--bg-*` surface the theme declares and scored on the best of those
 ratios, which keeps a failure a fact whatever the real ancestor turns out to be.
-Worst-case compositing was measured too and reported 61 failures on pairings
-that may never co-occur; best case reported 8, and all 8 were real. That took
-the pairs checked from 182 to 322, the 140 new ones coming from 18 rules that
-declare an alpha background, every severity badge among them.
 
-Deliberately not every token against every surface: that pairing was tried,
-reported five themes failing on combinations that may never render, and
-contradicted the screenshots. The ceiling follows directly from the scope. A
-pair the stylesheet never states in one rule is unchecked, and text whose
-background comes from an ancestor is not reached by a static parse at all, which
-is how a High Contrast `.btn-danger` sat at 1.9:1 through eight reviewers. See
+It deliberately does not weigh every token against every surface. The ceiling
+follows directly from the scope. A pair the stylesheet never states in one rule is
+unchecked, and text whose background comes from an ancestor is not reached by a
+static parse at all. See
 [theming.md](../design/theming.md) for what a new theme owes it.
 
 ### Test counts
@@ -846,9 +723,6 @@ beside each reading. The rest are pinned to each other by identities the ledger
 asserts in prose, so a figure edited alone fails even though nothing about it was
 measured: the gap between annotations and executions **is** the `#[ignore]`d
 count, and the `cargo test` totals **are** the nextest totals plus the doctests.
-
-Every other validator here reads structure, so a number in a sentence was
-invisible to all of them: one count reached four values across six documents.
 
 **Its cross-document scope is a hand-maintained list and is the thing to know
 about it.** `CROSS_DOCUMENT_SITES` names `README.md` and `scripts/README.md`, so

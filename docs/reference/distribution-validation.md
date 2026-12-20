@@ -8,21 +8,16 @@ This document tracks validation testing across supported Linux distributions.
 recreated immediately beforehand, by `release-readiness-root.sh` against
 `hardener 1.11.1 (dbf67f7b)`, the v1.11.1 tag. Earlier the same day it read
 `6851005e` for v1.11.0 and `8c897c2c` before that, and 2026-08-14 before
-those. This line read
-2026-08-07 until 2026-08-15 while the Summary below already recorded the
-2026-08-14 run, which is the same defect shape as a summary contradicting its
-own table.
+those.
 **Container set that ran:** Arch rolling, Debian 13 "Trixie", Ubuntu 24.04 LTS
 "Noble", Fedora 44, Rocky Linux 10 (RHEL 10 binary-compatible), openSUSE
 Leap 16.0 and Gentoo 2.18 on its systemd stage3, all built by
 `scripts/containers/create-container.sh`. Gentoo joined on 2026-12-20.
 **Container set that exists:** those seven, and `arch-nftables`, an Arch image
-without ufw that the nftables fixture uses and no default run iterates. This
-line said "those same six" until 2026-12-20, which stopped being true when
-`arch-nftables` was added for #47.
-**Baseline validation:** hardener 0.3.3 (2026-02-23). The detailed per-distro
-sections lower down are that baseline and still describe the container versions
-of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
+without ufw that the nftables fixture uses and no default run iterates.
+**Baseline validation:** hardener 0.3.3 (2026-02-23). Its per-distro sections
+describe the container versions of the time (Debian 12, Fedora 41, Rocky 9,
+openSUSE Leap 15.6) and are in the [archive](../plans/archive/2026-12-20-distribution-validation-history.md).
 
 > **Why the SUSE target moved:** **openSUSE Leap 15.x reached end of life in
 > April 2026**, so the SUSE container is Leap 16.0. Family-based detection routes
@@ -33,12 +28,9 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 > **What is historical here.** The v1.11.1 release reading on `dbf67f7b` that
 > opens the Summary is the current one. The earlier readings, `6851005e` for
 > v1.11.0 and `8c897c2c` before it, are kept as taken, and so is the 2026-08-14
-> summary after them. This callout said 2026-08-07 until 2026-08-17, after the
-> opening line above had already been corrected to 2026-08-14: one copy moved and
-> this one did not, which is the defect this document keeps recording. Everything under [v1.1.0 Re-validation](#v110-re-validation-2026-06-28)
-> and every per-distro breakdown after it is a dated record kept for its failure
-> analysis and its per-plugin detail, not a statement about the containers as they
-> stand today.
+> summary after them. The Docker image validation of 2026-07-17, the v1.1.0
+> re-validation and the v0.3.3 per-distro baseline are in the
+> [archive](../plans/archive/2026-12-20-distribution-validation-history.md).
 
 ---
 
@@ -239,60 +231,8 @@ for special files and `dabbb1fe` pinning the remote metadata probe to `LC_ALL=C`
 and neither moved a row. Declared plus unaskable is 106 on all six in both
 readings, so no row went missing rather than passing.
 
-The Playwright GUI suite was read the same day, also against `7c81c491` and on
-the same six: **134 of 134 everywhere, none failed, none skipped, none flaky**,
-one worker and no name filter. It read 127 earlier the same day, and the seven
-added between the two readings are `T-THEME-08`, `T-THEME-09` and the five High
-Contrast screenshots. Every theme the application offers is now covered,
-and `T-THEME-09` compares the selector's own option list against the suite's,
-so the next theme added cannot arrive uncovered.
-
-Re-read against `dd85255f` on 2026-08-12, after a `trunk build --release`:
-**134 of 134 on all six, none failed, none skipped, no name filter.** rhel took
-two runs. The first never started a test: `dnf` could not fetch `baseos` and
-`appstream` metadata, so chromium, node and the fonts never installed, and the
-runner refused to continue with no font under `/usr/share/fonts` rather than let
-Chromium lay every glyph out at zero width. The mirrors answered 200 from the
-host at the time, DNS resolved inside the container under the runner's own nspawn
-flags, and `dnf makecache` returned 0 on the next attempt, so the cause was a
-transient mirror failure and **nothing in the repository was changed for it**.
-The on-disk `/etc/resolv.conf` differs per container, 22 bytes naming
-`100.64.0.7` on rhel against fedora's 920-byte stub, and that is a red herring:
-nspawn overrides the file at runtime and both see `127.0.0.53`, which works
-because no `--private-network` means the container shares the host's loopback.
-
-**Both 134-of-134 readings above are superseded, and the 142 static count that
-replaced them never was a result.** That figure came from `npx playwright test
---list` against the working tree and had been read on no container.
-
-**Measured 2026-08-15 against `hardener 1.5.1 (4284612d)`, all six containers
-recreated first: 152 of 152 on every distribution, none failed, none skipped,
-none flaky, 37 screenshots each.**
-
-**Superseded 2026-08-16 against `hardener 1.5.1 (5b715039)`, all six containers
-recreated first: 154 of 154 on every distribution, none failed, none skipped,
-none flaky, 3.3 to 3.8 minutes each.** The suite grew by two, `T-DASH-10` and
-`T-FIND-12`, which assert the Dashboard and Analysis header subtitles. Their
-subject is the reason this reading was taken rather than inherited: the
-populated branch of `last_scanned_label` had never rendered in any test or any
-of the 222 screenshots, because the Playwright fixture claimed a completed scan
-while omitting its completion time, and both pages therefore printed "Not
-scanned yet" over a score of 60/100. **That is a defect no count in this
-document could have caught**, found by reading the captures rather than the
-results, and the captures at `5b715039` show the subtitle populated.
-
-That run is also the first in which `tests/contrast.spec.js` measured anything
-at all. It landed on 2026-08-13, after every reading above, and its rule
-flattener dropped every style rule it was given, so it collected 0 pairings and
-its own vacuity guard failed all seven theme cases (#173, fixed in `05510893`).
-The first repaired run then failed 1 of 152 on a real defect, four Daywatch
-pairings below the WCAG bar, fixed in `4284612d`. **A green suite is not
-evidence of contrast, and for two days this one was green about nothing.**
-
 Two suites in the **2026-08-07** release-readiness run did not pass, and neither
-reading is about a distribution. That run is named explicitly because the
-paragraphs above it now describe later ones, and "that run" had come to point at
-the 2026-08-16 reading, which passed 154 of 154.
+reading is about a distribution.
 The package suite failed one check on all six, which was a `pipefail` and `grep -q`
 SIGPIPE inversion in the harness rather than a product defect, fixed in `6a82a5b`
 and re-measured on arch at 28 passed, 0 failed, 2 skipped. The GUI suite failed on
@@ -341,113 +281,6 @@ gap on the other three; both are recorded on issue #48.
 >   only, so OpenRC has not been run
 >
 > All distributions in a family map to the same `DistroFamily` enum and use identical hardener behaviour. The musl static binary works across all glibc versions.
-
----
-
-## Docker Image Validation (2026-07-17)
-
-The container image (`packaging/docker/Dockerfile`, `rust:1.97-alpine` build
-stage, `FROM scratch` runtime carrying only the static musl binary) was built
-from a clean tree and validated on the Arch host (Docker 29.6.1). The image
-supports **scan and report only**; `apply` is unsupported in-container by
-design and was deliberately not validated. Usage and the capability boundary:
-`packaging/docker/README.md`.
-
-| Item | Result |
-|------|--------|
-| `docker build -f packaging/docker/Dockerfile .` (repo root context) | OK: 5 m 40 s cold build, image 13.6 MB |
-| Binary in image | `hardener 1.2.2`, static-pie, stripped |
-| Documented scan (`--pid=host`, `/etc` `/var/log` `/usr/lib` read-only, `scan --format json`) | Exit 0, valid JSON, 19 findings |
-| Same scan as `--user 1000:1000` | Identical to the root-in-container run (19 findings, same IDs) |
-| Native run of the identical binary (extracted from image, non-root host user) | 20 findings |
-| Scan with additional `-v /boot:/boot:ro -v /root:/root:ro` | 21 findings (= native 20 + audit degradation below) |
-| `report --framework cis` in-container | Exit 0, 44 controls: 26 pass, 12 fail, 6 manual review |
-
-**Finding-ID delta, container vs native (same binary, so the delta isolates
-the container environment: exactly 3 IDs differ):**
-
-- `permissions-hardening`: `perm--root` (0750) and `perm--boot` (0755) are
-  absent in-container because `/root` and `/boot` sit outside the documented
-  mounts; mounting them read-only restores both findings.
-- `audit-hardening`: the container adds `audit_not_installed` because it
-  cannot see the host's service manager (auditd is running on the host): the
-  documented tool-unavailable degradation, to be read as *unverifiable
-  in-container*, not as host truth.
-- Every other finding ID is identical (kernel 4, mac 1, pam 10, ssh 3,
-  firewall 0, services 0).
-
-Remote `--ssh` operations are unavailable in the image (no ssh client binary).
-
----
-
-## v1.1.0 Re-validation (2026-06-28)
-
-The v1.1.0 musl static binary (`hardener 1.1.0`, ~13.6 MB, `static-pie`) was run
-through the full CLI suite (`sudo ./scripts/test/run-cross-distro-tests.sh --apply`)
-across all five containers. The GUI/Playwright suite was **subsequently re-run and
-is green on all five distros** (113 tests across 9 specs, 2026-06-29, adds fleet,
-fleet-apply, remote, and scheduler coverage). That GUI reading is a record of its
-own date and has been superseded twice over: the specs were rewritten in August
-and the current one is
-[GUI Test Suite, 2026-08-08](#gui-test-suite-2026-08-08), green on all **six**
-at 114 tests.
-
-### Result (final, all harness fixes applied)
-
-| Distro | Total | Pass | Fail | Skip | Exit |
-|--------|-------|------|------|------|------|
-| arch | 127 | 127 | 0 | 6 | 0 |
-| debian | 127 | 127 | 0 | 6 | 0 |
-| fedora | 127 | 127 | 0 | 6 | 0 |
-| rhel (Rocky 9) | 127 | 127 | 0 | 6 | 0 |
-| opensuse | 127 | 127 | 0 | 6 | 0 |
-
-### Failure analysis: no product regressions
-
-The validation ran in two passes; every failure was triaged directly against the
-v1.1.0 binary, which emits all expected output correctly.
-
-**Pass 1: stale test/doc drift (fixed).** `daemon status` failed on all 5 distros
-because the suite (and the README) used the pre-v1.1.0 positional form
-`daemon status 5`; v1.1.0 renamed it to `-l, --limit <N>`, so the old form errors
-(`unexpected argument '5'`, exit 2). Fixed both suite invocations to `--limit 5`
-and corrected the README. **Confirmed:** every `daemon status` test passes on all
-5 distros.
-
-**Pass 2: intermittent JSON-grep flake (resolved).** After the daemon fix, some
-structure checks intermittently failed to find a field that was demonstrably present:
-`"plugin_id"` (`--format json scan`), `report_framework` (`report --report-format
-json`), `Checkpoints`/`cp_` (`checkpoint list`). Triage steps, each ruling out a
-hypothesis:
-
-- **Not the binary.** Run directly it emits every field every time (`plugin_id` ×8,
-  `report_framework` ×3; 0/40 empty over a tight host loop).
-- **Not stderr-fold, not capture truncation.** Switching `run_test_output` from a
-  `$(eval … 2>&1)` capture to writing stdout to a temp file did not fix it. A
-  failure-path probe then proved the field *was* in the captured file: a direct
-  `grep -ac` counted 8 / 240 / 3 matches while the test's own check missed.
-- **Root cause: the `sed` ANSI-strip pre-filter.** The check piped the file through
-  `sed 's/ANSI//g'` before `grep`. Under openSUSE's minimal-container locale that
-  `sed` intermittently emitted nothing (the differ between the passing `grep -ac`
-  probe and the failing `sed | grep`); it was not reproducible on a host with full
-  locales, even forcing `LC_ALL=C sed`.
-- **Fix: delete the pre-strip.** ANSI colour codes wrap whole styled segments and
-  never split the matched tokens, so the strip was unnecessary. `run_test_output`
-  now runs `grep -aqE "$pattern" "$file"` directly on the captured file.
-
-Product correctness, verified against the v1.1.0 binary directly:
-
-```
-hardener --format json scan                            | grep -c '"plugin_id"'        -> 8
-hardener report --framework stig --report-format json  | grep -c report_framework     -> 3
-hardener daemon status --limit 5                       | grep -c 'Database:'           -> 1  (exit 0)
-hardener --format json daemon status --limit 5                                         -> exit 0, valid JSON
-```
-
-**Net:** both harness issues are fixed; the full suite is repeatably **127/127 on all
-five distributions** (confirmed by a clean back-to-back single-distro and full run).
-A self-diagnosing `diag:` line (exit/bytes/head) remains in `run_test_output`'s
-failure path so any future capture anomaly is debuggable from the host log in one run.
 
 ---
 
@@ -507,23 +340,16 @@ shipped copy meant there was never a new one to notice. The tables below record
 
 ### Running the Tests
 
+Recreate every container first. The loop, and why a reused container fails
+sections 12A and 12B, are in
+[Recreate the containers before every `--apply` run](../contributing/testing.md#recreate-the-containers-before-every---apply-run).
+
 ```bash
 # Build the musl static binary first. No copy afterwards: the runner resolves
 # the target directory itself through `resolve_target_dir` and prefers the musl
 # artefact, and this machine's cargo config puts `target/` outside the tree, so
 # a `cp target/...` here copied from a path that does not exist.
 cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
-
-# Recreate the containers. Sections 12A and 12B ask whether a rollback REMOVES
-# something an apply created, which can only be asked of a host where it does
-# not exist yet, and --apply hardens every container it touches. The list is
-# `DISTRO_ORDER` in `scripts/lib/common.sh`; it omitted `ubuntu` here until
-# 2026-08-19, and a loop short one distribution recreates five and leaves the
-# sixth to run --apply against the previous run's leftovers.
-for d in arch debian ubuntu fedora rhel opensuse gentoo; do
-    sudo ./scripts/containers/create-container.sh "$d" clean --no-confirm
-    sudo ./scripts/containers/create-container.sh "$d"
-done
 
 # Run the full cross-distro validation (requires root for systemd-nspawn)
 sudo ./scripts/test/run-cross-distro-tests.sh --apply --booted
@@ -533,22 +359,13 @@ sudo ./scripts/test/run-cross-distro-tests.sh --apply --booted
 system state inside containers. Without it, those sections do not run.
 
 `--booted` boots each container under its own systemd with `--private-network`
-instead of running the suite through `systemd-nspawn --pipe`. Section 12B needs
-it: `systemctl mask` and `systemctl is-enabled` both require systemd as PID 1,
-which `--pipe` does not provide, so under `--pipe` that section records its
-precondition check and skips, naming the flag that would let it run. The private
-network namespace is what makes a firewall apply safe to run at all: nspawn
-grants `CAP_NET_ADMIN` only to a container that owns its own namespace, so the
-rules land there and never in the host's netfilter.
+instead of running the suite through `systemd-nspawn --pipe`. Why section 12B
+needs it, and why the private network keeps a firewall apply off the host, is in
+[Booted suite containers](../contributing/testing.md#booted-suite-containers---booted).
 
-**The suite declares its own size.** `suite_section_sizes` in
-`scripts/test/full-test-suite.sh` states how many checks each section records for
-a given combination of apply, booted and container, and `require_expected_total`
-refuses a run that recorded a different number. The refusal is reported as a
-counted failure and not through the exit status alone, because the runner writes
-PASS into `summary.txt` for any distribution whose failure count is zero. A
-section that quietly stopped recording would otherwise read as a shorter run
-rather than as a fault.
+**The suite declares its own size**, and refuses a run that recorded a different
+number. How is in
+[The size of a run is declared](../contributing/testing.md#the-size-of-a-run-is-declared-and-a-wrong-size-is-refused).
 
 ### Test Infrastructure
 
@@ -662,8 +479,8 @@ upon by the test runners.
 2026-08-07, so `create-container.sh` built six images and every runner iterated
 six until Gentoo joined, and on the same day it ran the cross-distro suite under `--apply --booted`
 and the differential suite, both passing with counts matching the other five.
-The dated tables lower down this file that predate 2026-08-07 record
-five-container runs and are left as taken.
+The dated tables that predate 2026-08-07 record five-container runs and are
+kept as taken in the [archive](../plans/archive/2026-12-20-distribution-validation-history.md).
 
 **Gentoo joined `DISTRO_ORDER` on 2026-12-20**, after each suite had passed on
 it alone. Its image has no firewall front end, so it takes the nftables
@@ -753,443 +570,8 @@ sum to 159. Sections run in the order listed, which is not numeric order:
 | 26 | Flag Combinations | 3 | --quiet + --format, --audit + --format, multi-flag |
 | 19 | Post-Apply Scan Verification | 2 | Final scan + compliance report. Runs last, and is not gated behind --apply |
 
-**Why 12A and 12B come first inside the apply block, and must stay there.** Both
-ask whether a rollback removes something an apply created, and that can only be
-asked of a host where it does not exist yet. Section 15 applies every plugin, so
-from that point on the audit rules file and the bluetooth mask link both exist,
-their checkpoints capture them as present, and a rollback correctly restores them
-rather than removing them. Moved after any of the applies, neither section fails:
-each refuses to read at all and reports its precondition broken. Add new apply
-sections after them, never before.
-
----
-
-> **Note:** the detailed per-distro breakdowns below are the **v0.3.3 baseline**
-> (2026-02-23). They remain representative of product behaviour; the v1.1.0
-> re-validation and its failure analysis are in
-> [v1.1.0 Re-validation](#v110-re-validation-2026-06-28) above.
-
-## Arch Linux
-
-**Test Date:** 2026-02-23
-**Environment:** systemd-nspawn container
-**Distro:** Arch Linux (Rolling)
-**Binary:** hardener 0.3.3 (musl static build)
-
-### Test Results
-
-```
-Total Tests:  123
-Passed:       123
-Failed:       0
-Skipped:      6 (container environment limitations)
-Pass Rate:    100%
-```
-
-### Test Categories
-
-| Category | Tests | Result |
-|----------|-------|--------|
-| Basic Commands | all | All pass |
-| Scan - All Plugins | 8 | All pass |
-| Scan - Filters & Options | all | All pass |
-| Scan - Output Formats | 4 | All pass |
-| Reports - All Frameworks | 6 | All pass |
-| Reports - All Scenarios | 7 | All pass |
-| Reports - Output Formats | all | All pass |
-| Dry-Run - All Plugins | 8 | All pass |
-| Checkpoint Operations | all | All pass |
-| Daemon Commands | all | All pass (1 skipped: daemon start) |
-| History Commands | 3 | All pass |
-| Systemd Commands | all | 3 skipped (install/status/uninstall) |
-| Apply - Kernel Hardening | all | All pass |
-| Apply - Other Plugins | all | All pass (2 skipped: audit, mac) |
-| Apply --all | 1 | Pass |
-| Rollback | 1 | Pass |
-| Global --format Flag | 3 | All pass |
-| Error Handling | all | All pass |
-| Post-Apply Verification | 2 | All pass |
-| Scan History Persistence | 3 | All pass |
-| History Filtering | 3 | All pass |
-| Plugin Filter Combinations | 4 | All pass |
-| Per-Plugin Lifecycle | all | All pass (skips for audit, mac) |
-| Config File Loading | 2 | All pass |
-| Report Combinations | 2 | All pass |
-| Flag Combinations | 3 | All pass |
-
-### Plugin-Specific Results
-
-| Plugin | Scan | Dry-Run | Apply | Notes |
-|--------|------|---------|-------|-------|
-| audit-hardening | Pass | Pass | Skipped | No kernel audit subsystem in container |
-| firewall-hardening | Pass | Pass | Pass | ufw/nftables working |
-| kernel-hardening | Pass | Pass | Pass | sysctl params applied |
-| mac-hardening | Pass | Pass | Skipped | No AppArmor kernel modules in container |
-| pam-hardening | Pass | Pass | Pass | PAM config updated |
-| permissions-hardening | Pass | Pass | Pass | File perms corrected |
-| service-minimisation | Pass | Pass | Pass | Services managed |
-| ssh-hardening | Pass | Pass | Pass | sshd_config hardened |
-
-### Compliance Reports Generated
-
-| Framework | Status |
-|-----------|--------|
-| CIS Benchmark | Generated |
-| STIG | Generated |
-| NIST 800-53 | Generated |
-| PCI-DSS | Generated |
-| HIPAA | Generated |
-| GDPR | Generated |
-
-### Notes
-
-- All 8 plugins functional (6 fully applied, 2 correctly skipped in container)
-- Checkpoint create/show/delete working
-- Rollback successfully restores state
-- PDF generation working (krilla library)
-- JSON/CSV/HTML output formats all valid
-- Scan history persistence and filtering operational
-- Config file loading validated
-
----
-
-## Debian
-
-**Test Date:** 2026-02-23
-**Environment:** systemd-nspawn container (debootstrap)
-**Distro:** Debian 12 (Bookworm)
-**Binary:** hardener 0.3.3 (musl static build)
-
-### Test Results
-
-```
-Total Tests:  123
-Passed:       123
-Failed:       0
-Skipped:      6 (container environment limitations)
-Pass Rate:    100%
-```
-
-### Test Categories
-
-| Category | Tests | Result |
-|----------|-------|--------|
-| Basic Commands | all | All pass |
-| Scan - All Plugins | 8 | All pass |
-| Scan - Filters & Options | all | All pass |
-| Scan - Output Formats | 4 | All pass |
-| Reports - All Frameworks | 6 | All pass |
-| Reports - All Scenarios | 7 | All pass |
-| Reports - Output Formats | all | All pass |
-| Dry-Run - All Plugins | 8 | All pass |
-| Checkpoint Operations | all | All pass |
-| Daemon Commands | all | All pass (1 skipped: daemon start) |
-| History Commands | 3 | All pass |
-| Systemd Commands | all | 3 skipped (install/status/uninstall) |
-| Apply - Kernel Hardening | all | All pass |
-| Apply - Other Plugins | all | All pass (2 skipped: audit, mac) |
-| Apply --all | 1 | Pass |
-| Rollback | 1 | Pass |
-| Global --format Flag | 3 | All pass |
-| Error Handling | all | All pass |
-| Post-Apply Verification | 2 | All pass |
-| Scan History Persistence | 3 | All pass |
-| History Filtering | 3 | All pass |
-| Plugin Filter Combinations | 4 | All pass |
-| Per-Plugin Lifecycle | all | All pass (skips for audit, mac) |
-| Config File Loading | 2 | All pass |
-| Report Combinations | 2 | All pass |
-| Flag Combinations | 3 | All pass |
-
-### Plugin-Specific Results
-
-| Plugin | Scan | Dry-Run | Apply | Notes |
-|--------|------|---------|-------|-------|
-| audit-hardening | Pass | Pass | Skipped | No kernel audit subsystem in container |
-| firewall-hardening | Pass | Pass | Pass | ufw working (default on Debian) |
-| kernel-hardening | Pass | Pass | Pass | sysctl params applied |
-| mac-hardening | Pass | Pass | Skipped | No AppArmor kernel modules in container |
-| pam-hardening | Pass | Pass | Pass | PAM config updated |
-| permissions-hardening | Pass | Pass | Pass | File perms corrected |
-| service-minimisation | Pass | Pass | Pass | Services managed |
-| ssh-hardening | Pass | Pass | Pass | sshd_config hardened |
-
-### Compliance Reports Generated
-
-| Framework | Status |
-|-----------|--------|
-| CIS Benchmark | Generated |
-| STIG | Generated |
-| NIST 800-53 | Generated |
-| PCI-DSS | Generated |
-| HIPAA | Generated |
-| GDPR | Generated |
-
-### Build Notes
-
-The standard glibc-linked binary from Arch Linux fails on Debian due to GLIBC version mismatch (Arch has 2.39, Debian 12 has 2.36). Solution: build a statically-linked musl binary:
-
-```bash
-# On Arch host (requires musl package)
-cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
-```
-
-The musl binary is ~16MB and works across all glibc versions. **No copy into
-`target/release/` is needed**, and the `cp` that stood here until 2026-08-19
-failed on any machine whose cargo config puts the target directory outside the
-tree: the runner resolves it through `resolve_target_dir` and prefers the musl
-artefact of its own accord.
-
----
-
-## Fedora
-
-**Test Date:** 2026-02-23
-**Environment:** systemd-nspawn container (dnf bootstrap)
-**Distro:** Fedora 41
-**Binary:** hardener 0.3.3 (musl static build)
-
-### Test Results
-
-```
-Total Tests:  123
-Passed:       123
-Failed:       0
-Skipped:      6 (container environment limitations)
-Pass Rate:    100%
-```
-
-### Test Categories
-
-| Category | Tests | Result |
-|----------|-------|--------|
-| Basic Commands | all | All pass |
-| Scan - All Plugins | 8 | All pass |
-| Scan - Filters & Options | all | All pass |
-| Scan - Output Formats | 4 | All pass |
-| Reports - All Frameworks | 6 | All pass |
-| Reports - All Scenarios | 7 | All pass |
-| Reports - Output Formats | all | All pass |
-| Dry-Run - All Plugins | 8 | All pass |
-| Checkpoint Operations | all | All pass |
-| Daemon Commands | all | All pass (1 skipped: daemon start) |
-| History Commands | 3 | All pass |
-| Systemd Commands | all | 3 skipped (install/status/uninstall) |
-| Apply - Kernel Hardening | all | All pass |
-| Apply - Other Plugins | all | All pass (2 skipped: audit, mac) |
-| Apply --all | 1 | Pass |
-| Rollback | 1 | Pass |
-| Global --format Flag | 3 | All pass |
-| Error Handling | all | All pass |
-| Post-Apply Verification | 2 | All pass |
-| Scan History Persistence | 3 | All pass |
-| History Filtering | 3 | All pass |
-| Plugin Filter Combinations | 4 | All pass |
-| Per-Plugin Lifecycle | all | All pass (skips for audit, mac) |
-| Config File Loading | 2 | All pass |
-| Report Combinations | 2 | All pass |
-| Flag Combinations | 3 | All pass |
-
-### Plugin-Specific Results
-
-| Plugin | Scan | Dry-Run | Apply | Notes |
-|--------|------|---------|-------|-------|
-| audit-hardening | Pass | Pass | Skipped | No kernel audit subsystem in container |
-| firewall-hardening | Pass | Pass | Pass | firewalld working |
-| kernel-hardening | Pass | Pass | Pass | sysctl params applied |
-| mac-hardening | Pass | Pass | Skipped | SELinux not functional in container |
-| pam-hardening | Pass | Pass | Pass | PAM config updated |
-| permissions-hardening | Pass | Pass | Pass | File perms corrected |
-| service-minimisation | Pass | Pass | Pass | Services managed |
-| ssh-hardening | Pass | Pass | Pass | sshd_config hardened |
-
-### Compliance Reports Generated
-
-| Framework | Status |
-|-----------|--------|
-| CIS Benchmark | Generated |
-| STIG | Generated |
-| NIST 800-53 | Generated |
-| PCI-DSS | Generated |
-| HIPAA | Generated |
-| GDPR | Generated |
-
-### Fedora-Specific Notes
-
-1. **Kernel restrictions**: Container already had hardened defaults (`dmesg_restrict=1`, `kptr_restrict=2`).
-2. **Firewalld**: Fedora uses firewalld by default (not ufw).
-3. **SELinux**: Compiled into systemd but not functional in nspawn container.
-
----
-
-## Rocky Linux
-
-**Test Date:** 2026-02-23
-**Environment:** systemd-nspawn container (podman export)
-**Distro:** Rocky Linux 9
-**Binary:** hardener 0.3.3 (musl static build)
-
-### Test Results
-
-```
-Total Tests:  123
-Passed:       123
-Failed:       0
-Skipped:      6 (container environment limitations)
-Pass Rate:    100%
-```
-
-### Test Categories
-
-| Category | Tests | Result |
-|----------|-------|--------|
-| Basic Commands | all | All pass |
-| Scan - All Plugins | 8 | All pass |
-| Scan - Filters & Options | all | All pass |
-| Scan - Output Formats | 4 | All pass |
-| Reports - All Frameworks | 6 | All pass |
-| Reports - All Scenarios | 7 | All pass |
-| Reports - Output Formats | all | All pass |
-| Dry-Run - All Plugins | 8 | All pass |
-| Checkpoint Operations | all | All pass |
-| Daemon Commands | all | All pass (1 skipped: daemon start) |
-| History Commands | 3 | All pass |
-| Systemd Commands | all | 3 skipped (install/status/uninstall) |
-| Apply - Kernel Hardening | all | All pass |
-| Apply - Other Plugins | all | All pass (2 skipped: audit, mac) |
-| Apply --all | 1 | Pass |
-| Rollback | 1 | Pass |
-| Global --format Flag | 3 | All pass |
-| Error Handling | all | All pass |
-| Post-Apply Verification | 2 | All pass |
-| Scan History Persistence | 3 | All pass |
-| History Filtering | 3 | All pass |
-| Plugin Filter Combinations | 4 | All pass |
-| Per-Plugin Lifecycle | all | All pass (skips for audit, mac) |
-| Config File Loading | 2 | All pass |
-| Report Combinations | 2 | All pass |
-| Flag Combinations | 3 | All pass |
-
-### Plugin-Specific Results
-
-| Plugin | Scan | Dry-Run | Apply | Notes |
-|--------|------|---------|-------|-------|
-| audit-hardening | Pass | Pass | Skipped | No kernel audit subsystem in container |
-| firewall-hardening | Pass | Pass | Pass | firewalld working |
-| kernel-hardening | Pass | Pass | Pass | sysctl params applied |
-| mac-hardening | Pass | Pass | Skipped | SELinux not functional in container |
-| pam-hardening | Pass | Pass | Pass | PAM config updated |
-| permissions-hardening | Pass | Pass | Pass | File perms corrected |
-| service-minimisation | Pass | Pass | Pass | Services managed |
-| ssh-hardening | Pass | Pass | Pass | sshd_config hardened |
-
-### Compliance Reports Generated
-
-| Framework | Status |
-|-----------|--------|
-| CIS Benchmark | Generated |
-| STIG | Generated |
-| NIST 800-53 | Generated |
-| PCI-DSS | Generated |
-| HIPAA | Generated |
-| GDPR | Generated |
-
-### Rocky Linux-Specific Notes
-
-1. **RHEL binary compatibility**: Rocky Linux 9 is a 1:1 binary-compatible rebuild of RHEL 9. Validating on Rocky confirms compatibility with RHEL 9, AlmaLinux 9, and CentOS Stream 9.
-2. **Firewalld**: Uses firewalld by default (same as Fedora/RHEL).
-3. **SELinux**: Compiled into systemd but not functional in nspawn container.
-4. **Container creation**: Built via `podman export` from an official Rocky Linux 9 container image.
-
----
-
-## openSUSE
-
-**Test Date:** 2026-02-23
-**Environment:** systemd-nspawn container (zypper bootstrap)
-**Distro:** openSUSE Leap 15.6
-**Binary:** hardener 0.3.3 (musl static build)
-
-### Test Results
-
-```
-Total Tests:  123
-Passed:       123
-Failed:       0
-Skipped:      6 (container environment limitations)
-Pass Rate:    100%
-```
-
-### Test Categories
-
-| Category | Tests | Result |
-|----------|-------|--------|
-| Basic Commands | all | All pass |
-| Scan - All Plugins | 8 | All pass |
-| Scan - Filters & Options | all | All pass |
-| Scan - Output Formats | 4 | All pass |
-| Reports - All Frameworks | 6 | All pass |
-| Reports - All Scenarios | 7 | All pass |
-| Reports - Output Formats | all | All pass |
-| Dry-Run - All Plugins | 8 | All pass |
-| Checkpoint Operations | all | All pass |
-| Daemon Commands | all | All pass (1 skipped: daemon start) |
-| History Commands | 3 | All pass |
-| Systemd Commands | all | 3 skipped (install/status/uninstall) |
-| Apply - Kernel Hardening | all | All pass |
-| Apply - Other Plugins | all | All pass (2 skipped: audit, mac) |
-| Apply --all | 1 | Pass |
-| Rollback | 1 | Pass |
-| Global --format Flag | 3 | All pass |
-| Error Handling | all | All pass |
-| Post-Apply Verification | 2 | All pass |
-| Scan History Persistence | 3 | All pass |
-| History Filtering | 3 | All pass |
-| Plugin Filter Combinations | 4 | All pass |
-| Per-Plugin Lifecycle | all | All pass (skips for audit, mac) |
-| Config File Loading | 2 | All pass |
-| Report Combinations | 2 | All pass |
-| Flag Combinations | 3 | All pass |
-
-### Plugin-Specific Results
-
-| Plugin | Scan | Dry-Run | Apply | Notes |
-|--------|------|---------|-------|-------|
-| audit-hardening | Pass | Pass | Skipped | No kernel audit subsystem in container |
-| firewall-hardening | Pass | Pass | Pass | firewalld working |
-| kernel-hardening | Pass | Pass | Pass | sysctl params applied |
-| mac-hardening | Pass | Pass | Skipped | No AppArmor kernel modules in container |
-| pam-hardening | Pass | Pass | Pass | PAM config updated |
-| permissions-hardening | Pass | Pass | Pass | File perms corrected, but see the note below |
-| service-minimisation | Pass | Pass | Pass | Services managed |
-| ssh-hardening | Pass | Pass | Pass | sshd_config hardened |
-
-**On permissions-hardening, three Passes do not mean every managed path was
-corrected here.** openSUSE holds no `/etc/sudoers`, so before 2026-07-30 the
-plugin reported nothing at all about `sudoers` and apply had nothing to do, which
-is what "Pass" records. `/usr/etc/sudoers` was meanwhile sitting at 0444 against
-a required 0440. `scan` now reports that as a Critical finding, and `apply` still
-passes without correcting it, because the vendor file is never written and the
-remediation is a copy into `/etc` that an operator has to make. On this
-distribution a green apply and an outstanding Critical permission finding are the
-expected, correct combination.
-
-### Compliance Reports Generated
-
-| Framework | Status |
-|-----------|--------|
-| CIS Benchmark | Generated |
-| STIG | Generated |
-| NIST 800-53 | Generated |
-| PCI-DSS | Generated |
-| HIPAA | Generated |
-| GDPR | Generated |
-
-### openSUSE-Specific Notes
-
-1. **Reverse Path Filtering**: openSUSE defaults to `rp_filter=2` (loose mode). Hardener recommends `1` (strict mode) per CIS.
-2. **Firewalld**: openSUSE uses firewalld by default (same as Fedora/RHEL).
-3. **Kernel restrictions**: Container already had some hardened defaults (`dmesg_restrict=1`, `kptr_restrict=2`).
+**Why 12A and 12B come first inside the apply block, and must stay there**, is
+in [Recreate the containers before every `--apply` run](../contributing/testing.md#recreate-the-containers-before-every---apply-run).
 
 ---
 
@@ -1237,7 +619,7 @@ silent, which is the honest answer for a file the host does not have.
 
 To reproduce the full cross-distro validation from scratch:
 
-1. **Set up containers** -- `scripts/containers/create-container.sh <distro>` creates each one, at `/var/lib/machines/<container name>`:
+1. **Set up containers.** `scripts/containers/create-container.sh <distro>` creates each one, at `/var/lib/machines/<container name>`:
    - `sudo ./scripts/containers/create-container.sh arch` (Arch rolling via pacstrap)
    - `sudo ./scripts/containers/create-container.sh debian` (Debian 13 Trixie via debootstrap)
    - `sudo ./scripts/containers/create-container.sh ubuntu` (Ubuntu 24.04 LTS Noble via debootstrap)
@@ -1246,128 +628,52 @@ To reproduce the full cross-distro validation from scratch:
    - `sudo ./scripts/containers/create-container.sh opensuse` (openSUSE Leap 16.0 via podman export)
    - `sudo ./scripts/containers/create-container.sh gentoo` (Gentoo 2.18 systemd stage3 via podman export, then `emerge --getbinpkg`)
 
-   **Recreate rather than reuse.** `--apply` hardens every container it touches
-   and nothing in the suite undoes the audit apply section 15 performs, so a
-   second `--apply` run in the same container cannot ask sections 12A and 12B
-   their question and both will report their precondition broken. Remove first
-   with `sudo ./scripts/containers/create-container.sh <distro> clean
-   --no-confirm`.
+   **Recreate rather than reuse.** Remove first with
+   `sudo ./scripts/containers/create-container.sh <distro> clean --no-confirm`.
+   The reason is in
+   [Recreate the containers before every `--apply` run](../contributing/testing.md#recreate-the-containers-before-every---apply-run).
 
 2. **Build the musl static binary**:
    ```bash
    cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
    ```
-   No copy afterwards; see Build Notes.
+   The standard glibc-linked binary from Arch Linux fails on Debian due to GLIBC
+   version mismatch (Arch has 2.39, Debian 12 has 2.36), so the suite runs a
+   statically-linked musl binary, which on an Arch host requires the musl
+   package. The musl binary is ~16MB and works across all glibc versions. **No
+   copy into `target/release/` is needed**: the runner resolves the target
+   directory through `resolve_target_dir` and prefers the musl artefact of its
+   own accord.
 
 3. **Run the cross-distro test suite**:
    ```bash
    sudo ./scripts/test/run-cross-distro-tests.sh --apply --booted
    ```
 
-4. **Review results** -- The runner writes `test-results/summary.txt` and a per-distro `test-results/<distro>.log`, and prints the same table to stdout.
+4. **Review results.** The runner writes `test-results/summary.txt` and a per-distro `test-results/<distro>.log`, and prints the same table to stdout.
 
 ---
 
-## GUI Testing (Web UI -- Playwright)
+## GUI Testing (Web UI, Playwright)
 
 In addition to CLI testing, the Web UI is validated with Playwright across all
 seven distributions.
 
-> **The current reading is not in this section.** It is the row marked
-> current in the Reading table below. This callout named the 2026-08-21 run
-> until 2026-12-20, although the table had marked a later row current since
-> 2026-09-03. That run read **165 of 165 on every distribution**, none failed,
-> none skipped, none flaky, 3.7 to 4.7 minutes each, 44 screenshots each, one
-> worker and no name filter. **The containers were not recreated for it.** All six were created on
-> 2026-08-19 between 21:53 and 22:00 and have been reused since, read from
-> their directory birth times; `run-gui-tests.sh` permits this because it only
-> checks that a container exists and skips when one does not, recreation being
-> a separate manual step.
->
-> **The two contrast routes that first open a modal landed the same day**, with
-> `rollback_mode=partial`, the fixture flag they turned out to need. Every
-> prediction `04930f71` made is now measured rather than computed:
-> `.restore-error` 5.91 to 13.68 against a predicted 5.91 to 13.68,
-> `.restore-warn .restore-error` 5.55 to 15.02 against 5.55 to 15.02, and
-> `.exception-modal .modal-error` 5.02 to 8.33 against 5.00 to 8.32. Arch and
-> openSUSE agree to the digit on all five dark-theme readings.
->
-> **The first run of those routes was GREEN while measuring the wrong thing.**
-> It collected fourteen `.restore-error` pairings and `--color-critical-bright`
-> was in none of them, both default instances being overridden by a more
-> specific rule; the rule's own colour renders only when a file or reload fails,
-> which the all-success fixture never produced. `MUST_REACH` asks whether a
-> selector was measured, not which rule won the cascade for it, so it could not
-> have caught this. Detail in `docs/reference/what-is-not-proven.md`.
->
-> **The suite grew by seven without a single new `test()` call site**, which is
-> the one shape `validate_cross_document_facts.py` documents itself as unable
-> to see. The theme sweep gained a sixth state, so seven cases appeared inside
-> a site that already existed, and the call-site count stayed at 117 while the
-> case count moved 158 to 165. The validator was green throughout, against
-> documents that all said 158. It is registered against the row below marked
-> **current**, so that row is what turns them red, and nothing in the tree
-> could have turned the row itself red.
->
-> **A six-distribution run earlier the same day was not green**, and it is
-> kept in the Reading table rather than dropped: 157 of 157 on five and one
-> failure on openSUSE, which was not an openSUSE fault but a race the other
-> five won. Everything below is either
-> infrastructure read off the tree or a dated record kept for its failure
-> analysis.
->
-> **The 156 was a declaration for one day and is now a result.** `T-FLEET-10`
-> and `T-SCHED-07` were written on 2026-08-18 and could not be run when they
-> were written, so every site carrying the figure said which kind of number it
-> was until this run. Both executed and both passed on all six. The distinction
-> is kept in this paragraph rather than deleted, because it is the one a reader
-> needs the next time a case is added between runs.
->
-> This block previously claimed the last run was 2026-06-29 and that the suite
-> had not been re-run since the desktop redesign. Both were true when written
-> and neither is now, which is the hazard of a second place to record one fact:
-> the Summary was corrected and this copy was not.
+> **The current reading is the row marked current in the Reading table below.**
+> Everything else in this section is infrastructure read off the tree or a
+> dated record kept for its failure analysis.
 
 ### Summary
 
-| Distribution | Family | Version | Test Date | Tests | Pass | Fail | Status |
-|--------------|--------|---------|-----------|-------|------|------|--------|
-| Arch Linux | Arch | Rolling | 2026-02-23 | 84 | 84 | 0 | VALIDATED (v0.3.3 baseline) |
-| Debian | Debian | 12 (Bookworm) | 2026-02-23 | 84 | 84 | 0 | VALIDATED (v0.3.3 baseline) |
-| Fedora | Red Hat | 41 | 2026-02-23 | 84 | 84 | 0 | VALIDATED (v0.3.3 baseline) |
-| Rocky Linux | Red Hat | 9 | 2026-02-23 | 84 | 84 | 0 | VALIDATED (v0.3.3 baseline) |
-| openSUSE | SUSE | Leap 15.6 | 2026-02-23 | 84 | 84 | 0 | VALIDATED (v0.3.3 baseline) |
-
-The suite has grown since that baseline, and has since been rewritten. Every
-figure in the table above is superseded by the reading in the Reading table
-below, which is **187 of 187 on all seven distributions** on 2026-12-20.
-Restating the number here rather than only pointing at it is deliberate, and so
-is holding it to the collection count: a pointer that cannot go stale is a
-pointer nothing checks.
-
-This site and the current Reading row have now stood red twice in one day, at
-166 against a tree of 168 and then at 168 against a tree of 171, each time for
-the hours between the specs being written and the sweep that ran them. **Neither
-number was edited while it stood**, and both times the run cleared it, which is
-the only thing that can.
-
-This sentence named the 2026-08-16 reading of 154 until 2026-08-19. Summary had
-recorded the later reading on 2026-08-18, so the pointer stood stale for a day:
-the number it carried was a correct reading and the **pointer** to it was what
-went stale, which is the harder half of this class to see. **It happened again
-immediately**: the 2026-08-19 fix moved the number 154 to 156 and carried the
-`[Summary](#summary)` link over untouched, so from 2026-08-20 the sentence
-named 156 while the suite read 157, and the link itself was ambiguous, two
-headings in this file being named Summary. It resolved to the CLI one at the
-top, whose GUI figure is 134. **The link is now gone rather than repointed**,
-because the table it means sits directly below the sentence. None of the
+Every earlier figure is superseded by the row marked current below, which is
+**187 of 187 on all seven distributions** on 2026-12-20. None of the
 intermediate figures is comparable to it or to each other, because the specs
 were rewritten between several of them, so the numbers count different tests
 rather than measuring growth:
 
 | Reading | Tests | Distributions | Standing |
 |---------|-------|---------------|----------|
-| 2026-02-23 | 84 | 5 | v0.3.3 baseline, table above |
+| 2026-02-23 | 84 | 5 | v0.3.3 baseline, in the [archive](../plans/archive/2026-12-20-distribution-validation-history.md) |
 | 2026-06-29 | 113 | 5 | superseded, specs rewritten after it |
 | 2026-08-08 | 114 | 6 | superseded, [below](#gui-test-suite-2026-08-08) |
 | 2026-08-09 | 121 | Fedora only | superseded, never a six-distribution reading |
@@ -1377,7 +683,7 @@ rather than measuring growth:
 | 2026-08-16 | 154 | 6 | superseded, against `5b715039` |
 | 2026-08-18 | 156 | 6 | superseded, against `653b4ff1` |
 | 2026-08-20 | 157 | 6 | superseded, against `2bc8bd76` |
-| 2026-08-21 | 157 | 6 | **not green**: 5 distributions passed, openSUSE failed T-SCHED-07. Not an openSUSE fault - a load racing an edit, which the other five happened to win |
+| 2026-08-21 | 157 | 6 | **not green**: 5 distributions passed, openSUSE failed T-SCHED-07. Not an openSUSE fault, but a load racing an edit, which the other five happened to win |
 | 2026-08-21 | 158 | 6 | superseded, taken twice at this count: once after the fix for that race and the test that pins it, and again after the fleet-apply fixture gained a failing host, which the nine `T-FAPPLY` cases read |
 | 2026-08-21 | 165 | 6 | superseded, 3.7 to 4.7 minutes each and 44 screenshots each. The theme sweep gained a sixth state, the rollback modal, so the whole modal surface is now captured in all seven themes instead of in one as a by-product of `T-DIVG-03`'s geometry check. **Seven cases from no new call site**: the count below stayed at 117 and every document said 158 with the validator green |
 | 2026-08-21 | 165 | 6 | superseded, against the two contrast routes that first open a MODAL and the `rollback_mode=partial` fixture they needed. Five distributions green in one sweep; openSUSE failed `T-FIND-10` on a 30 s `waitForApp` timeout and passed on a re-run at 165. **Kept rather than dropped, and it was NOT a distribution fault**: the identical `beforeEach` succeeded 24 times in that same file, run and container, with `T-FIND-09` and `T-FIND-11` passing either side of it in 2.6 s and 1.7 s. A real fault in a shared hook fails all 25. openSUSE took 5.6 minutes here against 4.7 in the sweep before, so it is load |
@@ -1385,10 +691,10 @@ rather than measuring growth:
 | 2026-08-27 | 168 | 6 | superseded, against `b3caf49f`, the first execution of `T-HIST-14` and `T-HIST-15`. 44 screenshots each. **Debian needed one re-run**: `T-HIST-15` timed out in the shared `beforeEach` at 30 s waiting for `getByRole('main')`, with the page still on the WASM `Loading...` splash, so its own assertions never ran. The other five passed that spec, and the other twelve History specs passed on Debian through the identical hook, which is what says cold-start timing rather than a defect. Re-run alone: 168 of 168 |
 | 2026-08-27 | 171 | 6 | superseded, the first execution of `T-CONF-11`, `T-CONF-12` and `T-CONF-13`. All six green in one sweep with no re-run, 4.5 to 6.5 minutes each and 44 screenshots each. **Every log reports `624ce1a7` while the tree was at `25700268`**, and that is right rather than stale: the bundle is compiled from the working tree and stamps the last commit that existed when `trunk build` ran, which here was before the commit the same tree became. The `hardener-ui`, `styles.css` and `hardener-types` edits under test were all in the bundle; the only thing that changed after the build was documentation. Read the stamp as "which sources", not "which commit". The three new cases are what make the picker's warning observable at all: inverting the condition that decides it compiles and left every Rust test green |
 | 2026-08-29 | 175 | 6 | superseded, against `6126bb42`. The first execution of `T-FIND-13`, `T-FIND-14`, `T-CONF-14` and `T-CONF-15`, all four authored the same day for two defects the suite could not previously see. All six green in one sweep with no re-run, 4.2 to 5.3 minutes each, every log stamping `6126bb42`. **The two T-FIND cases assert a notice the theme sweep had been screenshotting happily while it did not exist**, which is the difference between capturing a view and checking it. The two T-CONF cases need `?preview_mode=blocked`, a fixture added with them: the default stages changes, so the zero-change summary was unreachable and went unasserted while telling an operator with nine findings that the host was already compliant |
-| 2026-08-30 | 176 | 6 | superseded, for the wizard's privileged-preview fix (`a2cc4039`; the openSUSE leg re-ran at `4e132d8f`, a lockfile-and-audit-only delta). The first execution of `T-CONF-16`, and the first sweep of the reworded `T-CONF-14`/`T-CONF-15`, which now assert the preview escalates rather than that it does not. Five distributions green in one sweep at 4.5 minutes each; **openSUSE ran separately forty minutes later and is a full reading, not a retry of a test failure**: `cdn.opensuse.org` served 503 for the Leap 16.0 repository throughout, zypper could install nothing, and the font probe refused to start a suite that could not draw a letter. The repair was not the obvious one: the container's `openSUSE:*` repos are materialised by a local RIS service (`services.d/openSUSE.service`, index under `/usr/share/zypp/local/service/openSUSE`) whose index carries the CDN URLs, so editing `repos.d` is silently reverted by the next service auto-refresh, mid-session, between one zypper command and the next. Durable fix: disable the service, re-enable the repos, repoint at a healthy mirror, refresh. The leg then passed 176 of 176 in 5.4 minutes. Two traps worth naming: a leg that never started still reports the previous run's 44 screenshots (Playwright clears `outputDir` only when it runs), and the bundle stamps `44def90a` because trunk built before the commit the same tree became -  the documented "read the stamp as which sources" precedent |
-| 2026-08-30 | 177 | 6 | superseded, for the skip channel (`b607825e`). The first execution of the skip-marker notice test, which splits "skipped by configuration" from "produced no result" on the `?skip_marker=1` fixture. Containers recreated first per the recreate-then-measure rule, and the CLI suites read 117 of 117 on all six before the GUI half. **The first GUI invocation refused to run**: the stale-dist guard caught that a doc-comment edit to `utils/mod.rs` postdated the bundle, so the CLI readings stand from that run while the GUI legs re-ran after a rebuild - the guard refusing on any source change rather than judging which changes matter is the right side to err on. All six green, 4.6 to 5.4 minutes each, 44 screenshots each, every log stamping `b607825e`. **The new test was authored as T-FIND-13 and renamed T-FIND-15 after the sweep**: the id was already taken by 2026-08-29's notice test, Playwright does not enforce uniqueness, and the green run proved nothing about the collision. A title-only rename the recorded reading still describes |
-| 2026-09-03 | 187 | 6 | superseded, for the console redesign (`feat/gui-console`, bundle stamping `5c5c712b`). The first execution of `T-DASH-12` (the Dashboard area map's eight tiles and the kernel tile's band). **The first sweep found two defects on arch and was then interrupted**: `T-DASH-05` timed out because at the suite's 1280x720 viewport the activity link sat below the fold inside a scroll box the viewport-capped page had squeezed to zero height once the area map made the Dashboard taller than the window, and `T-CONTRAST` on Daywatch read the theme select's visually hidden label at 1.70:1, dark ink on the ink rail. rhel completed on that bundle at 185 of 187 with exactly those two. Both fixed in `c4669a3d` (the Dashboard grows with its content and the main pane scrolls; the label wears `--ink-muted`); the re-run was green on all six in one sweep, 4.8 to 6.7 minutes each, 44 screenshots each, no re-run. Containers were not recreated for this run |
+| 2026-08-30 | 176 | 6 | superseded, for the wizard's privileged-preview fix (`a2cc4039`; the openSUSE leg re-ran at `4e132d8f`, a lockfile-and-audit-only delta). The first execution of `T-CONF-16`, and the first sweep of the reworded `T-CONF-14`/`T-CONF-15`, which now assert the preview escalates rather than that it does not. Five distributions green in one sweep at 4.5 minutes each; **openSUSE ran separately forty minutes later and is a full reading, not a retry of a test failure**: `cdn.opensuse.org` served 503 for the Leap 16.0 repository throughout, zypper could install nothing, and the font probe refused to start a suite that could not draw a letter. The repair was not the obvious one: the container's `openSUSE:*` repos are materialised by a local RIS service (`services.d/openSUSE.service`, index under `/usr/share/zypp/local/service/openSUSE`) whose index carries the CDN URLs, so editing `repos.d` is silently reverted by the next service auto-refresh, mid-session, between one zypper command and the next. Durable fix: disable the service, re-enable the repos, repoint at a healthy mirror, refresh. The leg then passed 176 of 176 in 5.4 minutes. Two traps worth naming: a leg that never started still reports the previous run's 44 screenshots (Playwright clears `outputDir` only when it runs), and the bundle stamps `44def90a` because trunk built before the commit the same tree became, the documented "read the stamp as which sources" precedent |
+| 2026-08-30 | 177 | 6 | superseded, for the skip channel (`b607825e`). The first execution of the skip-marker notice test, which splits "skipped by configuration" from "produced no result" on the `?skip_marker=1` fixture. Containers recreated first per the recreate-then-measure rule, and the CLI suites read 117 of 117 on all six before the GUI half. **The first GUI invocation refused to run**: the stale-dist guard caught that a doc-comment edit to `utils/mod.rs` postdated the bundle, so the CLI readings stand from that run while the GUI legs re-ran after a rebuild. The guard refusing on any source change rather than judging which changes matter is the right side to err on. All six green, 4.6 to 5.4 minutes each, 44 screenshots each, every log stamping `b607825e`. **The new test was authored as T-FIND-13 and renamed T-FIND-15 after the sweep**: the id was already taken by 2026-08-29's notice test, Playwright does not enforce uniqueness, and the green run proved nothing about the collision. A title-only rename the recorded reading still describes |
 | 2026-09-02 | 186 | 6 | superseded, for the rollback modal's lifecycle coverage (T-RBM-01..09, `faf0264e`, run at the #179 head with the bundle stamping `ce776d84`). **The first sweep read 185 of 186 on all six distributions**: T-RBM-04 failed everywhere with `window.__releaseRollback is not a function`, because the mock sleeps 150-350 ms before the `hold` arm installs the release function while the Restoring stage renders on the click, so the test called the release inside the sleep. An authoring error, the component behaved; fixed by waiting on the function (`08a59e56`), and the full serial sweep re-ran green on all six, 4.5 to 5.7 minutes each, 44 screenshots each. The eight other T-RBM cases passed first time. Containers were not recreated for this run (created 2026-08-31); the CLI suites were not run |
+| 2026-09-03 | 187 | 6 | superseded, for the console redesign (`feat/gui-console`, bundle stamping `5c5c712b`). The first execution of `T-DASH-12` (the Dashboard area map's eight tiles and the kernel tile's band). **The first sweep found two defects on arch and was then interrupted**: `T-DASH-05` timed out because at the suite's 1280x720 viewport the activity link sat below the fold inside a scroll box the viewport-capped page had squeezed to zero height once the area map made the Dashboard taller than the window, and `T-CONTRAST` on Daywatch read the theme select's visually hidden label at 1.70:1, dark ink on the ink rail. rhel completed on that bundle at 185 of 187 with exactly those two. Both fixed in `c4669a3d` (the Dashboard grows with its content and the main pane scrolls; the label wears `--ink-muted`); the re-run was green on all six in one sweep, 4.8 to 6.7 minutes each, 44 screenshots each, no re-run. Containers were not recreated for this run |
 | 2026-12-20 | 187 | 7 | superseded, the first with Gentoo in `DISTRO_ORDER`, against `8c897c2c`, every container recreated first by `release-readiness-root.sh`. All seven green in one sweep with no re-run, 4.1 to 4.4 minutes each and 44 screenshots each. The first sweep on Playwright 1.61.1, pinned there because 1.58.2 hangs unpacking its browser under Node 26, which Gentoo and Arch ship, and 1.62 and later refuse Node 18, which Ubuntu 24.04 ships. Gentoo has no prebuilt Chromium and runs on Playwright's own |
 | 2026-12-20 | 187 | 7 | superseded, the v1.11.0 release run against `6851005e`, every container recreated first. All seven green, 3.9 to 4.3 minutes each and 44 screenshots each, on Playwright 1.61.1. Run alone with `--only gui` after the first invocation refused a bundle older than `crates/hardener-types/src` |
 | **2026-12-20** | **187** | **7** | **current**, the v1.11.1 release run against `dbf67f7b`, every container recreated first, in the same invocation as the other five suites. All seven green, 3.8 to 4.2 minutes each and 44 screenshots each, on Playwright 1.61.1. |
@@ -1441,9 +747,9 @@ pointed somewhere other than its cause:
 ### Test Infrastructure
 
 - **Virtual Display**: none. Xvfb was removed rather than repaired: the config sets `headless: true`, and Fedora's `headless_shell` cannot talk to X at all yet ran the suite, which is the proof that no display was ever wanted. A **font** is required instead, and `require_a_font` refuses to start without one
-- **SPA Server**: `gui-tests/spa-server.py` -- Python HTTP server on port 8787 with client-side routing support (all non-file paths return `index.html`)
+- **SPA Server**: `gui-tests/spa-server.py`, a Python HTTP server on port 8787 with client-side routing support (all non-file paths return `index.html`)
 - **Test Index Generation**: `scripts/test/gui/gui-test-inner.sh` dynamically generates the served `index.html` at test-time by reading `dist/index.html`, stripping SRI `integrity` attributes, and injecting `<script src="/tauri-mock.js"></script>` before the first `<script type="module">` tag
-- **Tauri IPC Mock**: `gui-tests/tauri-mock.js` -- JavaScript mock of `window.__TAURI__` injected before WASM loads, covering 34 IPC commands: `add_policy_exception`, `connect_remote`, `create_checkpoint`, `delete_checkpoint`, `delete_remote_host`, `disconnect_remote`, `export_compliance_report`, `export_report`, `generate_compliance_report`, `get_checkpoint_detail`, `get_checkpoints`, `get_host_history`, `get_latest_scan`, `get_scan_history`, `get_scan_session`, `get_scheduler_config`, `list_plugins`, `list_remote_hosts`, `pick_config_file`, `remove_policy_exception`, `run_apply`, `run_apply_dry_run`, `run_fleet_apply`, `run_fleet_rollback`, `run_fleet_scan`, `run_remote_scan`, `run_rollback`, `run_scan`, `run_scan_filtered`, `run_scan_with_options`, `save_remote_host`, `save_scheduler_config`, `test_notification`, `validate_config`. Counted off the mock's `case` labels, not maintained by hand; the two that were missing from this list until 2026-08-16, `add_policy_exception` and `remove_policy_exception`, had been in the mock since the exception controls landed. **This set is not `src-tauri/build.rs`'s `COMMANDS`, and should not be read as it:** the mock answers what the frontend calls, so it carries `run_scan_filtered`, `run_scan_with_options` and `export_report`, which are not registered commands, and omits `run_deep_scan`. Registered set: 32, mock set: 34, overlap 31. `get_host_history` was the second omission until 2026-08-18 and was the asymmetric one: `run_deep_scan` sits behind a button no spec clicks and both its call sites `match` on the result, while `get_host_history` fires on every fleet row expand and its rejection was swallowed. That asymmetry, and what is still owed on the one now answered, is analysed in [what-is-not-proven.md](what-is-not-proven.md#does-any-of-this-cover-the-desktop-application) rather than restated here
+- **Tauri IPC Mock**: `gui-tests/tauri-mock.js`, a JavaScript mock of `window.__TAURI__` injected before WASM loads, covering 34 IPC commands: `add_policy_exception`, `connect_remote`, `create_checkpoint`, `delete_checkpoint`, `delete_remote_host`, `disconnect_remote`, `export_compliance_report`, `export_report`, `generate_compliance_report`, `get_checkpoint_detail`, `get_checkpoints`, `get_host_history`, `get_latest_scan`, `get_scan_history`, `get_scan_session`, `get_scheduler_config`, `list_plugins`, `list_remote_hosts`, `pick_config_file`, `remove_policy_exception`, `run_apply`, `run_apply_dry_run`, `run_fleet_apply`, `run_fleet_rollback`, `run_fleet_scan`, `run_remote_scan`, `run_rollback`, `run_scan`, `run_scan_filtered`, `run_scan_with_options`, `save_remote_host`, `save_scheduler_config`, `test_notification`, `validate_config`. Counted off the mock's `case` labels, not maintained by hand; the two that were missing from this list until 2026-08-16, `add_policy_exception` and `remove_policy_exception`, had been in the mock since the exception controls landed. **This set is not `src-tauri/build.rs`'s `COMMANDS`, and should not be read as it:** the mock answers what the frontend calls, so it carries `run_scan_filtered`, `run_scan_with_options` and `export_report`, which are not registered commands, and omits `run_deep_scan`. Registered set: 32, mock set: 34, overlap 31. `get_host_history` was the second omission until 2026-08-18 and was the asymmetric one: `run_deep_scan` sits behind a button no spec clicks and both its call sites `match` on the result, while `get_host_history` fires on every fleet row expand and its rejection was swallowed. That asymmetry, and what is still owed on the one now answered, is analysed in [what-is-not-proven.md](what-is-not-proven.md#does-any-of-this-cover-the-desktop-application) rather than restated here
 - **Browser**: System Chromium auto-detected per distribution (no bundled browser)
 - **Test Runner**: Playwright (npm) with `gui-tests/playwright.config.js`
 
@@ -1474,17 +780,9 @@ and was left standing rather than edited away**, because a Reading row records
 what a run did and not what the tree holds; the only thing that could clear it
 was a run.
 
-**All three line numbers were stale when this paragraph was rewritten**, and
-only one of them by the change that prompted the rewrite. The sweep genuinely
-moved from 152 to 200, but `contrast.spec.js` was named at 364 while its site
-sat at 551 and `hardening.spec.js` at 470 while its site sat at 464, both
-displaced by edits elsewhere in their own files that never touched the sites.
-A line number is the one kind of cross-reference that goes wrong without anyone
-editing the thing it names, and nothing checks these three.
-
 | Spec | Test IDs | Tests | Description |
 |------|----------|-------|-------------|
-| `themes.spec.js` | T-THEME-01..09 | 9 + 42 | All seven themes verified. The 42 screenshot tests are generated as 6 states x 7 themes. The sixth state is the rollback modal, added 2026-08-21 so that `.modal` is captured in every theme rather than in one: it had been shot only as a by-product of `T-DIVG-03`'s geometry check, which parameterises over viewport width and not over theme, so sentinel - where `.restore-error` read 3.25 before `04930f71` - had no modal shot at any width. Each state applies its own theme rather than the loop applying one afterwards, because `.modal-backdrop` covers the theme selector once a modal is open |
+| `themes.spec.js` | T-THEME-01..09 | 9 + 42 | All seven themes verified. The 42 screenshot tests are generated as 6 states x 7 themes. The sixth state is the rollback modal, added 2026-08-21 so that `.modal` is captured in every theme rather than in one: it had been shot only as a by-product of `T-DIVG-03`'s geometry check, which parameterises over viewport width and not over theme, so sentinel, where `.restore-error` read 3.25 before `04930f71`, had no modal shot at any width. Each state applies its own theme rather than the loop applying one afterwards, because `.modal-backdrop` covers the theme selector once a modal is open |
 | `hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..15, T-APPLY-01..04, T-DIVG-01..05 | 37 | Profiles, plugin toggles, preview, cancel; a blocked preview's summary and a cancelled password prompt; checkpoints, rollback, signature verification, unread sources, another host's checkpoints and an unreadable detail; the config picker's apply-tier warning and its dialog failure; what an executed apply produces; the rollback modal's divergence section. T-DIVG-03 runs once per viewport width, so this spec has 36 ids over 37 tests, and T-HIST-07..10 do not exist. This row read 29 with ids to T-HIST-13 while the file held 31, because adding a test moves a total the validator checks and a per-spec row it does not |
 | `rollback-modal.spec.js` | T-RBM-01..09 | 9 | The rollback modal's lifecycle around the divergence section T-DIVG covers: the Confirm preview and its kinds, Cancel proven not to have run anything (the mock's call log), the unreadable-preview arm, the Restoring stage with Escape held inert by `rollback_mode=hold`, the auth-cancel return, the hard-error banner, the reload section the mock never returned before 2026-09-01 (`#[serde(default)]` read its absence as empty), the `reloads_ok()` half of the header predicate posed by `rollback_mode=reload_failed`, and Done dismissing into a live history section. Authored 2026-09-01, first executed 2026-09-02 |
 | `analysis.spec.js` | T-FIND-01..15, T-COMP-01..08, T-EXC-01..05 | 28 | Findings grouping and detail expander, the plugins that produced no result and a plugin skipped by configuration, framework selection, report generation, the per-finding accept/remove exception controls |
@@ -1492,7 +790,7 @@ editing the thing it names, and nothing checks these three.
 | `fleet.spec.js` | T-FLEET-01..11 | 11 | Fleet scan view, per-host results, row expander, delete confirmation, the expanded host's persisted history rail |
 | `fleet-apply.spec.js` | T-FAPPLY-01..09 | 9 | Fleet Apply mode toggle, selection, confirm modal |
 | `settings.spec.js` | T-SET-01..08 | 8 | Settings page |
-| `contrast.spec.js` | T-CONTRAST | 7 | One case per theme over the computed cascade (#158). Carries two vacuity guards, because a sweep that collects nothing would otherwise pass: a floor on pairings measured, and since 2026-08-20 a separate one on partly-translucent fills, which the colour-only rules would otherwise clear on their behalf. **13 routes**, 11 of which need a state the default fixture does not produce: a scan, an apply under `apply_mode=mixed`, a failed export under `error_mode=export`, a fleet scan with the failing host expanded and the same host left open across a scan that fails it, three states of the fleet apply page, and a scan held mid-flight. The count in this cell said five until 2026-08-21, having gone stale twice while routes were added, and is registered in `validate_cross_document_facts.py` as of 2026-08-21 so that it cannot go stale a third time; the routes themselves are guarded by `MUST_REACH`. Several exist solely to render one rule: `.partial-row-badge-failed` and `.status-error` are the only rules in the stylesheet putting real text over a translucent fill, `.severity_low` is text on exactly one of its two call sites, and the fleet apply pair was added because `.host-row-error` has a second caller on a page nothing had ever loaded. Two of them, added 2026-08-21, are the first that open a MODAL: no route ever had, which is why `.restore-error` and `.exception-modal .modal-error` could fail WCAG permanently in five themes each with both checks silent. They are the only routes carrying a `scope`, confining the sweep to `.modal`, because `.modal-backdrop` is an overlay rather than an ancestor and the page behind an open dialog would otherwise be measured as though undimmed - a false pass, since compositing rgba(0, 0, 0, .5) over text and fill alike makes the rendered contrast worse than the computed number |
+| `contrast.spec.js` | T-CONTRAST | 7 | One case per theme over the computed cascade (#158). Carries two vacuity guards, because a sweep that collects nothing would otherwise pass: a floor on pairings measured, and since 2026-08-20 a separate one on partly-translucent fills, which the colour-only rules would otherwise clear on their behalf. **13 routes**, 11 of which need a state the default fixture does not produce: a scan, an apply under `apply_mode=mixed`, a failed export under `error_mode=export`, a fleet scan with the failing host expanded and the same host left open across a scan that fails it, three states of the fleet apply page, and a scan held mid-flight. The count in this cell said five until 2026-08-21, having gone stale twice while routes were added, and is registered in `validate_cross_document_facts.py` as of 2026-08-21 so that it cannot go stale a third time; the routes themselves are guarded by `MUST_REACH`. Several exist solely to render one rule: `.partial-row-badge-failed` and `.status-error` are the only rules in the stylesheet putting real text over a translucent fill, `.severity_low` is text on exactly one of its two call sites, and the fleet apply pair was added because `.host-row-error` has a second caller on a page nothing had ever loaded. Two of them, added 2026-08-21, are the first that open a MODAL: no route ever had, which is why `.restore-error` and `.exception-modal .modal-error` could fail WCAG permanently in five themes each with both checks silent. They are the only routes carrying a `scope`, confining the sweep to `.modal`, because `.modal-backdrop` is an overlay rather than an ancestor and the page behind an open dialog would otherwise be measured as though undimmed. That is a false pass, since compositing rgba(0, 0, 0, .5) over text and fill alike makes the rendered contrast worse than the computed number |
 | `scheduler.spec.js` | T-SCHED-01..08 | 8 | Scheduler and notification configuration, the two notes that appear only while scheduled scanning is off, and that nothing on the page is editable before the config it is made of has arrived |
 | `errors.spec.js` | T-ERR-01..04 | 4 | Scan/apply/checkpoint errors, dismiss |
 | `remote.spec.js` | T-REMOTE-01..03 | 3 | The `/remote` redirect, the saved host list, the Add Host form |
