@@ -772,7 +772,9 @@ async fn min_days_enforceable(ctx: &Context) -> Option<bool> {
 ///
 /// Shaped like [`module_absent_finding`], because it is the same defect: a
 /// value written into a file that nothing on this host will ever read. The
-/// remediation cannot be "set it correctly", since it already is set correctly.
+/// remediation cannot be "set it correctly": apply writes the value like any
+/// other, and it still reaches no account. Raised before the file is read, so
+/// nothing here may say what the file holds.
 fn min_days_unenforceable_finding(directive: &PamDirective) -> Finding {
     Finding {
         finding_id: format!("pam-{}", directive.pam_directive_name),
@@ -791,7 +793,8 @@ fn min_days_unenforceable_finding(directive: &PamDirective) -> Finding {
         finding_recommended_value: directive.pam_secure_value.to_string(),
         finding_remediation_steps: vec![
             "This is a property of the distribution's shadow build, not of the configuration: \
-             the value in /etc/login.defs is already correct and is left in place"
+             apply writes the recommended value to /etc/login.defs like any other, and no \
+             account receives it"
                 .to_string(),
             "Confirm with `chage --help`, which offers no -m/--mindays on an affected host"
                 .to_string(),
@@ -803,8 +806,7 @@ fn min_days_unenforceable_finding(directive: &PamDirective) -> Finding {
         finding_title: format!("PAM setting not enforced: {}", directive.pam_directive_name),
         finding_compliance: get_pam_compliance_mappings(directive.pam_directive_name),
         // Never excepted: an exception documents a value the operator
-        // accepts, and this is not about the value. The value is already
-        // correct.
+        // accepts, and this is not about the value.
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
     }

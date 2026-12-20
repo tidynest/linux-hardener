@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turns automatic updates on. On Arch and openSUSE the automatic updates
   check is a manual item. The findings map to no compliance control yet.
   Exceptions go under `[updates.exceptions]`, keyed by the finding id.
+- **The updates plugin reads Portage on Gentoo.** Gentoo was refused as an
+  unsupported distribution, so all three checks were unchecked. Pending
+  security updates are now the GLSAs that `glsa-check` finds affecting the
+  host, and the age of the package lists is the snapshot time of the Portage
+  tree. `glsa-check` answers "not affected" when it has no advisories to
+  check, so a repository holding none is reported as unchecked and not as
+  clean. Automatic updates are a manual item, because Gentoo ships no
+  unattended upgrade. Only the ID `gentoo` is accepted; derivatives that set
+  their own ID are not. No test suite runs on Gentoo yet.
 - **The PAM plugin manages pam_passwdqc where it replaces pam_pwquality
   (#200).** Gentoo loads pam_passwdqc by default, so the pwquality settings
   were reported as "not loaded" there and neither password policy changed
@@ -189,9 +198,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `hardener-state` and `hardener-compliance` were declared and then named by
   path in the four manifests that use them, which now take the workspace
   entry like the other internal crates. No built crate changes.
+- **The execution context no longer reads the local host's identity.**
+  Every context took the distribution, hostname and kernel version from the
+  machine running the tool, even when it scanned a remote host over SSH, and
+  nothing ever read them. The struct holding them is removed, along with the
+  `hostname` dependency of `hardener-core`.
 
 ### Fixed
 
+- **A single-quoted `/etc/os-release` is read correctly.** os-release(5)
+  allows single quotes, and Gentoo writes every value in them, but only
+  double quotes were removed, so Gentoo's ID was read as `'gentoo'` with the
+  quotes and the updates plugin said `Distribution ''gentoo'' is not
+  supported`. Any distribution spelled that way was refused the same way,
+  including one on the supported list. Values are now unquoted as the
+  manual describes, escapes included. The cross-distribution suite and the
+  nftables fixture had the same bug in shell and are fixed too.
+- **The `PASS_MIN_DAYS` "not enforced" finding no longer says the value is
+  already correct.** It is raised before `/etc/login.defs` is read, and on a
+  stock Gentoo host the file has no `PASS_MIN_DAYS` line, so the sentence was
+  false until `apply` had run. It now says what `apply` does.
 - **The packaged example config named a password policy that no longer
   exists.** `config.toml.example` still called the default policy
   `"benchmark"`, the name it had before it became `"classic"`. The line is a
@@ -8829,4 +8855,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [0.2.0]: https://github.com/tidynest/linux-hardener/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tidynest/linux-hardener/releases/tag/v0.1.0
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20

@@ -570,16 +570,18 @@ test_reports_all_frameworks() {
 
 # The value of one os-release field, unquoted, or the empty string.
 #
-# The quotes are stripped rather than matched: os-release quotes some values and
-# leaves others bare, and both spellings are legal in the same file, so
-# `ID="rocky"` and `ID=arch` have to read alike. `grep -m1` because a field is
-# single-valued and a second line naming it would otherwise be folded into the
-# answer.
+# os-release quotes some values and leaves others bare, and os-release(5) allows
+# single quotes as well as double, so `ID="rocky"`, `ID='rocky'` and `ID=rocky`
+# have to read alike. One matching pair is removed, the way the binary's own
+# parser does it; stripping only double quotes read Gentoo's `ID='gentoo'` with
+# its quotes. `grep -m1` because a field is single-valued and a second line
+# naming it would otherwise be folded into the answer.
 os_release_field() {
     local line
     line="$(grep -m1 "^$2=" "$1" 2>/dev/null)" || return 0
     line="${line#*=}"
-    printf '%s' "${line//\"/}"
+    [[ $line == \"*\" || $line == \'*\' ]] && line="${line:1:${#line}-2}"
+    printf '%s' "$line"
 }
 
 # Which compliance profile this host's os-release warrants, as one word.
@@ -2405,6 +2407,12 @@ LISTING
     printf 'ID=fedora\nVERSION_ID=42\n' > "$workdir/os-release-fedora"
     printf 'ID=arch\nBUILD_ID=rolling\n' > "$workdir/os-release-arch"
     printf 'PRETTY_NAME="A distribution that names no ID"\n' > "$workdir/os-release-nameless"
+    # Gentoo single-quotes every value, which os-release(5) allows. The rocky
+    # fixture spelled the same way is the one that can fail: a reader that
+    # strips only double quotes reads the ID as 'rocky' with its quotes and
+    # lands on generic, which the gentoo row alone would never notice.
+    printf "ID='gentoo'\nVERSION_ID='2.18'\n" > "$workdir/os-release-gentoo"
+    printf "ID='rocky'\nVERSION_ID='10.0'\n" > "$workdir/os-release-rocky10-single"
 
     check_eq "$(report_profile_of "$workdir/os-release-rocky10")" "rhel10" \
         "a rocky 10 host is scored against the RHEL 10 catalogues"
@@ -2414,6 +2422,10 @@ LISTING
         "a major that is not 10 is generic however large the number is"
     check_eq "$(report_profile_of "$workdir/os-release-arch")" "generic" \
         "a rolling distribution naming no VERSION_ID is generic, not unreadable"
+    check_eq "$(report_profile_of "$workdir/os-release-gentoo")" "generic" \
+        "a single-quoted gentoo file is generic"
+    check_eq "$(report_profile_of "$workdir/os-release-rocky10-single")" "rhel10" \
+        "single quotes are stripped like double ones, so a rocky 10 spelled that way is still rhel10"
     check_eq "$(report_profile_of "$workdir/os-release-nameless")" "unreadable" \
         "a file naming no ID is a reading nobody took, not a generic host"
     check_eq "$(report_profile_of "$workdir/os-release-missing")" "unreadable" \

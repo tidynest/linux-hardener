@@ -9,30 +9,12 @@
 
 //! Unit tests for [`context`](super).
 //!
-//! These sit beside `context.rs` because `SystemInfo`'s detectors,
-//! `read_os_release` and `PluginAuditEntry::current_timestamp` are private and
-//! `tests/context_tests.rs` cannot reach any of them. That file keeps the
-//! public surface.
-//!
-//! Every detector here reads the host it runs on, so each is checked against a
-//! **second, independent way of asking the same question**: a file where the
-//! detector used a syscall, the standard library's own constant where it used
-//! an environment lookup. Comparing a detector with itself would agree under
-//! any constant body, which is exactly what let these survive.
+//! These sit beside `context.rs` because
+//! `PluginAuditEntry::current_timestamp` is private and
+//! `tests/context_tests.rs` cannot reach it. That file keeps the public
+//! surface.
 
 use super::*;
-
-/// A hand-parse of `/etc/os-release`, deliberately not the one under test.
-fn raw_os_release() -> Option<Vec<(String, String)>> {
-    let content = std::fs::read_to_string("/etc/os-release").ok()?;
-    Some(
-        content
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .map(|(key, value)| (key.to_string(), value.trim_matches('"').to_string()))
-            .collect(),
-    )
-}
 
 /// The audit timestamp is the clock, not a number.
 ///
@@ -59,113 +41,6 @@ fn the_audit_entry_timestamp_is_read_from_the_clock() {
         (before..=after).contains(&stamped),
         "the stamp must fall between two readings taken either side of it, got \
          {stamped} outside {before}..={after}"
-    );
-}
-
-/// `/etc/os-release` is parsed into what it actually contains.
-///
-/// Five constant bodies survived here, an empty map and four single-entry ones,
-/// and every plugin that behaves differently per distribution reads the result.
-/// An empty map sends `detect_distribution` to its "Unknown Distribution"
-/// fallback, so a Debian host is hardened as though its family were unknown.
-///
-/// The key count is what fails all five at once: any real `/etc/os-release`
-/// carries more than one assignment. The value check is what stops a parser
-/// that split on the wrong character passing the count.
-#[test]
-fn os_release_is_parsed_into_every_assignment_the_file_holds() {
-    let Some(raw) = raw_os_release() else {
-        eprintln!("unaskable: this host has no /etc/os-release");
-        return;
-    };
-    assert!(
-        raw.len() > 1,
-        "the fixture is the host's own file and must carry several assignments \
-         for the count below to mean anything, got {}",
-        raw.len()
-    );
-
-    let parsed = SystemInfo::read_os_release().expect("the file exists, so it parses");
-    assert_eq!(
-        parsed.len(),
-        raw.len(),
-        "every assignment in the file must reach the map, or a plugin reads a \
-         distribution that is not the one it is running on"
-    );
-
-    let (key, value) = raw.first().expect("at least one assignment");
-    assert_eq!(
-        parsed.get(key).map(|held| held.trim_matches('"')),
-        Some(value.as_str()),
-        "and `{key}` must carry the value the file gives it"
-    );
-}
-
-/// Each detector agrees with a source that is not itself.
-///
-/// All five survived being replaced by `Ok("xyzzy")`. They are what
-/// `SystemInfo` hands every plugin, so a constant distribution turns
-/// distribution-specific hardening into a coin flip, and a constant kernel
-/// version defeats every version-gated check.
-#[test]
-fn every_system_detector_agrees_with_an_independent_reading() {
-    assert_eq!(
-        SystemInfo::detect_architecture().expect("architecture"),
-        std::env::consts::ARCH,
-        "the architecture is the one this binary was built for"
-    );
-
-    // /proc/sys/kernel/osrelease is the file; `uname(2)` is the syscall the
-    // detector uses. Two mechanisms, one answer.
-    if let Ok(from_proc) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
-        assert_eq!(
-            SystemInfo::detect_kernel_version().expect("kernel version"),
-            from_proc.trim(),
-            "uname and /proc must name the same kernel"
-        );
-    }
-
-    if let Ok(from_proc) = std::fs::read_to_string("/proc/sys/kernel/hostname") {
-        assert_eq!(
-            SystemInfo::detect_hostname().expect("hostname"),
-            from_proc.trim(),
-            "the hostname syscall and /proc must name the same host"
-        );
-    }
-
-    let Some(raw) = raw_os_release() else {
-        eprintln!(
-            "unaskable: this host has no /etc/os-release, so the two \
-                   distribution detectors cannot be checked against it"
-        );
-        return;
-    };
-    let field = |name: &str| {
-        raw.iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-    };
-
-    // Written without a conditional on purpose. Guarding these on the field
-    // being present made the version half vacuous on the machine this was
-    // developed on: Arch is rolling and its `/etc/os-release` carries no
-    // `VERSION_ID`, so the assertion never ran and the mutation runner reported
-    // the survivor still alive. The documented fallback is part of the contract,
-    // so it is asserted rather than skipped, and the case runs on every host.
-    assert_eq!(
-        SystemInfo::detect_distribution().expect("distribution"),
-        field("ID")
-            .or_else(|| field("NAME"))
-            .unwrap_or_else(|| "Unknown Distribution".to_string()),
-        "the distribution is ID, or NAME where the file gives no ID, or the \
-         stated fallback where it gives neither"
-    );
-    assert_eq!(
-        SystemInfo::detect_distribution_version().expect("version"),
-        field("VERSION_ID")
-            .or_else(|| field("VERSION"))
-            .unwrap_or_else(|| "Unknown Distribution Version".to_string()),
-        "and the version is VERSION_ID, or VERSION, or the stated fallback"
     );
 }
 

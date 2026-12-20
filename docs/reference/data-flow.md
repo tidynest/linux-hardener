@@ -1,6 +1,6 @@
 # Linux Hardener - Data Flow Documentation
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 **Version:** 1.10.0
 
 This document describes the data flow for all major operations in the system.
@@ -54,10 +54,6 @@ This document describes the data flow for all major operations in the system.
 │  │   └─ SshExecutor: openssh crate for remote operations     │
 │  ├─ Create Context with executor                             │
 │  │   └─ Context::with_executor(executor)                     │
-│  │   └─ SystemInfo::detect() reads:                          │
-│  │       • /etc/os-release (distro)                          │
-│  │       • hostname                                          │
-│  │       • kernel version                                    │
 │  └─ Filter plugins by --plugin arg                           │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -981,17 +977,12 @@ elevates, and it elevates exactly when the executor's own `write_file` does.
    Note: remote chmod/chown/rm run without sudo, so a non-root remote restore
    degrades to content-only for privileged paths; binary files are not
    checkpointed remotely.
-2. **SystemInfo**: Local only, and unread. `Context::with_executor` calls
-   `SystemInfo::detect()` whatever the executor, and every field is a local
-   reading: `/etc/os-release` through `std::fs` rather than the executor,
-   `gethostname`, `uname`, and an architecture that is the controller binary's
-   compile-time constant. **No plugin consults it and nothing formats it into a
-   report.** `Context::system_info` has no callers, which the compiler confirms:
-   made private, it warns `method system_info is never used`. The struct derives
-   only `Clone` and `Debug`, so it cannot be serialised into a report either.
-   This is an abstraction leak rather than an observable defect, and it would
-   become one the moment a plugin started branching on it. The plugins that do
-   need the target's identity ask the executor: see `detect_host_profile` in
+2. **The context holds no host identity.** `Context` carries no
+   distribution, hostname or kernel reading. A `SystemInfo` struct used to
+   take all three from the local machine whatever the executor, and nothing
+   read it, so it was removed on 2026-12-20 rather than fixed when it turned
+   out to mangle Gentoo's single-quoted `/etc/os-release`. Code that needs the
+   target's identity asks the executor: see `detect_host_profile` in
    `hardener-cli`, which reads the target's own `/etc/os-release` through it
 3. **Scan history is keyed by the TARGET, not by the controller.**
    `persist_scan_session` runs unconditionally after a scan and asks
@@ -1576,4 +1567,4 @@ compares the two behaviours, not two separate screens.
 
 ---
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20

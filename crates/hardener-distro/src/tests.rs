@@ -61,6 +61,14 @@ fn test_family_mapping() {
         DistroFamily::Suse
     );
 
+    // Gentoo family: the ID alone. Derivatives set their own ID and are not
+    // accepted until ID_LIKE is read.
+    assert_eq!(
+        Distribution::map_to_family("gentoo").unwrap(),
+        DistroFamily::Gentoo
+    );
+    assert!(Distribution::map_to_family("funtoo").is_err());
+
     // Unknown should error
     assert!(Distribution::map_to_family("unknown").is_err());
 }
@@ -102,4 +110,59 @@ CPE_NAME="cpe:/o:rocky:rocky:10::baseos"
 #[test]
 fn test_from_os_release_garbage() {
     assert!(Distribution::from_os_release("not an os-release file").is_err());
+}
+
+/// Gentoo's `/etc/os-release` as `gentoo/stage3:systemd` ships it: every
+/// value in single quotes, which os-release(5) allows.
+const GENTOO_OS_RELEASE: &str = "NAME='Gentoo'
+ID='gentoo'
+PRETTY_NAME='Gentoo Linux'
+VERSION='2.18'
+VERSION_ID='2.18'
+HOME_URL='https://www.gentoo.org/'
+ANSI_COLOR='1;32'
+";
+
+#[test]
+fn test_parse_os_release_strips_single_quotes() {
+    let fields = parse_os_release(GENTOO_OS_RELEASE);
+    assert_eq!(fields.get("ID").map(String::as_str), Some("gentoo"));
+    assert_eq!(fields.get("VERSION_ID").map(String::as_str), Some("2.18"));
+    assert_eq!(fields.get("ANSI_COLOR").map(String::as_str), Some("1;32"));
+}
+
+#[test]
+fn test_from_os_release_single_quoted_known_id() {
+    let distro = Distribution::from_os_release("ID='arch'\nVERSION_ID='rolling'\n").unwrap();
+    assert_eq!(distro.distro_family, DistroFamily::Arch);
+    assert_eq!(distro.distro_name, "arch");
+}
+
+#[test]
+fn test_parse_os_release_shell_forms() {
+    let fields = parse_os_release(concat!(
+        "# a comment line\n",
+        "\n",
+        "UNQUOTED=debian\n",
+        "ESCAPED=\"say \\\"hi\\\" for \\$5 \\\\ \\`x\\`\"\n",
+        "LONE='\n",
+        "EMPTY=\"\"\n",
+    ));
+    assert_eq!(fields.get("UNQUOTED").map(String::as_str), Some("debian"));
+    assert_eq!(
+        fields.get("ESCAPED").map(String::as_str),
+        Some("say \"hi\" for $5 \\ `x`")
+    );
+    // A quote with no partner is not a quoted value; it is kept as written.
+    assert_eq!(fields.get("LONE").map(String::as_str), Some("'"));
+    assert_eq!(fields.get("EMPTY").map(String::as_str), Some(""));
+    assert!(!fields.keys().any(|key| key.starts_with('#')));
+}
+
+#[test]
+fn test_from_os_release_gentoo() {
+    let distro = Distribution::from_os_release(GENTOO_OS_RELEASE).unwrap();
+    assert_eq!(distro.distro_family, DistroFamily::Gentoo);
+    assert_eq!(distro.distro_name, "gentoo");
+    assert_eq!(distro.distro_version, "2.18");
 }

@@ -1,6 +1,6 @@
 # Evidence Ledger
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 
 This release does not claim to be proven bug-free. It claims something narrower
 and checkable: every capability it advertises carries a named piece of evidence
@@ -32,13 +32,13 @@ them; do not copy a figure from an older document.
 | Measurement | Command | Reading |
 |---|---|---|
 | Workspace version measured | `grep -m1 '^version' Cargo.toml` | 1.9.1 |
-| Tests the default suite runs | `cargo nextest run --workspace` | 2747 passed, 46 skipped |
-| Tests `cargo test` runs, doctests included (nextest total plus 6 doctests) | `cargo test --workspace`, summing every `test result:` line | 2753 passed, 0 failed, 53 ignored |
+| Tests the default suite runs | `cargo nextest run --workspace` | 2757 passed, 46 skipped |
+| Tests `cargo test` runs, doctests included (nextest total plus 6 doctests) | `cargo test --workspace`, summing every `test result:` line | 2763 passed, 0 failed, 53 ignored |
 | Doctests, which nextest does not run at all | `cargo test --doc --workspace` | 6 passed, 7 ignored |
 | Test binaries reporting a result | `cargo test --workspace` piped through `grep -c "^test result:"` | 67 |
 | Documentation and naming validators | `python3 scripts/validate/validate_all.py` | All 30 validations passed |
-| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 2793 |
-| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 2793 across 365 files |
+| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 2803 |
+| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 2803 across 365 files |
 
 Three of these rows are re-derived from the tree on every `validate_all.py` run
 by `scripts/validate/validate_test_counts.py`: the annotation count, the
@@ -51,7 +51,7 @@ The rows a build produces are not re-measured there, and are not therefore
 unchecked: they are pinned to each other by the identities this section states,
 so a figure edited alone fails even though nothing about it was measured.
 
-The gap between 2793 annotations and 2747 executions is exactly 46, and all 46
+The gap between 2803 annotations and 2757 executions is exactly 46, and all 46
 are `#[ignore]`d tests, listed by
 `cargo nextest list --workspace --run-ignored ignored-only`. Every one of them
 is named in the rows below. Nothing in the tree is skipped for a reason this
@@ -59,14 +59,14 @@ ledger does not record.
 
 Two further reconciliations, because three of the rows above look like they
 disagree and do not. The annotation count and the assertion check's walk total
-are the same number, 2793, and they are meant to be: the check globs every `.rs`
+are the same number, 2803, and they are meant to be: the check globs every `.rs`
 file under `crates/*/src/` and `src-tauri/src/` rather than the file names unit
 tests are conventionally split out under, so every annotated test in the tree is
 one it reads. A walk total below the annotation count would mean tests were
 going unread, which is what issue #130 was. And `cargo test --workspace` reports
 6 more passes and 7 more ignores than `cargo nextest run --workspace` does;
 those 13 are doctests, which nextest does not run and which no annotation count
-covers. 2747 + 6 = 2753 and 46 + 7 = 53.
+covers. 2757 + 6 = 2763 and 46 + 7 = 53.
 
 ---
 
@@ -984,7 +984,7 @@ tables above, and a citation that resolves is all that check can ask for.
 | `permissions-hardening` reports the modes and ownership on the paths it names, and its apply sets them | `crates/hardener-plugins/tests/permissions_mock_tests.rs` (40 tests), `crates/hardener-plugins/src/permissions/tests.rs` (15 tests), `crates/hardener-plugins/tests/permissions_tests.rs` (4 run, 1 `#[ignore]`d behind root), `scripts/test/differential-suite.sh` (9 permission rows read back with `stat`) | `cargo nextest run -p hardener-plugins --test permissions_mock_tests` | The live oracle asks `stat` about 9 paths, which covers modes and nothing else: no oracle anywhere reads back ownership or an ACL after an apply. The remote path, where this plugin runs through `SshExecutor`, has grade-1 evidence only. Shadow and gshadow use a no-loosen mask, so a host already stricter than the target is left alone, and the oracle rows are written to accept that rather than to demand equality. |
 | `service-minimisation` reports which units systemd will start at boot, and its apply disables or masks the units it names | `crates/hardener-plugins/tests/services_mock_tests.rs` (23 tests), `crates/hardener-plugins/src/services/tests.rs` (12 tests), `crates/hardener-plugins/tests/services_tests.rs` (4 run, 1 `#[ignore]`d behind root), `scripts/test/differential-suite.sh` (3 rows via `systemctl is-enabled`, `is-active` and `readlink`), `scripts/test/full-test-suite.sh` (section 12B: the mask symlink read off the filesystem after an apply and after a rollback, booted hosts only) | `cargo nextest run -p hardener-plugins --test services_mock_tests` | The smallest mock suite of the nine, at 23 tests against 101 for pam. Under `--pipe` this plugin's scan errors and its apply does nothing, so it joins the compared set only in a booted run; the differential suite declares its rows unaskable rather than letting an empty reading compare equal to an empty reading and pass. `systemctl mask` leaves a link into `/dev/null`, which is the case the rollback guard finds hardest, so this plugin and the checkpoint row below share a failure mode; section 12B of `scripts/test/full-test-suite.sh` is the reading that can catch it, and it needs a booted container run with the suite's `--apply` flag. |
 | `ssh-hardening` reports the effective sshd configuration, including drop-ins and includes, and its apply leaves sshd serving what it reported | `crates/hardener-plugins/tests/ssh_mock_tests.rs` (115 tests), `crates/hardener-plugins/src/ssh/include/tests.rs` (19 run, 1 `#[ignore]`d behind root: `real_sshd_accepts_the_staged_candidate_where_the_old_shape_failed`), `crates/hardener-plugins/src/ssh/second_factor/tests.rs` (37 run, 2 `#[ignore]`d behind root: `real_sshd_output_is_read_the_way_the_guards_expect` and `real_sshd_runs_the_second_factor_once_a_line_above_a_foot_include_is_on`), `crates/hardener-plugins/src/ssh/dropin/tests.rs` (2 tests), `crates/hardener-plugins/tests/ssh_tests.rs` (7 run, 1 `#[ignore]`d behind root), `scripts/test/differential-suite.sh` (7 rows read back through `sshd -T` itself, plus seeded no-loosen rows and a reload cycle) | `cargo nextest run -p hardener-plugins --test ssh_mock_tests` | The best-evidenced plugin in the tree, because sshd is its own oracle and `sshd -T` cannot be satisfied by this project's parser agreeing with this project's writer. The ceiling is availability, not depth: that oracle runs only inside a container, as root, started by hand. The three root-gated library tests are the exception. They hold the `sshd -t` candidate, the second factor's reading of `sshd -T` and Gentoo's layout (the drop-ins included at the foot of the main file) against a real sshd in scratch directories, and CI's root job runs them (`cargo test -p hardener-plugins --lib -- --ignored real_sshd`), but they read configuration only: no login through the second factor is tested anywhere. The crypto allow-lists are intersected with `ssh -Q` at runtime, so what a given host ends up offering depends on its OpenSSH build and is not pinned by any test. |
-| `updates-latency` reports pending security updates, whether anything installs them automatically and how old the package lists are, from the local package cache alone, and its apply changes nothing | `crates/hardener-plugins/tests/updates_mock_tests.rs` (34 tests replaying output captured on 2026-12-19 from Debian 13, Ubuntu, Fedora 44, Rocky Linux 10.0 and openSUSE Leap 16.0 images, plus `pacman.log` lines from the Arch host; one of them pins the exact commands a scan runs, so a refresh cannot be added unnoticed), `crates/hardener-plugins/tests/updates_tests.rs` (3 tests) | `cargo nextest run -p hardener-plugins --test updates_mock_tests` | **No suite runs it against a real package manager.** The built CLI ran the plugin once on the Arch development host, and a static build ran it once by hand in the stock images of Debian 13.0, Ubuntu 26.04, Fedora 44, Rocky Linux 10.0, openSUSE Leap 16.0 and Arch, as shipped and after a refresh, on 2026-12-19. No container suite lists it, so nothing repeats that run, and the default suite is the plugin agreeing with a recording of the package manager. Timer state was read in unbooted containers only. A zero count from stale lists is reported as unchecked, but a count above zero from stale lists is a floor and says so. No compliance control is mapped. The list of what was not measured is in [what-is-not-proven.md](what-is-not-proven.md). |
+| `updates-latency` reports pending security updates, whether anything installs them automatically and how old the package lists are, from the local package cache alone, and its apply changes nothing | `crates/hardener-plugins/tests/updates_mock_tests.rs` (42 tests replaying output captured on 2026-12-19 from Debian 13, Ubuntu, Fedora 44, Rocky Linux 10.0 and openSUSE Leap 16.0 images and on 2026-12-20 from `gentoo/stage3:systemd`, plus `pacman.log` lines from the Arch host; one of them pins the exact commands a scan runs, so a refresh cannot be added unnoticed), `crates/hardener-plugins/tests/updates_tests.rs` (3 tests) | `cargo nextest run -p hardener-plugins --test updates_mock_tests` | **No suite runs it against a real package manager.** The built CLI ran the plugin once on the Arch development host, and a static build ran it once by hand in the stock images of Debian 13.0, Ubuntu 26.04, Fedora 44, Rocky Linux 10.0, openSUSE Leap 16.0 and Arch, as shipped and after a refresh, on 2026-12-19. No container suite lists it, so nothing repeats that run, and the default suite is the plugin agreeing with a recording of the package manager. Timer state was read in unbooted containers only. A zero count from stale lists is reported as unchecked, but a count above zero from stale lists is a floor and says so. No compliance control is mapped. The list of what was not measured is in [what-is-not-proven.md](what-is-not-proven.md). |
 
 ### The two executors
 

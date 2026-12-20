@@ -81,6 +81,14 @@ pub fn parse_iso_date(value: &str) -> Option<Date> {
     strtime::parse("%Y-%m-%d", value).ok()?.to_date().ok()
 }
 
+/// An RFC 2822 date and time, such as `Sat, 19 Dec 2026 00:45:00 +0000`, as
+/// the instant it names. `None` when it is not one.
+pub fn parse_rfc2822(value: &str) -> Option<Timestamp> {
+    jiff::fmt::rfc2822::DateTimeParser::new()
+        .parse_timestamp(value)
+        .ok()
+}
+
 /// `date` moved forward by `months`, keeping the day of the month or stopping
 /// at the last day of a shorter month, as chrono's `checked_add_months` did.
 /// `None` when the result falls outside the dates the library can represent.

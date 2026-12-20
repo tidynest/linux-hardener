@@ -95,8 +95,10 @@ os_release="$(sudo -u "$INVOKER" ssh "${SSH_OPTS[@]}" "root@$CONTAINER_IP" cat /
 # registration wait already documents: a bare `x="$(cmd)"` assignment aborts
 # the script if any stage of a piped command fails, which a missing NAME=
 # line would do here, so fall back to empty instead of a bare bash error.
-name="$(grep -i '^NAME=' <<< "$os_release" | cut -d= -f2- | tr -d '"' || true)"
-version="$(grep -i '^VERSION_ID=' <<< "$os_release" | cut -d= -f2- | tr -d '"' || true)"
+# Both quote characters go: os-release(5) allows single quotes, and Gentoo
+# writes every value in them.
+name="$(grep -i '^NAME=' <<< "$os_release" | cut -d= -f2- | tr -d "\"'" || true)"
+version="$(grep -i '^VERSION_ID=' <<< "$os_release" | cut -d= -f2- | tr -d "\"'" || true)"
 echo "container reports: ${name:-unknown} ${version:-unknown}"
 
 # Loose, case-insensitive membership rather than an exact match: NAME varies

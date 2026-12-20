@@ -2065,7 +2065,6 @@ dependencies = [
  "hardener-common",
  "hardener-state",
  "hardener-types",
- "hostname",
  "nix",
  "openssh",
  "petgraph",

@@ -1,6 +1,6 @@
 # What This Release Does Not Prove
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 
 This release does not claim to be proven bug-free, and no release of anything
 ever has been. It claims something narrower and checkable: every capability it
@@ -622,15 +622,20 @@ run was 2026-08-14 with the containers recreated first, all six VALIDATED at
 149 declared, 147 passed, 0 failed and 8 skipped. Every
 result and every per-distribution difference is in
 [distribution-validation.md](distribution-validation.md). Four families, not
-five: `DistroFamily` in `crates/hardener-distro/src/lib.rs` has exactly the
-variants Debian, RedHat, Arch and Suse, and Fedora and Rocky are both RedHat.
+five: Fedora and Rocky are both RedHat. `DistroFamily` in
+`crates/hardener-distro/src/lib.rs` has a fifth variant, Gentoo, added on
+2026-12-20 for the updates plugin, and no suite has run on Gentoo yet.
 
-**Nineteen distribution identifiers are accepted, and six distributions have
+**Twenty distribution identifiers are accepted, and six distributions have
 been run.** `Distribution::map_to_family` in
-`crates/hardener-distro/src/lib.rs` matches an allowlist of nineteen
-`/etc/os-release` `ID` values and returns `UnsupportedDistro` for anything else,
-so a distribution outside that list fails cleanly rather than guessing. Inside
-it, family routing means an identifier no container has ever presented takes a
+`crates/hardener-distro/src/lib.rs` matches an allowlist of twenty
+`/etc/os-release` `ID` values and returns `UnsupportedDistro` for anything else.
+That answer is consulted in two places only: the compliance profile, which
+falls back to `Generic` outside the list, and the updates plugin, which then
+reports its three checks as unchecked. The other eight plugins never ask which
+distribution they are on. They probe for files and tools, so on an unlisted
+distribution they scan and apply exactly as on a listed one, which is not the
+same as having been run there. Inside the list, family routing means an identifier no container has ever presented takes a
 measured family's code path unchanged. **Ubuntu used to be the case worth
 naming** and is no longer: it was the release a newcomer is most likely to reach
 for with no run behind it, and on 2026-08-07 it got one. Its container was built
@@ -640,8 +645,9 @@ dated result in [distribution-validation.md](distribution-validation.md). Linux
 Mint, Pop!\_OS, elementary, RHEL proper, CentOS, AlmaLinux, Oracle Linux,
 Manjaro, EndeavourOS, Garuda, openSUSE Tumbleweed and SLES are still accepted on
 family routing alone, and so is whichever of `opensuse` and `opensuse-leap` the
-Leap container does not present, both being in the allowlist. That is thirteen
-identifiers no container has ever run, against the six that one has.
+Leap container does not present, both being in the allowlist, and so is
+`gentoo`, whose container exists and has run no suite. That is fourteen
+identifiers no suite has ever run, against the six that one has.
 
 **No hardware variation is covered and no kernel variation is covered.** Every
 container is `systemd-nspawn`, which shares the host's kernel, so six
@@ -683,7 +689,15 @@ What is known to be unmeasured:
   comes from, and whether an installed Ubuntu has it, was not established, so
   `updates_automatic_off` on Ubuntu may be reporting the image.
 - **openSUSE's unattended route.** None was identified, so the check is a
-  manual item there, as it is on Arch.
+  manual item there, as it is on Arch and Gentoo.
+- **Gentoo on a real host.** The GLSA count and the snapshot age were read by
+  hand from `glsa-check` and `metadata/timestamp.chk` in a rootless
+  `gentoo/stage3:systemd` container on 2026-12-20, after `emerge-webrsync`
+  and with two advisories written for the test. No GLSA in the real tree
+  affected that image, so a count above zero has only been seen against
+  those two. A repository synced with `sync-type = git` was not tried; the
+  developer repository carries no `timestamp.chk`, which the plugin reports
+  as unchecked.
 - **A dnf run without root on Fedora.** Every dnf reading was taken as root.
 - **An Arch upgrade that leaves no `starting full system upgrade` line.**
   The age is read from that line in `/var/log/pacman.log`. A front end that
