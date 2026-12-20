@@ -4,17 +4,20 @@
 
 This document tracks validation testing across supported Linux distributions.
 
-**Last measured full cross-distro validation:** 2026-08-14, on containers
+**Last measured full cross-distro validation:** 2026-12-20, on containers
 recreated immediately beforehand, by `release-readiness-root.sh` against
-`hardener 1.5.1 (6bce4229)`. This line read 2026-08-07 until 2026-08-15 while
-the Summary below already recorded the 2026-08-14 run, which is the same defect
-shape as a summary contradicting its own table.
+`hardener 1.10.0 (8c897c2c)`. It read 2026-08-14 before that. This line read
+2026-08-07 until 2026-08-15 while the Summary below already recorded the
+2026-08-14 run, which is the same defect shape as a summary contradicting its
+own table.
 **Container set that ran:** Arch rolling, Debian 13 "Trixie", Ubuntu 24.04 LTS
-"Noble", Fedora 44, Rocky Linux 10 (RHEL 10 binary-compatible) and openSUSE
-Leap 16.0, all built by `scripts/containers/create-container.sh`.
-**Container set that exists:** those same six. Ubuntu was added on 2026-08-07
-and ran the same day, so the set that exists and the set that has run are now
-the same set.
+"Noble", Fedora 44, Rocky Linux 10 (RHEL 10 binary-compatible), openSUSE
+Leap 16.0 and Gentoo 2.18 on its systemd stage3, all built by
+`scripts/containers/create-container.sh`. Gentoo joined on 2026-12-20.
+**Container set that exists:** those seven, and `arch-nftables`, an Arch image
+without ufw that the nftables fixture uses and no default run iterates. This
+line said "those same six" until 2026-12-20, which stopped being true when
+`arch-nftables` was added for #47.
 **Baseline validation:** hardener 0.3.3 (2026-02-23). The detailed per-distro
 sections lower down are that baseline and still describe the container versions
 of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
@@ -25,8 +28,8 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 > version a container happens to carry is the version validated and not the
 > boundary of what is supported.
 
-> **What is historical here.** The 2026-08-14 summary immediately below is the
-> current reading. This callout said 2026-08-07 until 2026-08-17, after the
+> **What is historical here.** The 2026-12-20 reading that opens the Summary
+> is the current one, and the 2026-08-14 summary after it is kept as taken. This callout said 2026-08-07 until 2026-08-17, after the
 > opening line above had already been corrected to 2026-08-14: one copy moved and
 > this one did not, which is the defect this document keeps recording. Everything under [v1.1.0 Re-validation](#v110-re-validation-2026-06-28)
 > and every per-distro breakdown after it is a dated record kept for its failure
@@ -36,6 +39,58 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 ---
 
 ## Summary
+
+### 2026-12-20: seven distributions, Gentoo included
+
+Measured by `sudo ./scripts/test/release-readiness-root.sh` against
+`hardener 1.10.0 (8c897c2c 2026-12-20)`, with every container destroyed and
+recreated before each suite that uses one. It was the first run with `gentoo`
+in `DISTRO_ORDER`. Each suite had passed on Gentoo alone with `--distro gentoo`
+before that, one pull request at a time.
+
+| Distribution | Family | Version | Declared | Pass | Fail | Skip | Status |
+|--------------|--------|---------|----------|------|------|------|--------|
+| Arch Linux | Arch | Rolling | 159 | 157 | 0 | 8 | VALIDATED |
+| Debian | Debian | 13 (Trixie) | 159 | 157 | 0 | 8 | VALIDATED |
+| Ubuntu | Debian | 24.04 LTS (Noble) | 159 | 157 | 0 | 8 | VALIDATED |
+| Fedora | Red Hat | 44 | 159 | 157 | 0 | 8 | VALIDATED |
+| Rocky Linux | Red Hat | 10 | 159 | 155 | 2 | 8 | FAIL once, then three clean reruns, see below |
+| openSUSE | SUSE | Leap 16.0 | 159 | 157 | 0 | 8 | VALIDATED |
+| Gentoo | Gentoo | 2.18 (systemd stage3) | 159 | 157 | 0 | 8 | VALIDATED |
+
+The cross-distribution suite ran under `--apply --booted`. The 8 skips are the
+same on every distribution: 2 declared without a verdict and 6 never declared,
+as [Expected Container Skips](#expected-container-skips-8-per-distro) explains.
+The same run recorded:
+
+- **differential**, booted: arch and gentoo 98 of 98 with 10 unaskable, the
+  other five 100 of 100 with 8. Gentoo's two extra unaskable rows are the two
+  Arch has.
+- **package**, under `--apply`: 30 of 31 on gentoo and 29 of 31 on the other
+  six. All seven skip the desktop binary, which was not built. The other six
+  also skip the man page check, because their images ship no `man`; Gentoo's
+  stage3 does, so it runs that row and passes it.
+- **gui**: 187 of 187 on all seven, 44 screenshots each, 4.1 to 4.4 minutes
+  each, on Playwright 1.61.1.
+- **polkit** with its three interactive tests skipped, and the unbooted and
+  booted **rollback** arms on Arch, both passing.
+
+**Rocky failed two rows once, and three reruns did not reproduce it.** In
+section 12A, `/etc/audit/audit.rules.prev` survived the rollback, and the tree
+comparison after it failed on that one file. `/etc/audit/audit.rules` itself
+was back at its six lines. Both rows had passed on 2026-11-15, and every row
+before them in the section read the same in both runs. Rerun with
+`--distro rhel --apply --booted` on a freshly built container, three times with
+the same binary, Rocky passed 157 of 159 with none failed each time, both rows
+included. That makes it a race, not a regression. **Its cause is not shown.**
+Rocky's `auditd.service` declares `Wants=` and `Before=audit-rules.service`, a
+oneshot that runs `augenrules --load`, so the plugin's fallback `systemctl
+restart auditd` starts a second compile that finishes after the restart has
+returned. One landing while the rollback is between restoring `audit.rules`
+and removing `hardening.rules` would compile the hardened rules and leave this
+backup behind. That is a reading of the unit files, not a measurement.
+
+### 2026-08-14
 
 Measured 2026-08-14 by `scripts/test/run-cross-distro-tests.sh --apply
 --booted`, with all six containers recreated and their contract verified first.
@@ -57,8 +112,8 @@ pre-flight refuses a mismatch outright rather than warning: on the run above it
 first aborted on `binary built at 69ed307d, HEAD is 6bce4229`, and the reading
 was taken only after a rebuild.
 
-The wider release sweep, which recreates all six containers before every suite
-that uses one, is:
+The wider release sweep, which recreates every container in `DISTRO_ORDER`
+before each suite that uses one, is:
 
 ```bash
 sudo ./scripts/test/release-readiness-root.sh
@@ -517,6 +572,7 @@ upon by the test runners.
 | Fedora 44 | hardener-test-fedora | podman image export | openssh-server, openssh-clients, audit, bluez, cracklib-dicts, firewalld, nftables, iptables, polkit, procps-ng, iproute, jq |
 | Rocky Linux 10 | hardener-test-rhel | podman image export | as Fedora, but `iptables-nft` in place of `iptables` (Rocky 10 dropped the legacy package) |
 | openSUSE Leap 16.0 | hardener-test-opensuse | podman image export | openssh-server, openssh-clients, audit, bluez, firewalld, nftables, iptables, polkit, procps, iproute2, jq |
+| Gentoo 2.18 (systemd stage3) | hardener-test-gentoo | podman image export, then `emerge --getbinpkg` | audit, nftables, bluez, sudo, jq; openssh and systemd come with the stage3. No firewall front end |
 
 **The Ubuntu container is built and has been run.** It joined `DISTRO_ORDER` on
 2026-08-07, so `create-container.sh` builds six images and every runner iterates
@@ -525,7 +581,16 @@ and the differential suite, both passing with counts matching the other five.
 The dated tables lower down this file that predate 2026-08-07 record
 five-container runs and are left as taken.
 
-All six containers additionally have:
+**Gentoo joined `DISTRO_ORDER` on 2026-12-20**, after each suite had passed on
+it alone. Its image has no firewall front end, so it takes the nftables
+backend, a path the other six reach only through the `arch-nftables` fixture.
+A stage3 has never booted and so has no machine ID, which the tool derives its
+checkpoint key from, and the bootstrap writes one with
+`systemd-machine-id-setup`. jq has no binary package, and the binary host's
+bluez is built without systemd and so lacks `bluetooth.service`, so both
+compile, which makes Gentoo the slowest image to build.
+
+All seven containers additionally have:
 
 - root/test and testuser/test with passwordless sudo
 - SSH host keys generated with `ssh-keygen -A`, run under nspawn rather than
@@ -541,7 +606,7 @@ All six containers additionally have:
   The enable step is called bare so a failure aborts creation rather than
   producing a container that builds cleanly and tests nothing
 
-**Why bluez is on all six.** The service-minimisation plugin assesses five units
+**Why bluez is on all seven.** The service-minimisation plugin assesses five units
 and every base image shipped with none of them, so the plugin had no subject
 matter and an oracle over it could only read the same "nothing to report" on
 every distribution. `bluetooth.service` is the fixture section 12B masks and then
@@ -1046,21 +1111,26 @@ expected, correct combination.
 
 ## Known Distribution Differences
 
-| Feature | Arch | Debian | Red Hat (Fedora/Rocky) | SUSE |
-|---------|------|--------|------------------------|------|
-| Package Manager | pacman | apt | dnf | zypper |
-| Firewall Default | ufw | ufw | firewalld | firewalld |
-| Init System | systemd | systemd | systemd | systemd |
-| SELinux | No | No | Yes | Optional |
-| AppArmor | Optional | Yes | No | Yes |
-| Default rp_filter | 1 (strict) | 1 (strict) | 1 (strict) | 2 (loose) |
-| Default /etc/shadow mode | 0600 | 0640 | 0000 | 0640 |
-| Audit Reload | augenrules --load | augenrules --load | augenrules --load | augenrules --load |
+| Feature | Arch | Debian | Red Hat (Fedora/Rocky) | SUSE | Gentoo |
+|---------|------|--------|------------------------|------|--------|
+| Package Manager | pacman | apt | dnf | zypper | Portage (emerge) |
+| Firewall Default | ufw | ufw | firewalld | firewalld | none; the image adds nftables |
+| Init System | systemd | systemd | systemd | systemd | systemd, or OpenRC, which is not tested |
+| SELinux | No | No | Yes | Optional | Optional, by profile |
+| AppArmor | Optional | Yes | No | Yes | Optional |
+| Default rp_filter | 1 (strict) | 1 (strict) | 1 (strict) | 2 (loose) | 2 (loose) |
+| Default /etc/shadow mode | 0600 | 0640 | 0000 | 0640 | 0640 |
+| Audit Reload | augenrules --load | augenrules --load | augenrules --load | augenrules --load | augenrules --load |
+
+The Gentoo column was read from the files in the `gentoo/stage3:systemd`
+image on 2026-12-20: its `rp_filter` comes from systemd's own
+`/usr/lib/sysctl.d/50-default.conf`, since Gentoo ships neither
+`/etc/sysctl.d` nor `/etc/sysctl.conf`.
 
 The shadow row is why `permissions-hardening` measures `/etc/shadow` and
 `/etc/gshadow` against an allowed-bits mask rather than an exact mode: none of
-those four values sets a bit outside 0640, so all four are already compliant and
-the tool deliberately leaves them alone. An equality comparison would have
+those values sets a bit outside 0640, so all five families are already
+compliant and the tool deliberately leaves them alone. An equality comparison would have
 reported a defect on three of the five containers against a tool behaving
 exactly as designed. The modes were read with `stat -c %a` by the permissions
 oracle in `scripts/test/differential-suite.sh` on the five recreated containers,
@@ -1116,12 +1186,14 @@ To reproduce the full cross-distro validation from scratch:
 ## GUI Testing (Web UI -- Playwright)
 
 In addition to CLI testing, the Web UI is validated with Playwright across all
-six distributions.
+seven distributions.
 
-> **The current reading is not in this section.** It is the 2026-08-21 run:
-> **165 of 165 on every distribution**, none failed, none skipped, none flaky,
-> 3.7 to 4.7 minutes each, 44 screenshots each, one worker and no name filter.
-> **The containers were not recreated for it.** All six were created on
+> **The current reading is not in this section.** It is the row marked
+> current in the Reading table below. This callout named the 2026-08-21 run
+> until 2026-12-20, although the table had marked a later row current since
+> 2026-09-03. That run read **165 of 165 on every distribution**, none failed,
+> none skipped, none flaky, 3.7 to 4.7 minutes each, 44 screenshots each, one
+> worker and no name filter. **The containers were not recreated for it.** All six were created on
 > 2026-08-19 between 21:53 and 22:00 and have been reused since, read from
 > their directory birth times; `run-gui-tests.sh` permits this because it only
 > checks that a container exists and skips when one does not, recreation being
@@ -1183,7 +1255,7 @@ six distributions.
 
 The suite has grown since that baseline, and has since been rewritten. Every
 figure in the table above is superseded by the reading in the Reading table
-below, which is **187 of 187 on all six distributions** on 2026-09-03.
+below, which is **187 of 187 on all seven distributions** on 2026-12-20.
 Restating the number here rather than only pointing at it is deliberate, and so
 is holding it to the collection count: a pointer that cannot go stale is a
 pointer nothing checks.
@@ -1230,8 +1302,9 @@ rather than measuring growth:
 | 2026-08-29 | 175 | 6 | superseded, against `6126bb42`. The first execution of `T-FIND-13`, `T-FIND-14`, `T-CONF-14` and `T-CONF-15`, all four authored the same day for two defects the suite could not previously see. All six green in one sweep with no re-run, 4.2 to 5.3 minutes each, every log stamping `6126bb42`. **The two T-FIND cases assert a notice the theme sweep had been screenshotting happily while it did not exist**, which is the difference between capturing a view and checking it. The two T-CONF cases need `?preview_mode=blocked`, a fixture added with them: the default stages changes, so the zero-change summary was unreachable and went unasserted while telling an operator with nine findings that the host was already compliant |
 | 2026-08-30 | 176 | 6 | superseded, for the wizard's privileged-preview fix (`a2cc4039`; the openSUSE leg re-ran at `4e132d8f`, a lockfile-and-audit-only delta). The first execution of `T-CONF-16`, and the first sweep of the reworded `T-CONF-14`/`T-CONF-15`, which now assert the preview escalates rather than that it does not. Five distributions green in one sweep at 4.5 minutes each; **openSUSE ran separately forty minutes later and is a full reading, not a retry of a test failure**: `cdn.opensuse.org` served 503 for the Leap 16.0 repository throughout, zypper could install nothing, and the font probe refused to start a suite that could not draw a letter. The repair was not the obvious one: the container's `openSUSE:*` repos are materialised by a local RIS service (`services.d/openSUSE.service`, index under `/usr/share/zypp/local/service/openSUSE`) whose index carries the CDN URLs, so editing `repos.d` is silently reverted by the next service auto-refresh, mid-session, between one zypper command and the next. Durable fix: disable the service, re-enable the repos, repoint at a healthy mirror, refresh. The leg then passed 176 of 176 in 5.4 minutes. Two traps worth naming: a leg that never started still reports the previous run's 44 screenshots (Playwright clears `outputDir` only when it runs), and the bundle stamps `44def90a` because trunk built before the commit the same tree became -  the documented "read the stamp as which sources" precedent |
 | 2026-08-30 | 177 | 6 | superseded, for the skip channel (`b607825e`). The first execution of the skip-marker notice test, which splits "skipped by configuration" from "produced no result" on the `?skip_marker=1` fixture. Containers recreated first per the recreate-then-measure rule, and the CLI suites read 117 of 117 on all six before the GUI half. **The first GUI invocation refused to run**: the stale-dist guard caught that a doc-comment edit to `utils/mod.rs` postdated the bundle, so the CLI readings stand from that run while the GUI legs re-ran after a rebuild - the guard refusing on any source change rather than judging which changes matter is the right side to err on. All six green, 4.6 to 5.4 minutes each, 44 screenshots each, every log stamping `b607825e`. **The new test was authored as T-FIND-13 and renamed T-FIND-15 after the sweep**: the id was already taken by 2026-08-29's notice test, Playwright does not enforce uniqueness, and the green run proved nothing about the collision. A title-only rename the recorded reading still describes |
-| **2026-09-03** | **187** | **6** | **current**, for the console redesign (`feat/gui-console`, bundle stamping `5c5c712b`). The first execution of `T-DASH-12` (the Dashboard area map's eight tiles and the kernel tile's band). **The first sweep found two defects on arch and was then interrupted**: `T-DASH-05` timed out because at the suite's 1280x720 viewport the activity link sat below the fold inside a scroll box the viewport-capped page had squeezed to zero height once the area map made the Dashboard taller than the window, and `T-CONTRAST` on Daywatch read the theme select's visually hidden label at 1.70:1, dark ink on the ink rail. rhel completed on that bundle at 185 of 187 with exactly those two. Both fixed in `c4669a3d` (the Dashboard grows with its content and the main pane scrolls; the label wears `--ink-muted`); the re-run was green on all six in one sweep, 4.8 to 6.7 minutes each, 44 screenshots each, no re-run. Containers were not recreated for this run |
+| 2026-09-03 | 187 | 6 | superseded, for the console redesign (`feat/gui-console`, bundle stamping `5c5c712b`). The first execution of `T-DASH-12` (the Dashboard area map's eight tiles and the kernel tile's band). **The first sweep found two defects on arch and was then interrupted**: `T-DASH-05` timed out because at the suite's 1280x720 viewport the activity link sat below the fold inside a scroll box the viewport-capped page had squeezed to zero height once the area map made the Dashboard taller than the window, and `T-CONTRAST` on Daywatch read the theme select's visually hidden label at 1.70:1, dark ink on the ink rail. rhel completed on that bundle at 185 of 187 with exactly those two. Both fixed in `c4669a3d` (the Dashboard grows with its content and the main pane scrolls; the label wears `--ink-muted`); the re-run was green on all six in one sweep, 4.8 to 6.7 minutes each, 44 screenshots each, no re-run. Containers were not recreated for this run |
 | 2026-09-02 | 186 | 6 | superseded, for the rollback modal's lifecycle coverage (T-RBM-01..09, `faf0264e`, run at the #179 head with the bundle stamping `ce776d84`). **The first sweep read 185 of 186 on all six distributions**: T-RBM-04 failed everywhere with `window.__releaseRollback is not a function`, because the mock sleeps 150-350 ms before the `hold` arm installs the release function while the Restoring stage renders on the click, so the test called the release inside the sleep. An authoring error, the component behaved; fixed by waiting on the function (`08a59e56`), and the full serial sweep re-ran green on all six, 4.5 to 5.7 minutes each, 44 screenshots each. The eight other T-RBM cases passed first time. Containers were not recreated for this run (created 2026-08-31); the CLI suites were not run |
+| **2026-12-20** | **187** | **7** | **current**, the first with Gentoo in `DISTRO_ORDER`, against `8c897c2c`, every container recreated first by `release-readiness-root.sh`. All seven green in one sweep with no re-run, 4.1 to 4.4 minutes each and 44 screenshots each. The first sweep on Playwright 1.61.1, pinned there because 1.58.2 hangs unpacking its browser under Node 26, which Gentoo and Arch ship, and 1.62 and later refuse Node 18, which Ubuntu 24.04 ships. Gentoo has no prebuilt Chromium and runs on Playwright's own |
 
 The Fedora-only row is kept because it records a rule rather than a result: it
 was deliberately never written into the table, since a six-distribution row
@@ -1346,8 +1419,9 @@ not been re-checked against Debian 13, Fedora 44, Rocky 10 or Leap 16.0, and
 2026-08-07, after this table was taken, and the GUI suite has run green on it
 since without its Chromium path ever being written down. Nothing reads this
 table: `gui-test-inner.sh:225` walks a candidate list and takes the first usable
-binary, falling back to Playwright's own download, which is why six
-distributions pass against a five-row table.
+binary, falling back to Playwright's own download, which is why seven
+distributions pass against a six-row table. The Gentoo row was added on
+2026-12-20 and is the only one recorded on the current container set.
 
 | Distribution | Chromium Path | Notes |
 |--------------|--------------|-------|
@@ -1355,6 +1429,7 @@ distributions pass against a five-row table.
 | Debian 12 | `/usr/bin/chromium` | Standard package |
 | Fedora 41 | `/usr/lib64/chromium-browser/headless_shell` | Uses `chromium-headless` package |
 | Rocky Linux 9 | `/usr/bin/chromium-browser` | Requires EPEL + CRB repos, Node.js 20 module |
+| Gentoo 2.18 | Playwright's own Chromium | No prebuilt Chromium. `gui-test-inner.sh` installs its libraries with `emerge --getbinpkg`, with four `package.use` lines copying the binary host's USE flags so nothing compiles, then runs `npx playwright install --only-shell chromium` |
 | openSUSE Leap 16 | `/usr/bin/chromium` | Requires `--gpg-auto-import-keys` for zypper, the `-default` Node metapackages rather than version-suffixed names, and a font package of its own: `chromium` pulls none |
 
 ### Running GUI Tests
@@ -1363,7 +1438,7 @@ distributions pass against a five-row table.
 # Build the WASM frontend first
 cd crates/hardener-ui && trunk build --release && cd ../..
 
-# Run GUI tests across all 5 distributions
+# Run GUI tests across every distribution in DISTRO_ORDER
 sudo ./scripts/test/gui/run-gui-tests.sh
 
 # Or via the cross-distro runner with --gui flag

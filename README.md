@@ -212,6 +212,7 @@ passwords are hashed is part of the baseline too
 | RHEL 9 and later (incl. 10) | dnf | systemd | validated on Rocky 10 |
 | Arch Linux (rolling) | pacman | systemd | validated on rolling |
 | openSUSE Leap 15.6 / 16, Tumbleweed | zypper | systemd | validated on Leap 16, see below |
+| Gentoo, systemd profile | Portage | systemd | validated on the 2.18 stage3; OpenRC is not supported yet |
 
 **Validated** means a dated end-to-end run against a container of that
 distribution, 149 checks, recorded in
@@ -224,14 +225,13 @@ its shadow build has no minimum-password-age field. **That is a property of
 Arch, not a shortfall of Ubuntu**, and this sentence said "identical to the
 other five" of both suites until 2026-08-18.
 
-Support is **family-based**: any release of the Debian, Red Hat, Arch or SUSE
-families maps to the same hardening behaviour, so current releases are covered
-without a code change. That routing is why Ubuntu is listed at all, and it is a
+Support is **family-based**: any release of the Debian, Red Hat, Arch, SUSE or
+Gentoo families maps to the same hardening behaviour, so current releases are
+covered without a code change. That routing is why Ubuntu is listed at all, and it is a
 design decision rather than a measurement: the tool accepts twenty
-distribution identifiers and six have been run by every suite. The twentieth
-is `gentoo`, accepted so the updates plugin can read Portage; of the suites,
-every one of them has run on Gentoo, though it is not yet in their default run. Which are which, and what
-follows from it, is in
+distribution identifiers and seven have been run by every suite. The seventh
+is `gentoo`, which joined every suite's default run on 2026-12-20. Which are
+which, and what follows from it, is in
 [what this release does not prove](docs/reference/what-is-not-proven.md).
 openSUSE Leap 15.x reached end of life in April 2026; use Leap 16.
 

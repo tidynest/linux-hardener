@@ -32,8 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check, so a repository holding none is reported as unchecked and not as
   clean. Automatic updates are a manual item, because Gentoo ships no
   unattended upgrade. Only the ID `gentoo` is accepted; derivatives that set
-  their own ID are not. Every test suite has run on Gentoo; it is not yet
-  in their default run.
+  their own ID are not. Gentoo is one of the distributions every test suite
+  runs on by default.
 - **The PAM plugin manages pam_passwdqc where it replaces pam_pwquality
   (#200).** Gentoo loads pam_passwdqc by default, so the pwquality settings
   were reported as "not loaded" there and neither password policy changed
@@ -193,6 +193,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Gentoo is the seventh tested distribution.** Every test suite, and
+  `release-readiness-root.sh`, now runs on Gentoo's systemd stage3 by
+  default beside the six it ran on before. The readiness run on 2026-12-20
+  passed it in every suite. OpenRC is not tested. Building the Gentoo
+  container compiles jq and bluez, which have no matching binary package,
+  so a readiness run takes longer than before.
 - **The workspace manifest no longer declares dependencies that nothing
   uses.** Cargo 1.100 warns about each one on every build, and there were
   seven. `argon2`, `config`, `procfs` and `sysinfo` had no user in any crate,
