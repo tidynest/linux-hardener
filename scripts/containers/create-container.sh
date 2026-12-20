@@ -90,6 +90,7 @@ All containers provide, and the 'verify' command checks rather than assumes:
   (checked as binaries: sshd, auditd, nft, systemctl, and ufw or firewall-cmd
    by distribution. arch-nftables and gentoo carry neither firewall tool,
    on purpose, so nftables is the backend selected.)
+  - A machine ID, which the tool derives its checkpoint key from
   - Project mounted at /project
   - Root password: test
   - Test user: testuser / test (passwordless sudo)
@@ -740,6 +741,12 @@ bootstrap_gentoo() {
 
     cp /etc/resolv.conf "$CONTAINER_PATH/etc/resolv.conf" 2>/dev/null || true
 
+    # A stage3 has never booted, so it has no machine ID, and the tool derives
+    # its checkpoint key from one: every unbooted apply refused with "Cannot
+    # read machine-id" while booted runs passed, because booting writes it. A
+    # real host gets one on its first boot, which is what this stands in for.
+    systemd-machine-id-setup --root="$CONTAINER_PATH" > /dev/null
+
     # A stage3 carries no package tree, and emerge resolves nothing without
     # one. The snapshot is signed and emerge-webrsync verifies it.
     log_info "Fetching the package tree..."
@@ -823,8 +830,16 @@ verify_contract() {
             missing+=("$binary")
     done
 
+    # The file the tool derives its checkpoint key from, under the condition
+    # signing.rs reads it on: either path, readable. Gentoo's stage3 had
+    # neither, so every unbooted apply on it refused while booted runs, whose
+    # init writes one, passed.
+    systemd-nspawn --quiet --directory="$CONTAINER_PATH" \
+        sh -c 'test -r /etc/machine-id || test -r /var/lib/dbus/machine-id' 2>/dev/null ||
+        missing+=("/etc/machine-id")
+
     if [[ ${#missing[@]} -eq 0 ]]; then
-        log_info "Contract check passed: $(contract_binaries | wc -w) binaries present"
+        log_info "Contract check passed: $(contract_binaries | wc -w) binaries and a machine ID present"
         return 0
     fi
 
