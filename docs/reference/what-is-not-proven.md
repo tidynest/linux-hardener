@@ -624,7 +624,10 @@ result and every per-distribution difference is in
 [distribution-validation.md](distribution-validation.md). Four families, not
 five: Fedora and Rocky are both RedHat. `DistroFamily` in
 `crates/hardener-distro/src/lib.rs` has a fifth variant, Gentoo, added on
-2026-12-20 for the updates plugin, and no suite has run on Gentoo yet.
+2026-12-20 for the updates plugin. On Gentoo only the cross-distribution
+suite has run, on 2026-12-20: read-only, 117 passed, and under `--apply
+--booted`, 159 declared, 157 passed, 0 failed and the same 8 skips as the
+other six. The differential, GUI and package suites have not.
 
 **Twenty distribution identifiers are accepted, and six distributions have
 been run.** `Distribution::map_to_family` in
@@ -646,8 +649,9 @@ Mint, Pop!\_OS, elementary, RHEL proper, CentOS, AlmaLinux, Oracle Linux,
 Manjaro, EndeavourOS, Garuda, openSUSE Tumbleweed and SLES are still accepted on
 family routing alone, and so is whichever of `opensuse` and `opensuse-leap` the
 Leap container does not present, both being in the allowlist, and so is
-`gentoo`, whose container exists and has run no suite. That is fourteen
-identifiers no suite has ever run, against the six that one has.
+`gentoo`, which has run the cross-distribution suite and no other. That is
+thirteen identifiers no suite has ever run, the six every suite has, and
+Gentoo between them.
 
 **No hardware variation is covered and no kernel variation is covered.** Every
 container is `systemd-nspawn`, which shares the host's kernel, so six
@@ -698,6 +702,13 @@ What is known to be unmeasured:
   those two. A repository synced with `sync-type = git` was not tried; the
   developer repository carries no `timestamp.chk`, which the plugin reports
   as unchecked.
+- **Audit rules at boot on Gentoo.** `auditd.service` there carries
+  `Wants=audit-rules.service`, so enabling auditd, which the audit plugin
+  does, should load the rules at every boot even though `audit-rules.service`
+  ships disabled. That is read from the unit files of `sys-process/audit`
+  4.2.1, not seen: no auditd can run in a container, so the reboot check on
+  2026-12-20 showed only that the firewall persisted. It did, with Gentoo's
+  own `nftables.service` loading the hardened table after the reboot.
 - **A dnf run without root on Fedora.** Every dnf reading was taken as root.
 - **An Arch upgrade that leaves no `starting full system upgrade` line.**
   The age is read from that line in `/var/log/pacman.log`. A front end that

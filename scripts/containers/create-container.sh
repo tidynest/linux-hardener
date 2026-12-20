@@ -88,8 +88,8 @@ All containers provide, and the 'verify' command checks rather than assumes:
   - Full systemd support (for service testing)
   - Pre-installed: openssh, audit, firewall tooling, nftables
   (checked as binaries: sshd, auditd, nft, systemctl, and ufw or firewall-cmd
-   by distribution. arch-nftables carries neither firewall tool on purpose,
-   and gentoo carries neither because none was chosen for it yet.)
+   by distribution. arch-nftables and gentoo carry neither firewall tool,
+   on purpose, so nftables is the backend selected.)
   - Project mounted at /project
   - Root password: test
   - Test user: testuser / test (passwordless sudo)
@@ -790,8 +790,9 @@ bootstrap_gentoo() {
 # The firewall entry differs by design: arch, debian and ubuntu get ufw, the
 # Red Hat family and openSUSE get firewalld, and `arch-nftables` deliberately
 # has neither so that nftables is the only backend its plugin can select.
-# `gentoo` has neither as well, with no design behind it: no suite runs there
-# yet, so nothing has had to choose a front end for it.
+# `gentoo` has neither on purpose too, decided on 2026-12-20: it makes Gentoo
+# the one distribution whose suites meet the nftables backend on a booted
+# host, where `arch-nftables` is a fixture no suite runs in full.
 contract_binaries() {
     case "$DISTRO" in
         arch-nftables | gentoo) echo sshd auditd nft systemctl ;;
