@@ -453,6 +453,15 @@ async fn gentoo_counts_the_glsas_that_affect_it() {
     );
 }
 
+/// Only GLSA ids are counted. Written by hand: no stray stdout line was
+/// seen, and these are the near misses an id check has to refuse.
+#[tokio::test]
+async fn only_glsa_ids_in_the_listing_are_counted() {
+    let listing = "209912-01\n2099-01\n209912-\n20991a-01\n";
+    let result = scan(gentoo_host(out(listing, 6), 0)).await;
+    assert_eq!(value(&result, PENDING), Some("1"));
+}
+
 #[tokio::test]
 async fn a_gentoo_host_no_glsa_affects_is_silent() {
     let result = scan(gentoo_host(out("", 0), 0)).await;
@@ -562,6 +571,10 @@ async fn arch_goes_by_the_age_of_the_last_full_upgrade() {
     assert_eq!(finding.finding_severity, Severity::High);
     assert_eq!(finding.finding_recommended_value, "at most 7 days");
     assert_eq!(finding.finding_remediation_steps, ["Run: pacman -Syu"]);
+    assert_eq!(
+        finding.finding_title,
+        "The last full system upgrade is over a week old"
+    );
 }
 
 /// The last upgrade line decides, and a later line of another kind does not
@@ -593,6 +606,10 @@ async fn an_arch_log_with_no_upgrade_line_is_unchecked() {
     let result = scan(executor).await;
     assert!(result.scan_findings.is_empty());
     assert_eq!(blocker(&result, PENDING), Some(UncheckedBlocker::Unknown));
+    assert_eq!(
+        result.scan_unchecked[0].unchecked_title,
+        "Age of the last full system upgrade"
+    );
 }
 
 /// Arch has no list age to report: its sync databases carry the mirror's

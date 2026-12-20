@@ -526,7 +526,7 @@ async fn glsa_count(ctx: &Context, repository: &str) -> std::result::Result<usiz
         .unwrap_or_default()
         .iter()
         .filter_map(|path| path.file_name()?.to_str())
-        .filter(|name| name.starts_with("glsa-") && name.ends_with(".xml"))
+        .filter(|name| name.starts_with("glsa-"))
         .count();
     if advisories == 0 {
         return Err(format!(
