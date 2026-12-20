@@ -4,10 +4,11 @@
 
 ## Current State (as of 2026-12-20)
 
-**Read this first: the last release is v1.11.0, 2026-12-20, which adds the
-updates plugin, the password-hashing and NIST SP 800-63B-4 checks,
-`hardener audit verify` and Gentoo as the seventh tested distribution.** The
-month of work that had piled up behind v1.5.1 shipped in v1.6.0 and v1.7.0 on
+**Read this first: the last release is v1.11.1, 2026-12-20, a patch so that
+`scan --exit-code` no longer exits 1 because the config disables a plugin.
+v1.11.0, the same day, added the updates plugin, the password-hashing and
+NIST SP 800-63B-4 checks, `hardener audit verify` and Gentoo as the seventh
+tested distribution.** The month of work that had piled up behind v1.5.1 shipped in v1.6.0 and v1.7.0 on
 2026-08-29, v1.8.0 to v1.8.2 followed on 30 and 31 August, v1.9.0 on
 2026-09-04 carried the desktop's console redesign, v1.9.1 on 2026-10-30
 was a patch for one install bug and one security advisory pair, and v1.10.0
@@ -16,7 +17,7 @@ floor for source builds. No count of unreleased commits is given here on
 purpose: it
 changes with every commit, and the figure that used to stand in this sentence
 was stale within days. Read whatever has accumulated since the tag live, with
-`git rev-list --count --no-merges v1.11.0..main`. `CHANGELOG.md` is the
+`git rev-list --count --no-merges v1.11.1..main`. `CHANGELOG.md` is the
 authoritative record of what shipped; this section only orients. The bulk of
 the work behind v1.5.1 was defect repair proved on the five test containers of
 the time: firewall boot persistence (a ufw enable that never asked
@@ -497,16 +498,16 @@ See `docs/plans/archive/2026-02-24-gui-cli-parity.md`: all 6 phases complete.
 - **11 Crates** (10 core + 1 Tauri app)
 - **9 Security Plugins**: Kernel, SSH, Firewall, PAM, Services, Audit, Permissions, MAC, Patch Latency
 - **2763 Passing Tests** (plus 46 skipped: root-, SSH- or backend-gated), measured
-  2026-12-20 with `cargo nextest run --workspace`, one fix after v1.11.0; re-measure before
+  2026-12-20 with `cargo nextest run --workspace` at v1.11.1; re-measure before
   quoting it, this number moves most weeks
 - **Multi-Distribution Support**: Debian, Red Hat, Arch, SUSE and Gentoo
   families, seven distributions tested
 - **Current Version**: 1.11.1 (code, tag and packaging; the AUR package
-  followed on 2026-12-20). **No count here**,
+  still carries 1.11.0). **No count here**,
   per this file's own opening rule: the pair read "189 commits, 178 excluding
   merges" from 2026-08-02 and measured 819 and 778 on 2026-08-18. Read whatever
   has accumulated since the tag with
-  `git rev-list --count --no-merges v1.11.0..main`
+  `git rev-list --count --no-merges v1.11.1..main`
 - **WASM Support**: GUI frontend compiles to `wasm32-unknown-unknown`
 
 For version history and detailed feature tracking, see [ROADMAP.md](ROADMAP.md).

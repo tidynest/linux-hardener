@@ -120,6 +120,8 @@ systemctl daemon-reload || true
 %dir %{_libdir}/linux-hardener
 
 %changelog
+* Sun Dec 20 2026 Eric Jingryd <tidynest@proton.me> - 1.11.1-1
+- Fixed: scan --exit-code no longer exits 1 because the config disables a plugin; the release-readiness pre-flight refuses a GUI bundle older than the shared types crate
 * Sun Dec 20 2026 Eric Jingryd <tidynest@proton.me> - 1.11.0-1
 - Security: serde_json 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650; lettre 0.11.26 for RUSTSEC-2026-0665 to RUSTSEC-2026-0669; tauri 2.13.1 moves glib to 0.22.11, outside RUSTSEC-2024-0429, so .cargo/audit.toml accepts nothing
 - Changed: Gentoo's systemd stage3 is the seventh tested distribution; five workspace dependencies nothing used are gone, and so is the local host identity the execution context read
