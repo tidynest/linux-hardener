@@ -419,3 +419,25 @@ fn a_zone_name_file_is_read_as_chrono_read_etc_timezone() {
     assert!(!missing.exists());
     assert!(zone_named_in(&missing).is_none());
 }
+
+/// Gentoo's `metadata/timestamp.chk`, as `emerge-webrsync` left it on
+/// 2026-12-20. `stat` gave the file the same instant as its text.
+#[test]
+fn an_rfc2822_time_reads_as_its_instant() {
+    assert_eq!(
+        parse_rfc2822("Sat, 19 Dec 2026 00:45:00 +0000"),
+        Some(instant(1_797_641_100, 0))
+    );
+    assert_eq!(
+        parse_rfc2822("Sat, 19 Dec 2026 01:45:00 +0100"),
+        Some(instant(1_797_641_100, 0)),
+        "the offset is applied, not dropped"
+    );
+    for refused in [
+        "",
+        "2026-12-19T00:45:00Z",
+        "Sat, 31 Feb 2026 00:45:00 +0000",
+    ] {
+        assert_eq!(parse_rfc2822(refused), None, "{refused:?}");
+    }
+}

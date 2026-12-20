@@ -227,8 +227,10 @@ other five" of both suites until 2026-08-18.
 Support is **family-based**: any release of the Debian, Red Hat, Arch or SUSE
 families maps to the same hardening behaviour, so current releases are covered
 without a code change. That routing is why Ubuntu is listed at all, and it is a
-design decision rather than a measurement: the tool accepts nineteen
-distribution identifiers and six have ever been run. Which are which, and what
+design decision rather than a measurement: the tool accepts twenty
+distribution identifiers and six have ever been run. The twentieth is
+`gentoo`, accepted so the updates plugin can read Portage; no suite has run
+on Gentoo yet. Which are which, and what
 follows from it, is in
 [what this release does not prove](docs/reference/what-is-not-proven.md).
 openSUSE Leap 15.x reached end of life in April 2026; use Leap 16.
@@ -559,7 +561,7 @@ hardened host still carries is in [upgrading](docs/guide/upgrading.md).
 ### Tests
 
 ```
-Rust workspace (cargo nextest run --workspace):  2747 passed, 0 failed, 46 skipped
+Rust workspace (cargo nextest run --workspace):  2757 passed, 0 failed, 46 skipped
 ```
 
 The 46 skipped tests need root, a live SSH host, or a specific firewall backend,
@@ -630,4 +632,4 @@ Project, OpenSSH, ssh-audit and others.
 **Contact**: tidynest@proton.me
 **Repository**: https://github.com/tidynest/linux-hardener
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20

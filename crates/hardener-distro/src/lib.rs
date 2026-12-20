@@ -19,6 +19,8 @@ pub enum DistroFamily {
     Arch,
     /// SUSE-based distributions (openSUSE, SLES, etc.).
     Suse,
+    /// Gentoo, and only Gentoo: its derivatives set their own `ID`.
+    Gentoo,
 }
 
 /// Information about a detected Linux distribution.
@@ -106,6 +108,9 @@ impl Distribution {
 
             // SUSE family
             "opensuse" | "opensuse-leap" | "opensuse-tumbleweed" | "sles" => Ok(DistroFamily::Suse),
+
+            // Gentoo family
+            "gentoo" => Ok(DistroFamily::Gentoo),
 
             // Unknown distribution
             _ => Err(hardener_common::error::HardeningError::UnsupportedDistro(

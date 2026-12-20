@@ -15,6 +15,9 @@
 //! Arch Linux labels no package as a security update, and its sync databases
 //! carry the mirror's timestamps and not the time of the refresh. The pending
 //! check there goes by the last full system upgrade in `pacman.log`.
+//!
+//! Gentoo counts the GLSAs that `glsa-check` finds affecting the host, and
+//! dates the Portage tree by the snapshot time it carries.
 
 use async_trait::async_trait;
 use hardener_common::error::Result;
@@ -27,7 +30,7 @@ use hardener_core::{
     },
 };
 use hardener_distro::{Distribution, DistroFamily};
-use hardener_types::time::Timestamp;
+use hardener_types::time::{self, Timestamp};
 use std::path::Path;
 use std::time::Instant;
 
@@ -40,6 +43,17 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// How a `pacman.log` line ends at the start of every `pacman -Syu`. The tag
 /// before it names the program that drove the upgrade and is not read.
 const FULL_UPGRADE_MARK: &str = "] starting full system upgrade";
+
+/// Where the Gentoo repository records when its snapshot was taken, relative
+/// to the path `portageq` gives.
+const GENTOO_SNAPSHOT_STAMP: &str = "metadata/timestamp.chk";
+
+/// Where the Gentoo repository keeps its security advisories, relative to the
+/// path `portageq` gives.
+const GENTOO_ADVISORIES: &str = "metadata/glsa";
+
+/// The exit code of `glsa-check -t` when at least one GLSA affects the host.
+const GLSA_AFFECTED_EXIT: i32 = 6;
 
 /// The timer that installs updates whatever `apply_updates` says.
 const DNF_INSTALL_TIMER: &str = "dnf-automatic-install.timer";
@@ -88,6 +102,7 @@ const PENDING: Check = Check {
         DistroFamily::RedHat => "Run: dnf upgrade --security",
         DistroFamily::Suse => "Run: zypper patch --category security",
         DistroFamily::Arch => "Run: pacman -Syu",
+        DistroFamily::Gentoo => "Run: emerge --sync, then glsa-check -p affected",
     },
 };
 
@@ -116,7 +131,9 @@ const AUTOMATIC: Check = Check {
             "Install dnf-automatic, set apply_updates = yes in its automatic.conf, \
              then run: systemctl enable --now dnf-automatic.timer"
         }
-        DistroFamily::Suse | DistroFamily::Arch => "Review how this host is kept up to date",
+        DistroFamily::Suse | DistroFamily::Arch | DistroFamily::Gentoo => {
+            "Review how this host is kept up to date"
+        }
     },
 };
 
@@ -135,6 +152,7 @@ const METADATA: Check = Check {
         DistroFamily::RedHat => "Run: dnf makecache",
         DistroFamily::Suse => "Run: zypper refresh",
         DistroFamily::Arch => "Run: pacman -Syu",
+        DistroFamily::Gentoo => "Run: emerge --sync",
     },
 };
 
@@ -181,6 +199,11 @@ impl Outcome {
             Err(reason) => Outcome::unknown(reason),
         }
     }
+}
+
+/// Whether an age is known and within the limit.
+fn is_fresh(age: &std::result::Result<i64, String>) -> bool {
+    matches!(age, Ok(days) if *days <= STALE_AFTER_DAYS)
 }
 
 fn unchecked_entry(check: &Check, reason: String, blocker: UncheckedBlocker) -> UncheckedCheck {
@@ -331,7 +354,9 @@ async fn list_stamps(ctx: &Context, family: DistroFamily) -> Vec<String> {
             files
         }
         DistroFamily::Suse => repodata_files(ctx, "/var/cache/zypp/raw").await,
-        DistroFamily::Arch => Vec::new(),
+        // Both are dated another way: see `last_full_upgrade` and
+        // `snapshot_age_days`.
+        DistroFamily::Arch | DistroFamily::Gentoo => Vec::new(),
     }
 }
 
@@ -411,12 +436,14 @@ async fn pending_count(ctx: &Context, family: DistroFamily) -> std::result::Resu
             .await
             .map(|xml| zypper_security_count(&xml)),
         DistroFamily::Arch => Err("pacman labels no package as a security update".to_string()),
+        DistroFamily::Gentoo => Err("Gentoo is counted from its GLSAs".to_string()),
     }
 }
 
-/// The pending check for a distribution that labels security updates.
-async fn pending(ctx: &Context, family: DistroFamily, lists_are_fresh: bool) -> Outcome {
-    match pending_count(ctx, family).await {
+/// The pending check for a distribution that labels security updates, from
+/// its count.
+fn pending(count: std::result::Result<usize, String>, lists_are_fresh: bool) -> Outcome {
+    match count {
         Ok(0) if lists_are_fresh => Outcome::Clean,
         Ok(0) => Outcome::unknown(
             "the package lists are stale or of unknown age, so a count of nothing pending \
@@ -436,6 +463,91 @@ async fn pending(ctx: &Context, family: DistroFamily, lists_are_fresh: bool) -> 
             ),
         },
         Err(reason) => Outcome::unknown(reason),
+    }
+}
+
+/// Where the target keeps the Gentoo repository. It is configuration, and
+/// older hosts use `/usr/portage`, so it is asked of Portage.
+async fn gentoo_repository(ctx: &Context) -> std::result::Result<String, String> {
+    let stdout = run_ok(ctx, "portageq", &["get_repo_path", "/", "gentoo"]).await?;
+    match stdout.trim() {
+        "" => Err("portageq names no path for the gentoo repository".to_string()),
+        path => Ok(path.to_string()),
+    }
+}
+
+/// Days since the snapshot of the Portage tree the target holds was taken.
+///
+/// The snapshot time is the mirror's and not the local sync's. It is still
+/// the right measure: the GLSAs live in the same tree, so it is how old the
+/// host's knowledge of advisories is. `emerge-webrsync` writes nothing to
+/// `emerge.log`, so that log is not read. A tree synced from the developer
+/// repository has no such file, and that is unchecked, never fresh.
+async fn snapshot_age_days(
+    ctx: &Context,
+    repository: &str,
+    now: i64,
+) -> std::result::Result<i64, String> {
+    let path = format!("{repository}/{GENTOO_SNAPSHOT_STAMP}");
+    let text = ctx
+        .executor()
+        .read_file(Path::new(&path))
+        .await
+        .map_err(|error| format!("could not read {path}: {error}"))?;
+    let taken = time::parse_rfc2822(text.trim())
+        .ok_or_else(|| format!("{path} holds no readable time: {:?}", text.trim()))?;
+    Ok(days_between(taken.as_second(), now))
+}
+
+/// Whether a line of `glsa-check -q -t` output is a GLSA id, such as
+/// `202512-01`.
+fn is_glsa_id(line: &str) -> bool {
+    line.split_once('-').is_some_and(|(month, number)| {
+        month.len() == 6
+            && !number.is_empty()
+            && [month, number]
+                .iter()
+                .all(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+/// How many GLSAs affect the target.
+///
+/// `glsa-check` answers "not affected" with no advisories at all, so it is
+/// trusted only once the repository is shown to hold some. Exit 0 with no
+/// id and exit 6 with ids are the only answers read; anything else, including
+/// either code with the other's output, is a reason.
+async fn glsa_count(ctx: &Context, repository: &str) -> std::result::Result<usize, String> {
+    let directory = format!("{repository}/{GENTOO_ADVISORIES}");
+    let advisories = ctx
+        .executor()
+        .read_dir(Path::new(&directory))
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|path| path.file_name()?.to_str())
+        .filter(|name| name.starts_with("glsa-"))
+        .count();
+    if advisories == 0 {
+        return Err(format!(
+            "{directory} holds no advisories, so glsa-check would answer \"not affected\" \
+             without knowing"
+        ));
+    }
+    let args = ["-q", "-t", "all"];
+    let output = run(ctx, "glsa-check", &args).await?;
+    let affected = output
+        .stdout
+        .lines()
+        .filter(|line| is_glsa_id(line.trim()))
+        .count();
+    match (output.exit_code, affected) {
+        (0, 0) => Ok(0),
+        (GLSA_AFFECTED_EXIT, count) if count > 0 => Ok(count),
+        (code, count) => Err(format!(
+            "glsa-check {} exited {code} and listed {count} GLSA ids",
+            args.join(" ")
+        )),
     }
 }
 
@@ -625,12 +737,34 @@ impl HardeningPlugin for UpdatesLatencyPlugin {
                             Outcome::Clean,
                         )
                     }
+                    DistroFamily::Gentoo => {
+                        let repository = gentoo_repository(ctx).await;
+                        let (age, count) = match &repository {
+                            Ok(repository) => (
+                                match &now {
+                                    Ok(now) => snapshot_age_days(ctx, repository, *now).await,
+                                    Err(reason) => Err(reason.clone()),
+                                },
+                                glsa_count(ctx, repository).await,
+                            ),
+                            Err(reason) => (Err(reason.clone()), Err(reason.clone())),
+                        };
+                        (
+                            &PENDING,
+                            pending(count, is_fresh(&age)),
+                            Outcome::manual(
+                                "Gentoo ships no unattended upgrade, so how this host is kept \
+                                 up to date is for a person to review",
+                            ),
+                            Outcome::from_age(age, "The Portage tree snapshot was taken"),
+                        )
+                    }
                     labelled => {
                         let age = match &now {
                             Ok(now) => list_age_days(ctx, labelled, *now).await,
                             Err(reason) => Err(reason.clone()),
                         };
-                        let fresh = matches!(age, Ok(days) if days <= STALE_AFTER_DAYS);
+                        let fresh = is_fresh(&age);
                         let automatic = match labelled {
                             DistroFamily::Debian => apt_automatic(ctx).await,
                             DistroFamily::RedHat => dnf_automatic(ctx).await,
@@ -641,7 +775,7 @@ impl HardeningPlugin for UpdatesLatencyPlugin {
                         };
                         (
                             &PENDING,
-                            pending(ctx, labelled, fresh).await,
+                            pending(pending_count(ctx, labelled).await, fresh),
                             automatic,
                             Outcome::from_age(age, "The package lists were last refreshed"),
                         )
