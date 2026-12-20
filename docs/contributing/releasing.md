@@ -24,6 +24,11 @@ For pre-release versions, use suffixes:
 - `1.0.0-beta.1` - Beta releases (feature complete, testing)
 - `1.0.0-rc.1` - Release candidates (final testing)
 
+Nothing in the release tooling supports them yet. `release.sh` takes only
+`patch`, `minor` or `major` and splits the version on dots, and the
+`release.yml` tag filter, `v[0-9]+.[0-9]+.[0-9]+`, does not match a suffixed
+tag. No tag so far has carried one.
+
 ---
 
 ## Commit Message Convention
@@ -101,37 +106,51 @@ Use the release script:
 ./scripts/release/release.sh major --no-push   # 0.2.0 -> 1.0.0
 ```
 
-**Use `--no-push`.** Without it the script performs steps 9 and 10 below,
+**Use `--no-push`.** Without it the script performs step 8 below,
 publishing the branch and the tag in the same run that creates them, and the
 release-readiness gates are then reading a tag the world already has. The flag
 stops after the tag and prints the push commands, so a failed gate costs
 `git tag -d` and a `git reset --hard HEAD~1` rather than a retraction. The
 reasoning is under [Release Checklist](#release-checklist).
 
-The release script automatically:
-1. Runs tests and clippy
-2. Auto-updates documentation (`update_all_docs.py --apply`):
-   - Syncs "Last Updated" dates to git commit dates
-   - Adds stub entries to docs/reference/file-map.md for new source files
-   - Updates compliance framework control counts
-   - Syncs version references to Cargo.toml
-3. Validates documentation (`validate_all.py --quick`)
-4. Updates the version in `Cargo.toml` (`workspace.package.version`), then runs
-   `update_all_docs.py --apply` a second time so the four version markers
-   (architecture.md, data-flow.md and README.md's `**Version**` markers, plus
-   SECURITY.md's supported-release sentence) follow the bump rather than the
-   version it replaced, and asserts all four against `Cargo.toml` afterwards.
-   Also rewrites `packaging/assets/hardener.1` (the `.TH` header) and
-   `src-tauri/tauri.conf.json`
-5. Rewrites the test count in `README.md`, in `docs/assets/badges/tests.svg` and
-   in the `tests` `message` in `scripts/badges/generate.js`, taken from the
-   `cargo test` run in step 1, and the version in
-   `docs/assets/badges/version.svg` and the `version` `message` beside it
-6. Updates `CHANGELOG.md`
-7. Refreshes `Cargo.lock` (`cargo update --workspace`)
-8. Creates git commit and tag
-9. Pushes to `main` on GitHub and GitLab **unless `--no-push` was given**
-10. Pushes the release tag to both remotes, under the same condition
+The release script runs these steps, labelled as it prints them:
+
+- **Pre-flight**: refuses to start unless the branch is `main` or `master` and
+  the working tree is clean
+- **Step 1**: runs `cargo test --workspace`
+- **Step 1b**: runs `cargo nextest run --workspace` for the figure the README
+  quotes, and exits if `cargo-nextest` is not installed
+- **Step 2**: runs clippy; warnings do not stop the release
+- **Step 2b**: auto-updates documentation (`update_all_docs.py --apply`):
+  - Syncs "Last Updated" dates to git commit dates
+  - Adds stub entries to docs/reference/file-map.md for new source files
+  - Updates the CIS control count in architecture.md
+  - Rewrites the Tauri command signatures in file-map.md
+  - Syncs version references to Cargo.toml
+- **Step 2c**: validates documentation (`validate_all.py --quick`)
+- **Step 3**: updates the version in `Cargo.toml` (`workspace.package.version`)
+- **Step 3b**: runs `update_all_docs.py --apply` a second time so the four
+  version markers (architecture.md, data-flow.md and README.md's `**Version**`
+  markers, plus SECURITY.md's supported-release sentence) follow the bump
+  rather than the version it replaced, and asserts all four against
+  `Cargo.toml` afterwards. Also rewrites `packaging/assets/hardener.1` (the
+  `.TH` header) and `src-tauri/tauri.conf.json`
+- **Step 3c**: rewrites the test count in `README.md`, in
+  `docs/assets/badges/tests.svg` and in the `tests` `message` in
+  `scripts/badges/generate.js`, taken from the `cargo nextest run --workspace`
+  figure measured in step 1b, and the version in
+  `docs/assets/badges/version.svg` and the `version` `message` beside it
+- **Step 3d**: writes the new version into the spec's `Version:` field and
+  NEXT.md's `**Current Version**` marker, and inserts a new top stanza in
+  `packaging/debian/changelog` whose bullets are a TODO
+- **Step 4**: updates `CHANGELOG.md`
+- **Step 5**: refreshes `Cargo.lock` (`cargo update --workspace`)
+- **Step 6**: creates the bump commit. It stops first if the release wrote a
+  file it did not stage, and afterwards runs `validate_last_updated.py --fix`
+  and folds any repaired stamps into the same commit with `--amend`
+- **Step 7**: creates the tag
+- **Step 8**: pushes the branch and the tag to GitHub and GitLab **unless
+  `--no-push` was given**, in which case it prints the push commands instead
 
 If documentation validation fails, you'll be prompted to continue or abort the release.
 
@@ -143,8 +162,8 @@ achieved, and the published count fell 86 tests behind across several releases.
 
 > **Note:** The README status badges are vendored SVGs under
 > `docs/assets/badges/`, generated by `scripts/badges/generate.js`, and
-> **running the generator is always manual** (`cd scripts/badges && node
-> generate.js`). The release script never runs it, because
+> **running the generator is always manual** (`cd scripts/badges && npm
+> install && node generate.js`). The release script never runs it, because
 > `scripts/badges/node_modules` is gitignored and a release must not need the
 > network. Instead it rewrites both sides in place: step 3c writes the number in
 > `docs/assets/badges/tests.svg` and the version in
@@ -156,8 +175,10 @@ achieved, and the published count fell 86 tests behind across several releases.
 >
 > The `aur` badge is the one left behind on purpose. It tracks the version
 > actually published to the AUR, which is `packaging/PKGBUILD`, and that is
-> bumped by hand; a badge validation failure between the release and that bump is
-> the AUR step still being owed. See `scripts/badges/README.md`.
+> bumped by hand. Until that bump, `validate_version_locations.py` fails on
+> `PKGBUILD` and `.SRCINFO`, which is the AUR step still being owed;
+> `validate_badges.py` fails only once `PKGBUILD` has moved and the badge pair
+> has not. See `scripts/badges/README.md`.
 
 ### Version Verification Only
 
@@ -179,50 +200,20 @@ version.
 
 ### Manual Release
 
-If you prefer manual control:
-
-```bash
-# 1. Ensure clean working directory
-git status
-
-# 2. Run tests
-cargo test --workspace
-cargo clippy --workspace
-
-# 3. Update version in Cargo.toml
-vim Cargo.toml  # Update workspace.package.version
-
-# 4. Update CHANGELOG.md
-vim CHANGELOG.md  # Move Unreleased to new version section
-
-# 5. Update Cargo.lock
-cargo update --workspace
-
-# 6. Commit
-git add Cargo.toml Cargo.lock CHANGELOG.md
-git commit -m "chore(release): bump version to X.Y.Z"
-
-# 7. Tag
-git tag -a vX.Y.Z -m "Release X.Y.Z"
-
-# 8. Push
-git push origin main --tags
-git push gitlab main --tags
-```
+If you prefer manual control, edit every "Yes" row of [Version
+Locations](#version-locations) by hand; the version sits in many more files
+than `Cargo.toml`. Then run `./scripts/release/release.sh --verify` and
+`python3 scripts/validate/validate_all.py`, commit, and tag with
+`git tag -a vX.Y.Z -m "Release X.Y.Z"`. Push nothing yet: follow [At the
+tag](#at-the-tag) from the gates onwards, as for a scripted release.
 
 ### Using cargo-release
 
-For those who prefer `cargo-release`:
-
-```bash
-# Install
-cargo install cargo-release
-
-# Release (follows release.toml configuration)
-cargo release patch --execute
-cargo release minor --execute
-cargo release major --execute
-```
+`release.toml` is still in the tree, but `cargo release` is not a supported
+route. It rewrites only `CHANGELOG.md` and the README's `**Version**` marker,
+so most of what steps 3b to 3d write is left behind, and its `push = true`
+publishes the tag before any gate has run, which `--no-push` exists to
+prevent.
 
 ---
 
@@ -232,15 +223,23 @@ cargo release major --execute
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | Push/PR to `main` | Tests, clippy, fmt, build |
-| `release.yml` | Tag `v*` | Build binaries, create release |
+| `ci.yml` | Push/PR to `main` or `master` | Check, tests, clippy, fmt, security audit, WASM check, desktop, root-gated tests, fuzz run, MSRV |
+| `release.yml` | Tag `v[0-9]+.[0-9]+.[0-9]+` | Tests, build binaries, create release |
+| `codeql.yml` | Push to `main` or `master`, PR to `main`, weekly | CodeQL analysis |
+| `advisories.yml` | Weekly, and by hand | `cargo audit` on both lockfiles |
+
+[testing.md](testing.md#ci-pipeline-commands) lists the commands each job runs.
 
 > **Note:** GitHub Actions CI/CD is connected and functional. Workflows trigger on
 > push/PR to the `main` branch for continuous integration. For releases, you can
 > either push a version tag to trigger automated builds or use `./scripts/release/release.sh`.
 
-GitLab has no CI of its own; it receives `main` and the release tag as a push
-mirror only, and `cargo audit` runs in GitHub CI on every push.
+GitLab has no CI of its own. It receives `main` and the release tag because
+`origin` has two push URLs, GitHub and GitLab, so every `git push origin`
+reaches both; the `gitlab` remote is the GitLab URL on its own, and
+`release.sh` pushes to it as well. A merge done on github.com never reaches
+GitLab. `cargo audit` runs in GitHub CI on every push and pull request to
+`main` or `master`, and weekly in `advisories.yml`.
 
 ### Artifacts
 
@@ -259,14 +258,16 @@ travel with every copy.
 
 ### Branch Synchronisation
 
-The `main` branch is kept in sync on both GitHub and GitLab. The release script handles this automatically:
+The `main` branch is kept in sync on both GitHub and GitLab:
 
 ```
 origin (GitHub)     gitlab (GitLab)
 └── main    <──────>  main
 ```
 
-When releasing, the script pushes to `main` on both remotes.
+Under the `--no-push` the checklist requires, `release.sh` pushes nothing and
+prints the push commands for both remotes, which are run by hand once the gates
+pass. Without `--no-push` it pushes `main` and the tag to both.
 
 ---
 
@@ -334,6 +335,7 @@ Version is defined in the workspace root and inherited by all crates:
 | `scripts/badges/generate.js` | `version` `message` | Badge declaration | Yes, step 3c |
 | `docs/assets/badges/version.svg` | rendered label | README version badge | Yes, step 3c |
 | `packaging/PKGBUILD` | `pkgver` (reset `pkgrel=1`) | Arch/AUR package version | No, manual |
+| `packaging/.SRCINFO` | `pkgver` | AUR metadata, generated from `PKGBUILD` | No, manual, `makepkg --printsrcinfo` |
 | `packaging/linux-hardener.spec` | `Version:` + `%changelog` | RPM package version | `Version:` yes, step 3d; `%changelog` manual |
 | `packaging/debian/changelog` | top stanza `(X.Y.Z-1)` | Debian package version | header yes, step 3d; bullets manual |
 | `scripts/badges/generate.js` | `aur` `message` | AUR badge declaration | No, manual, tracks `PKGBUILD` |
@@ -370,27 +372,28 @@ All crates use `version.workspace = true` to inherit the workspace version.
 **AUR** (separate repo `ssh://aur@aur.archlinux.org/linux-hardener.git`): after the
 `vX.Y.Z` tag is pushed, bump `pkgver`, run `updpkgsums` to fill `sha256sums` from the tag
 tarball, regenerate `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`), then commit and push.
+
 ---
 
 ## Hotfix Process
 
-For urgent fixes to released versions:
+For urgent fixes to released versions. `release.sh` refuses to run on any
+branch other than `main` or `master`, so a hotfix lands on `main` and ships
+with whatever else `main` already holds. A branch cut from an old tag cannot be
+released with the script.
 
 ```bash
-# 1. Create hotfix branch from tag
-git checkout -b hotfix/0.1.1 v0.1.0
-
-# 2. Apply fix
-vim src/...
+# 1. Land the fix on main
+git checkout main
+vim crates/...
 git commit -m "fix(cli): critical bug description"
 
-# 3. Bump patch version and tag, publishing nothing
+# 2. Bump patch version and tag, publishing nothing
 ./scripts/release/release.sh patch --no-push
 
-# 4. Merge back to main
-git checkout main
-git merge hotfix/0.1.1
-git push origin main --tags
+# 3. Read the gates at the tag, then publish the branch and the tag
+git push origin main && git push origin vX.Y.Z
+git push gitlab main && git push gitlab vX.Y.Z
 ```
 
 `--no-push` is not optional here either. A hotfix is the case where the
@@ -455,12 +458,13 @@ failing gate meant retracting a published tag rather than deleting a local one.
 - [ ] **The release-readiness gates G1 through G8 all pass at the tagged
       commit**, not only before the release branch was cut. G9 is this
       procedure, and it is the last gate for the reason that the other eight
-      are about the tree it ships: issues closed or deferred with a reason,
-      differential coverage or a stated ceiling, the seven-distribution matrix
-      green and dated against a binary whose version was read back, mutation
-      testing on the integrity-critical crates, dead code resolved, the GUI
-      exercised and eyeballed, every document current, and the claim ledger and
-      ceiling document accurate. Re-running them at the tag is what makes them
+      are about the tree it ships: issues closed or deferred with a reason
+      (G1), differential coverage or a stated ceiling (G2), the
+      seven-distribution matrix green and dated against a binary whose version
+      was read back (G3), mutation testing on the integrity-critical crates
+      (G4), dead code resolved (G5), the GUI exercised and eyeballed (G6),
+      every document current (G7), and the claim ledger and ceiling document
+      accurate (G8).
       claims about the release rather than about a commit that preceded it.
 - [ ] Publish, and only now, the branch and the tag to both remotes. The script
       prints these:
@@ -474,7 +478,9 @@ failing gate meant retracting a published tag rather than deleting a local one.
 
 ### After the tag, all by hand
 
-- [ ] `packaging/PKGBUILD`: bump `pkgver`, reset `pkgrel=1`
+- [ ] `packaging/PKGBUILD`: bump `pkgver`, reset `pkgrel=1`, then regenerate
+      `packaging/.SRCINFO` from it (`makepkg --printsrcinfo > .SRCINFO` in
+      `packaging/`), or `validate_srcinfo.py` fails
 - [ ] `packaging/linux-hardener.spec`: a new `%changelog` stanza (`Version:` was
       already bumped by step 3d at the tag)
 - [ ] `packaging/debian/changelog`: fill the bullets of the top stanza step 3d
@@ -510,9 +516,12 @@ failing gate meant retracting a published tag rather than deleting a local one.
 rustup update stable
 
 # Release tools
-cargo install cargo-release
 cargo install git-cliff
 cargo install cargo-audit
+cargo install cargo-nextest
+cargo install cargo-deny
+cargo install trunk
+rustup target add x86_64-unknown-linux-musl
 ```
 
 ### Recommended Git Hooks

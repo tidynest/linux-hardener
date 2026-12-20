@@ -15,7 +15,7 @@ These flags can be placed before or after any subcommand.
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-f`, `--format <FORMAT>` | Output format: `text` or `json`. A value it cannot render is refused at the parse, exit 2. The rich formats belong to `report --report-format`, not to this flag. One exception: on `report` this flag governs only the command's own progress, because the report body is what `--report-format` selects | `text` |
+| `-f`, `--format <FORMAT>` | Output format: `text` or `json`. A value it cannot render is refused at the parse, exit 2. The rich formats belong to `report --report-format`, not to this flag. On `report`, the report body follows `--report-format` when it is given, and this flag otherwise | `text` |
 | `-q`, `--quiet` | Suppress non-essential output | off |
 | `-C`, `--config <FILE>` | Path to TOML configuration file | auto-detected |
 | `--ssh <HOST>` | Remote host to act on via SSH (`user@host` or `host`). Accepted by the commands that reach a host, refused by the ones that do not: see below | local |
@@ -29,12 +29,14 @@ These flags can be placed before or after any subcommand.
 
 **Where `-C`, `--config` takes effect.** clap accepts it anywhere, but only the
 commands that read a `config.toml` act on it: `scan`, `apply`, `report`, `batch
-scan`, `batch report`, `batch apply`, `daemon`, `history`, `exception add`, and
-`systemd generate`/`install`, which embed the path in the unit they write.
+scan`, `batch report`, `batch apply`, `daemon`, `history`, `exception add`,
+`exception remove`, `scope exclude`, `scope include`, and `systemd
+generate`/`install`, which embed the path in the unit they write.
 
-`exception` is also the one place this flag names a file to **write**, not only
-read. Both `exception add` and `exception remove` edit the file at this path (or
-`/etc/linux-hardener/config.toml` when it is not given), and `add` additionally
+`exception` and `scope` are the two places this flag names a file to **write**,
+not only read. `exception add`, `exception remove`, `scope exclude` and `scope
+include` all edit the file at this path (or `/etc/linux-hardener/config.toml`
+when it is not given), and `exception add` additionally
 loads it as policy first, to build the plugin config the scan that supplies the
 pinned value runs against.
 
@@ -58,8 +60,8 @@ deliberately keep their fallback to the compiled-in defaults, warning on stderr,
 because they change no host.
 
 Every other command accepts the flag, because clap declares it globally, and
-does nothing with it: `rollback`, all five `checkpoint` verbs, `plugins`, and
-`systemd uninstall`/`status` read no configuration at all. Two are worth naming
+does nothing with it: `rollback`, all five `checkpoint` verbs, `plugins`,
+`audit verify`, and `systemd uninstall`/`status` read no configuration at all. Two are worth naming
 because they do read configuration and still ignore the flag, each evaluating
 the host against the system and user configuration instead:
 
@@ -94,13 +96,19 @@ and names itself in the refusal:
   `--host`, which is a different question from which host to connect to.
 - `checkpoint show` and `checkpoint delete`, which address one row of this
   host's checkpoint database by an id that names it whichever host it was
-  captured from. Their two siblings do reach a host: `list` scopes its rows to
-  the target's key, and `create` captures the target's files.
+  captured from. `checkpoint repair` is refused too: it reads and mends this
+  host's own checkpoint database, which holds the rows of every host it has
+  reached. The other two verbs do reach a host: `list` scopes its rows to the
+  target's key, and `create` captures the target's files.
 - `plugins`, which lists what is compiled into this binary and asks no host
   anything.
 - `exception add` and `exception remove`, which edit this host's own
   configuration file, the one this host's apply reads. An exception for a
   remote host is written on that host.
+- `scope exclude` and `scope include`, which edit the same file, the one the
+  controller evaluates a fleet against.
+- `audit verify`, which reads an audit log on this host. A remote host keeps
+  its own log, and that one is verified on that host.
 
 Every release up to and including 1.5.1 accepted the flag on all of those,
 opened the connection, announced it unless `--quiet` had silenced that line,
@@ -197,9 +205,10 @@ Running `scan` without root never reports these as failed or missing;
 instead they are reported unchecked, distinct from a genuine finding.
 
 Privilege is not the only reason a check goes unchecked: a plugin the
-operator disabled, a path on a filesystem with no POSIX permission bits and
-a probe that failed for its own reasons all land in the same list, and sudo
-helps with none of them. Both the per-plugin list and the closing summary
+operator disabled, a path on a filesystem with no POSIX permission bits, a
+check this tool leaves to a person on that distribution and a probe that
+failed for its own reasons all land in the same list, and sudo helps with
+none of them. Both the per-plugin list and the closing summary
 therefore describe only what they can. Where every entry wants privilege they
 read "N check(s) require root; run with sudo for a full scan"; where none
 does, "N check(s) could not be verified"; and on a mixed run, "N check(s)
@@ -207,8 +216,8 @@ could not be verified, M of them for want of root; run with sudo for a fuller
 scan". The reason beside each entry is always the authority.
 `--format json` carries the same information as a per-plugin `unchecked`
 array alongside `findings`, so automation can distinguish "no issue" from
-"not checked". Run `sudo hardener scan` for a fully privileged scan with
-zero unchecked checks (assuming every backend is reachable).
+"not checked". Run `sudo hardener scan` for a fully privileged scan, with no
+check left unchecked for want of root.
 
 **Examples:**
 
@@ -228,7 +237,8 @@ hardener --ssh user@server scan              # Scan a remote host via SSH
 ## apply
 
 Apply hardening changes to the system. Requires root or passwordless sudo on the
-target session (unless `--dry-run`).
+target session (unless `--dry-run`). A run refused for want of it files a failure
+entry naming the session in the audit log of the account that ran it.
 
 Creates a checkpoint automatically before writing any changes, so all modifications can be rolled back.
 
@@ -265,7 +275,7 @@ sudo hardener apply --plugin kernel          # Apply only kernel sysctl hardenin
 
 ## rollback
 
-Restore the system to a previous checkpoint snapshot. Requires root or passwordless sudo on the target session (local, or the `--ssh` host). Rollback is reversible: before restoring, it captures the current state of the affected files as a new checkpoint (named after the one being restored), and fails closed (refuses, writing nothing) if that snapshot cannot be taken.
+Restore the system to a previous checkpoint snapshot. Requires root or passwordless sudo on the target session (local, or the `--ssh` host). A run refused for want of it files a failure entry naming the session in the audit log of the account that ran it. Rollback is reversible: before restoring, it captures the current state of the affected files as a new checkpoint (named after the one being restored), and fails closed (refuses, writing nothing) if that snapshot cannot be taken.
 
 The symlink guard probes at the same privilege the restoring write uses, and
 refuses any path it cannot determine an answer for rather than treating an
@@ -393,7 +403,8 @@ hardener checkpoint list [FLAGS]
 ### checkpoint create
 
 Create a named checkpoint. Requires root or passwordless sudo on the target
-session.
+session. A run refused for want of it files a failure entry naming the session
+in the audit log of the account that ran it.
 
 ```
 sudo hardener checkpoint create <NAME>
@@ -663,7 +674,7 @@ hardener scope exclude <FRAMEWORK> <CONTROL> --reason <REASON> [OPTIONS]
 | `--approved-by <NAME>` | Who approved it | none |
 | `--ticket <REF>` | Approval ticket or issue reference | none |
 | `--review-by <DATE>` | Date the exclusion must be reviewed again (ISO 8601) | the framework's own interval, below |
-| `--host <HOST>` | A host the exclusion covers, repeatable. Matched against a saved profile's name, hostname, or `user@host:port` target, case-insensitively | every host |
+| `--host <HOST>` | A host the exclusion covers, repeatable. Matched against a saved profile's name, hostname, `user@host:port` target, or that target with the port dropped (`user@host`), case-insensitively | every host |
 
 `approved_date` is always written, and is not a flag. Without it the config
 layer treats the exclusion as having no usable date and refuses to apply it, so
@@ -734,22 +745,23 @@ hardener report [FLAGS]
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-s`, `--scenario <SCENARIO>` | Use case preset: `server`, `workstation`, `government`, `healthcare`, `financial`, `gdpr`, `all`. **`all` is nine of the ten frameworks: ISO 27001 is not among them.** See the note below. | `server` |
+| `-s`, `--scenario <SCENARIO>` | Use case preset: `server`, `workstation`, `government`, `healthcare`, `financial`, `gdpr`, `all`. **`all` is all ten frameworks.** See the note below. | `server` |
 | `--framework <FRAMEWORK>` | Specific framework: `cis`, `stig`, `nist`, `pcidss`, `hipaa`, `gdpr`, `iso27001`, `soc2`, `800-171`, `fedramp` | |
 | `--profile <PROFILE>` | Compliance ID profile: `generic`, `rhel10` | auto-detect |
-| `--report-format <FORMAT>` | Report format: `text` (or `txt`), `json`, `csv`, `html`, `pdf`. This is the only flag that reaches the CSV, HTML and PDF formatters, none of which the global `--format` renders | `text` |
+| `--report-format <FORMAT>` | Report format: `text` (or `txt`), `json`, `csv`, `html`, `pdf`. This is the only flag that reaches the CSV, HTML and PDF formatters, none of which the global `--format` renders | `text`, or `json` under `--format json` |
 | `-o`, `--output <FILE>` | Write to file instead of stdout | stdout |
 | `-i`, `--interactive` | Launch interactive wizard to pick scenario/framework. It prompts for `--scenario`, `--framework`, `--report-format` and `--output`, so those four are ignored beside it; `--profile` is honoured | off |
 
 `--scenario` and `--framework` are mutually exclusive. Use `--scenario` for a preset that selects relevant frameworks for your environment, or `--framework` to target a single standard. With neither flag the report falls back to the `server` scenario (CIS plus STIG) and says so on stderr.
 
-`--report-format` selects how the report is rendered and is separate from the
-global `-f`, `--format`, which governs a command's own output. A value the
+`--report-format` selects how the report is rendered. When it is absent, the
+global `-f`, `--format` decides, so `report --format json` prints a JSON report
+(#160). A value the
 formatter does not know is refused rather than silently rendered as text. Two
 notes on file handling: `--output` gains the format's extension when the path
 you give has none (`report.json` from `--output report --report-format json`),
 and a path whose extension **contradicts** `--report-format` is refused rather
-than filled with the other document. `--report-format` defaults to `text`, so
+than filled with the other document. With neither flag the report is text, so
 `report --output report.json` used to write a human text report into a file
 named `.json` and exit 0. Only an extension naming one of the five formats this
 command renders (`.txt`, `.json`, `.csv`, `.htm`, `.html`, `.pdf`) counts as a
@@ -930,6 +942,9 @@ hardener batch scan (--all | --host a,b | --ssh user@host) [FLAGS]
 | `--output <FILE>` | Write report to a file instead of stdout | stdout |
 
 Tiered exit codes: `0` = no findings; `1` = findings present; `2` = one or more host errors.
+`2` also covers the refusals made before any connection: no hosts selected, an
+unknown `--host` name, a host inventory that will not load, and an `--output`
+path whose extension contradicts `--format`.
 Since `1` is returned even on a successful scan whenever findings exist, a
 following `&&` in a shell chain will short-circuit; use `;` instead, or
 inspect the `--output` file.
@@ -987,6 +1002,10 @@ the generic baseline, in the same run. JSON rows carry each host's resolved
 `profile`. An explicit `--profile` forces one profile fleet-wide.
 
 Tiered exit codes: `0` = all controls passing; `1` = any failing control; `2` = any host error.
+`2` also covers the refusals made before any connection: no hosts selected, an
+unknown `--host` name, a host inventory that will not load, an unknown scenario
+or framework, a `--profile` it cannot read, and an `--output` path whose
+extension contradicts `--format`.
 
 **Examples:**
 
@@ -1111,7 +1130,8 @@ Manage the scheduled scanning daemon.
 
 Start the daemon process. Blocks until shutdown (Ctrl+C or signal). The daemon
 reads the `schedule` key of `[scheduler]` in UTC, so the default
-`0 0 2 * * *` scans at 02:00 UTC.
+`0 0 2 * * *` scans at 02:00 UTC. It refuses to start unless `[scheduler]` sets
+`enabled = true`; `daemon run-once` runs without it.
 
 ```
 sudo hardener daemon start
@@ -1212,7 +1232,7 @@ sudo hardener systemd install [FLAGS]
 | `--user` | Install as user service instead of system service | system |
 | `-s`, `--schedule <EXPR>` | systemd calendar expression, read in local time unless it names a time zone | `daily` |
 
-**System vs user install:** System install (`sudo`, no `--user`) runs as root and can apply all hardening changes. User install (`--user`, no sudo) runs under your user account, suitable for scan-only monitoring.
+**System vs user install:** System install (`sudo`, no `--user`) runs the scheduled scan as root, so root-only checks are read. User install (`--user`, no sudo) runs it under your user account and scans what that account can read. Neither applies changes: both units run `daemon run-once`, which only scans.
 
 `install` embeds the global `-C` on exactly the terms described under
 [systemd generate](#systemd-generate). The units themselves are not identical,
@@ -1221,6 +1241,10 @@ because `generate` has no `--user` flag and always prints the system unit: under
 becomes `default.target`. That difference reaches the `-C` advice in one place.
 A user unit's working directory is your home directory, not `/`, so a relative
 `-C` resolves somewhere else again. Absolute either way.
+
+The system unit can write only under `/var/lib/linux-hardener`
+(`ProtectSystem=strict`, `ProtectHome=read-only`). Keep `[scheduler.storage]`
+`database_path` and `json_output_dir` inside it, or every scheduled run fails.
 
 ### systemd uninstall
 

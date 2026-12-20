@@ -49,7 +49,7 @@ Each finding shows:
 
 If a finding is an accepted risk in your environment, do not just ignore it:
 record a policy exception so the deviation carries a reason, an approver, and
-an expiry date. `hardener exception add <plugin-id> <key> --reason <text>`
+an expiry date. `sudo hardener exception add <plugin-id> <key> --reason <text>`
 writes it for you, pinning the value the finding reports right now (the key
 is printed beside the finding); on the desktop, open the finding's detail
 and click **Accept This Finding**. Hand-editing `config.toml` still works if
@@ -170,6 +170,10 @@ auto-detection.
   see the [SSH remote scanning guide](ssh-remote-scanning.md).
 - **Fleets**: `hardener batch scan --all` and friends run against every host
   in the inventory concurrently; see [reference/cli.md](../reference/cli.md#batch).
+- **Check the audit log**: `sudo hardener audit verify` checks that its hash
+  chain still holds.
+- **Start from an example config**: [`docs/examples/`](../examples/) holds one
+  for a server and one for a desktop.
 - **Something broke?** See the [troubleshooting guide](troubleshooting.md).
 
 ---
@@ -185,7 +189,7 @@ The desktop app (`linux-hardener-desktop`) wraps the same engine:
    row relabels immediately as a Policy Exception, no second scan needed.
 3. On the **Hardening** page (Configure tab) pick a profile and plugins, click
    **Preview Changes**, then the Apply button (labelled "Apply N Changes"); a
-   polkit dialog asks for your password (root work runs through `pkexec`, see
+   polkit dialog asks for an administrator's password (root work runs through `pkexec`, see
    the [desktop environment compatibility guide](desktop-environment-compatibility.md)).
 4. Use the Hardening History tab on the Hardening page (it lists the
    checkpoints saved on every apply) to roll back if needed.

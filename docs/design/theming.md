@@ -95,8 +95,9 @@ theme sets the same 32: the 24 palette variables and the eight ink-frame ones
 (category 7 below), so a new theme that sets fewer will inherit the default's
 value for the rest and look subtly wrong rather than obviously broken.
 
-**Daywatch sets 33 and High Contrast 34**, and the extras are the point of those
-two themes rather than an inconsistency. `--danger-fill` and `--danger-on-fill`
+**Daywatch sets 34 and High Contrast 35**, and the extras are the point of those
+two themes rather than an inconsistency. Both set `--edge`, described under
+category 6 below. `--danger-fill` and `--danger-on-fill`
 are defined in the default block and overridden by High Contrast alone, because
 a destructive button carrying the shared token sat at 1.9:1 there.
 `--color-medium-bright` has the same shape: defined in the default block,
@@ -261,9 +262,10 @@ never overridden per theme.
 
 ### Theme Overrides
 
-Each theme overrides the same 32 base variables. Daywatch overrides one more
-(`--color-medium-bright`) and High Contrast two more (`--danger-fill`,
-`--danger-on-fill`):
+Each theme overrides the same 32 base variables. Daywatch and High Contrast
+both also override `--edge`. Beyond that, Daywatch overrides
+`--color-medium-bright` and High Contrast `--danger-fill` and
+`--danger-on-fill`:
 
 | Theme | id | Identity | Accent Colour | Background Family | Ink |
 |-------|----|----------|---------------|-------------------|-----|
@@ -306,14 +308,17 @@ Design a palette with:
   and pending)
 - 2 border shades
 - 4 low-alpha status tints derived from the semantics and the accent
+- 8 ink-frame colours for the posture strip and the sidebar (category 7)
 
 ### Step 2: Add CSS Variables Block
 
 Add your theme to `styles.css` after the existing themes, at the end of section
-1b. Set all 24 variables. Leaving one out silently inherits the default theme's
-value, which is the failure mode that is hardest to spot. Three further tokens
-live in the default block rather than in the 24, and each has to be checked
-separately. If the theme targets AAA, or simply darkens the palette far from the
+1b. Set all 32 variables: the 24 palette ones and the eight ink-frame ones of
+category 7. Leaving one out silently inherits the default theme's
+value, which is the failure mode that is hardest to spot. Four further tokens
+live in the default block rather than in the 32, and each has to be checked
+separately. If tone alone does not set a card apart from the page, set `--edge`
+to a real line, as Daywatch and High Contrast do. If the theme targets AAA, or simply darkens the palette far from the
 default, check `.btn-danger` against `--danger-fill`/`--danger-on-fill` and
 override those two as well; High Contrast is the only theme that currently needs
 its own. If the theme goes light, check `.severity_medium` against
@@ -358,6 +363,16 @@ needs its own.
     --color-warning-bg: rgba(?, ?, ?, .15);
     --color-critical-bg: rgba(?, ?, ?, .15);
     --color-accent-bg: rgba(?, ?, ?, .12);
+
+    /* The ink frame: posture strip and sidebar */
+    --bg-ink: #??????;
+    --ink-fg: #??????;
+    --ink-muted: #??????;
+    --ink-hover: rgba(255, 255, 255, ?);
+    --ink-good: #??????;
+    --ink-warning: #??????;
+    --ink-critical: #??????;
+    --ink-accent: #??????;
 }
 ```
 
@@ -434,9 +449,9 @@ When designing security-focused themes, consider these associations:
 
 | Colour | Psychology | Usage |
 |--------|------------|-------|
-| **Gold/Amber** | Valuable, protected, premium | High-value actions |
+| **Gold/Amber** | Valuable, protected, premium | Not as an accent here: it is the warning hue (see the accent rule) |
 | **Teal/Cyan** | Modern, clean, technological | Tech-forward brand |
-| **Emerald** | Healthy, secure, growing | Positive outcomes |
+| **Emerald** | Healthy, secure, growing | Not as an accent here: it is the pass hue (see the accent rule) |
 | **Ice blue** | Precision, clarity, command | Technical precision |
 
 ### Light Themes
@@ -510,8 +525,8 @@ them.
 
 ## Theme Variable Reference
 
-The 32 variables every override theme sets, followed by the three the default
-block defines and a single theme each overrides:
+The 32 variables every override theme sets, followed by the four the default
+block defines and only one or two themes override:
 
 ```css
 /* Background tiers */
@@ -560,7 +575,7 @@ block defines and a single theme each overrides:
 --ink-warning
 --ink-critical
 
-/* Default block defines these; one theme each overrides them */
+/* Default block defines these; one or two themes override them */
 --color-medium-bright /* Medium severity text; Daywatch only */
 --danger-fill         /* Destructive button fill; High Contrast only */
 --danger-on-fill      /* Text on that fill; High Contrast only */

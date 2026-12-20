@@ -11,7 +11,7 @@ and stay at the repository root.
 | Doc | Read it when you want to |
 |-----|--------------------------|
 | [guide/getting-started.md](guide/getting-started.md) | Scan, review findings, dry-run, apply, roll back, and produce a first compliance report |
-| [guide/installation.md](guide/installation.md) | Install from AUR, RPM, deb, static binary, Docker, or source |
+| [guide/installation.md](guide/installation.md) | Install from the AUR, a static binary, Docker or source |
 | [guide/upgrading.md](guide/upgrading.md) | Check whether a defect a release fixed is still on a host you already hardened, and repair it |
 | [guide/troubleshooting.md](guide/troubleshooting.md) | Fix a problem: GUI launch, polkit auth errors, timer, partial scans |
 | [guide/ssh-remote-scanning.md](guide/ssh-remote-scanning.md) | Scan, apply, and report against remote hosts over SSH |
@@ -70,6 +70,5 @@ and stay at the repository root.
 | [NEXT.md](NEXT.md) | Session handoff and current state |
 | [Issue tracker](https://github.com/tidynest/linux-hardener/issues) | Open work, one issue per item; the authoritative list |
 | [CHANGELOG.md](../CHANGELOG.md) | What each release changed, and what is merged but unreleased |
-| `plans/` | Active plans; `plans/archive/` holds completed or superseded ones |
-| `archive/` | Historical one-off docs |
+| `plans/` | Completed and superseded plans, most of them under `plans/archive/` |
 | `assets/` | Logo and badge artwork |

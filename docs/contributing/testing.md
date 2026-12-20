@@ -51,7 +51,7 @@ both halves itself.
 cargo test --workspace --exclude linux-hardener-desktop --exclude hardener-ui
 ```
 
-Excludes the Tauri backend and WASM frontend crates; used in CI where GUI dependencies may not be available.
+Excludes the Tauri backend and WASM frontend crates. In CI only the `check` and `clippy` jobs use this exclusion. Since 2026-08-29 the `test` job builds the bundle with `trunk build --release` and runs plain `cargo test --workspace`.
 
 ### Single crate
 
@@ -79,22 +79,23 @@ cargo test -- --nocapture                    # Print stdout/stderr from passing 
 sudo cargo test -- --ignored
 ```
 
-This runs all 42 `#[ignore]`d tests in the workspace, and root privileges alone
+This runs all 46 `#[ignore]`d tests in the workspace, and root privileges alone
 only satisfy 7 of them. The rest need a fixture the command above does not
 provide, and it does not skip them quietly when the fixture is missing:
 
 | Prerequisite | Count | What it unlocks |
 |---|---:|---|
 | Root privileges only | 7 | One apply test per plugin except kernel (firewall, permissions, PAM, services, audit, SSH, MAC) that modifies the host; `sudo` is sufficient |
-| `SSH_TEST_HOST` (booted container) | 27 | The SSH executor tests and the batch SSH integration suite; **panics, rather than skips, without the variable set**, naming the fixture script |
+| `SSH_TEST_HOST` (booted container) | 28 | The SSH executor tests and the batch SSH integration suite; **panics, rather than skips, without the variable set**, naming the fixture script |
+| Root and an `sshd` binary | 3 | The `real_sshd` library tests in `ssh/include/tests.rs` and `ssh/second_factor/tests.rs`, which ask a real sshd in scratch directories; CI's `root-tests` job runs them |
 | `NFTABLES_LIVE_APPLY_HOST` | 3 | The live nftables apply tests in `ssh_integration_tests.rs` |
 | A named firewall backend installed | 3 | `firewall_tests.rs`'s firewalld-only, UFW-only and nftables-only cases |
 | A visual eyeball, run manually | 1 | `batch/tests.rs`'s formatting helper, `--ignored --nocapture` |
 | Run manually | 1 | `kernel_tests.rs`'s `kernel_apply`, `sudo cargo test kernel_apply -- --ignored --nocapture` |
 
-For the 27 that need `SSH_TEST_HOST`, use the "SSH integration fixture (booted
+For the 28 that need `SSH_TEST_HOST`, use the "SSH integration fixture (booted
 container)" steps below rather than running `sudo cargo test -- --ignored`
-bare; a run without the fixture fails on all 27 rather than reporting nothing
+bare; a run without the fixture fails on all 28 rather than reporting nothing
 to do.
 
 The three `NFTABLES_LIVE_APPLY_HOST` tests are gated on their own variable
@@ -289,32 +290,41 @@ Tests hardener operations that require root: scanning as root, checkpoint creati
 Without `--apply`: only tests scanning and checkpoint operations (non-destructive).
 With `--apply`: also tests applying hardening changes and rolling them back (modifies system config files, then restores them).
 
-### Full test suite (comprehensive, 28 sections)
+### Full test suite (comprehensive, 29 sections)
 
 ```bash
-sudo ./scripts/test/full-test-suite.sh                     # Sections 1-12, 17-22, 24-26 (no apply)
-sudo ./scripts/test/full-test-suite.sh --apply             # All 28 sections including apply and rollback
+sudo ./scripts/test/full-test-suite.sh                     # Sections 1-12 with 5A, 17-22, 24-26 (no apply)
+sudo ./scripts/test/full-test-suite.sh --apply             # All 29 sections including apply and rollback
 ```
 
-More thorough than `root-test-suite.sh`. Covers CLI argument parsing, every plugin's scan output, checkpoint lifecycle, compliance reports, daemon commands, systemd integration, history commands, and per-plugin apply/rollback cycles.
+More thorough than `root-test-suite.sh`. Covers CLI argument parsing, the scan output of the eight plugins in its `PLUGINS` table (`updates-latency` is reached only by the section 2 full scan and the `--all` runs), checkpoint lifecycle, compliance reports, daemon commands, systemd integration, history commands, and per-plugin apply/rollback cycles.
 
-The sections are numbered 1 to 26, with **12A** and **12B** sitting beside 12, so
-there are 28 of them. Both of the lettered ones are rollback sections and both
-run first inside the apply block; the ordering is load bearing and the reason is
+The sections are numbered 1 to 26, with **5A** sitting beside 5 and **12A** and
+**12B** beside 12, so there are 29 of them. 5A checks the profile label in a
+report heading and runs with or without `--apply`. 12A and 12B are rollback
+sections and both run first inside the apply block; the ordering is load bearing and the reason is
 below.
 
 Without `--apply`: skips 12A and 12B, sections 13-16 (per-plugin apply and
 rollback) and section 23 (per-plugin lifecycle).
-With `--apply`: runs all 28 sections including destructive per-plugin lifecycle
+With `--apply`: runs all 29 sections including destructive per-plugin lifecycle
 testing.
 
 #### 12A: a rollback removes the audit plugin's rules file
 
 `test_audit_rollback_restores` applies `audit-hardening`, rolls it back, and then
-reads the filesystem rather than the tool's summary. Three things must be true
-afterwards: `/etc/audit/rules.d/hardening.rules` is gone, `find /etc/audit` lists
-exactly the paths it listed before the apply, and `/etc/audit/audit.rules` is
-back at its pre-apply line count.
+reads the filesystem rather than the tool's summary. Four things must be true
+afterwards: `/etc/audit/rules.d/hardening.rules` is gone,
+`/etc/audit/audit.rules.prev` is gone, `find /etc/audit` lists exactly the
+paths it listed before the apply, and `/etc/audit/audit.rules` is back at its
+pre-apply line count. Where the apply leaves no `audit.rules.prev`, the
+section creates one, so the removal is always asked of a file that exists.
+
+After the apply, a booted run waits up to ten seconds for systemd to stop
+restarting auditd (`wait_for_auditd_to_settle`, #234). On Fedora and Rocky
+each failed start runs `augenrules --load` again, and one landing mid-rollback
+wrote an `audit.rules.prev` in this section. The log says how long it waited,
+for example `Waited 0.8 s for systemd to stop restarting auditd`.
 
 The apply's exit status is deliberately not asserted. Auditd cannot start in a
 container, so `augenrules --load` and the service restart both fail and the
@@ -339,9 +349,10 @@ reassuring answer. `line_count` keeps `absent` and `unreadable` apart from a
 number for the same reason, and an unreadable reading fails the row instead of
 comparing equal to another unreadable one.
 
-Seven checks: the precondition, the apply having written the file, exactly one
-checkpoint carrying the apply's name, the rollback exiting 0, the rules file
-gone, the tree identical, and the compiled line count back.
+Nine checks: the precondition, the apply having written the file,
+`audit.rules.prev` present before the rollback, exactly one checkpoint
+carrying the apply's name, the rollback exiting 0, the rules file gone,
+`audit.rules.prev` gone, the tree identical, and the compiled line count back.
 
 #### 12B: a services rollback unmasks what the apply masked
 
@@ -445,8 +456,9 @@ the same amount and none of them varies with the container.
 
 **The 117 was authored a day before anything ran it, and a sweep then agreed.**
 On 2026-08-22 `run-cross-distro-tests.sh` without `--apply` declared 117 and
-passed 117 on all six, so that row is measured rather than derived; the other
-two still are. Section 5A's arms both fired in that sweep, `rhel` resolving to
+passed 117 on all six, so that row is measured rather than derived. The 159 is
+measured too: the 2026-12-20 release runs declared 159 on all seven. Only the
+153 is still derived. Section 5A's arms both fired in that sweep, `rhel` resolving to
 the rhel10 profile and the other five to generic, which is what stops the
 section passing on one arm alone. Every container was reported dirty from
 earlier runs, which does not reach these two rows, since they read os-release
@@ -598,6 +610,8 @@ service manager) and once more booted via `systemd-run --machine`, with
 2026-08-11 at commit `dd85255f`: the `--pipe` pass read 30 of 32 checks
 passed, 2 skipped, 0 failed (exit 2, TEST 10 and TEST 11 recording their
 precondition and skipping); the booted pass read 5 of 5, 0 skipped, 0 failed.
+Read again on 2026-12-20 at `dbf67f7b`, the v1.11.1 release run, with the same
+figures.
 Logs: `test-results/release-readiness/rollback.log` and
 `rollback-booted.log`.
 
@@ -632,6 +646,11 @@ Two assertions per directive, because both have failed in production: the system
 satisfies what this run requires of it, and `scan`'s verdict agrees with the
 system.
 
+The plugins compared are those in `DIFF_PLUGINS`, with `service-minimisation`
+joining in a booted run. `updates-latency` is not among them, so no row here
+reads it; its row in [evidence-ledger.md](../reference/evidence-ledger.md)
+says what evidence it has.
+
 **The firewall rows are one assertion each, not two**, because there is no
 per-rule tool verdict to compare against: the plugin's only scan finding is
 `{backend}-disabled`, which says nothing about an individual rule. Four things
@@ -641,7 +660,7 @@ and each would otherwise have produced a check that passes on broken code:
 - **`iptables -S` cannot see firewalld.** After a successful apply on Fedora it
   prints three policy lines and nothing else, because every rule firewalld wrote
   lives in `table inet firewalld`. An `iptables -S` oracle matches nothing on
-  three of six distributions, and matching nothing is this suite's pass
+  three of seven distributions, and matching nothing is this suite's pass
   condition. Its policy lines are still read, because ufw expresses its default
   disposition there and nowhere else.
 - **Presence is not evidence, because the baseline is not empty.** Fedora's
@@ -674,14 +693,17 @@ that did nothing. It earns its place because a firewall that drops inbound *and*
 drops ssh has locked the operator out, and no other check would notice.
 
 **`boot-persistence` says in its own message whether its row is
-discriminating.** Only Arch is load-bearing there: Fedora, RHEL and openSUSE
-ship firewalld already enabled, and the `ufw` package enables the unit at
-install on Debian and Ubuntu alike, so five of the six read `enabled` without
-the repair. The pass message therefore compares against the pre-apply reading
-and names which case it is, because a wording that read the same on all six
-would make one row of evidence look like six. Measured on the 2026-08-15 run,
-where Arch alone reported that the apply is what enabled the unit and the other
-five reported agreement with a unit already enabled.
+discriminating.** Only Arch and Gentoo are load-bearing there: Fedora, RHEL and
+openSUSE ship firewalld already enabled, and the `ufw` package enables the unit
+at install on Debian and Ubuntu alike, so five of the seven read `enabled`
+without the repair. Gentoo's nftables unit reads `disabled` before the apply,
+as Arch's ufw unit does. The pass message therefore compares against the
+pre-apply reading and names which case it is, because a wording that read the
+same on all seven would make two rows of evidence look like seven. Measured on
+the 2026-08-15 run, where Arch alone reported that the apply is what enabled
+the unit and the other five reported agreement with a unit already enabled, and
+again on 2026-12-20, where Arch and Gentoo reported it and the other five
+reported agreement.
 
 **That pre-apply reading asks every candidate unit, and not the one the
 pre-apply ruleset names.** Deriving it from the ruleset was a defect of exactly
@@ -691,8 +713,8 @@ reads as none, and systemd was never asked at all. The row then filled that gap
 by crediting the apply, which is true on Arch and almost certainly false on
 Debian, whose firewall survived a reboot before the repair existed and whose
 `ufw` package enables the unit at install. `FIREWALL_UNIT_CANDIDATES` therefore
-holds both units, both are asked before the apply and recorded as
-`<unit>|<word>` pairs, and the row looks up the unit its own post-apply reading
+holds every unit `firewall_backend_kind` names, nftables included, and each is
+asked before the apply and recorded as `<unit>|<word>` pairs, and the row looks up the unit its own post-apply reading
 names. A before state that could not be read, or that systemd worded in a way
 the suite cannot name, leaves the row passing on its after reading while saying
 it cannot tell whether the apply is what did it: filling that gap with a claim
@@ -712,7 +734,7 @@ work.
 
 **The firewall plugin's pre-apply control is not the finding-count one** the
 other three get. Its only finding is `{backend}-disabled`, and firewalld is
-already active in three of the six containers, so a finding-count control would
+already active in three of the seven containers, so a finding-count control would
 fail there against a tool behaving correctly. It asks the stronger question
 instead: was inbound traffic already dropped before the apply? If it was, the
 post-apply check proves nothing whatever it reports.
@@ -722,9 +744,10 @@ why `requirement_satisfied` carries a direction. `/etc/shadow` and `/etc/gshadow
 are compared against an allowed-bits mask of `0640`: a stricter mode sets no bit
 the mask disallows and is compliant, so Arch's `0600` and the `0000` of RHEL and
 Fedora are all correct and the tool deliberately leaves them alone. An equality
-oracle would have reported a defect on three of the six distributions against a
+oracle would have reported a defect on four of the seven distributions against a
 tool behaving exactly as designed. Measured on the 2026-08-15 run: Arch `600`,
-Fedora and RHEL `0`, and Debian, Ubuntu and openSUSE `640`. The comparison lives in one place for the same reason the
+Fedora and RHEL `0`, and Debian, Ubuntu and openSUSE `640`. Gentoo, first read
+on 2026-12-20, holds `640` on `/etc/shadow` and `440` on `/etc/gshadow`. The comparison lives in one place for the same reason the
 product side keeps its own in `strictness.rs`: a second copy behind the verdict
 question would answer differently for precisely the readings the mask exists for.
 
@@ -951,6 +974,12 @@ the second reader is consulted wherever the first comes up empty, not on a
 distribution the code names, so a shadow build without the field is handled
 whichever distribution ships it.
 
+Gentoo, which joined on 2026-12-20, is the second distribution whose `chage`
+offers no minimum-days option. Its run prints `Shadow minimum password age: 0`
+and declares both `PASS_MIN_DAYS` rows unaskable, as Arch's does, which is why
+both read 98 of 98 with 10 unaskable where the other five read 100 of 100
+with 8.
+
 Two properties of that arrangement are deliberate.
 
 **The fallback is per directive, not a replacement.** `passwd -S` reports all
@@ -1172,7 +1201,7 @@ shadow field present and a kernel the MAC oracle covers, a run records **82
 checks with neither signal, 95 with the namespace alone, and 101 booted** where
 the services unit was running, 100 where it was not; less two on a host whose
 shadow has no minimum-password-age field (see below), so **80, 93 and 99 or 98
-on Arch**. The fourth combination, a boot declared without a namespace, is
+on Arch and Gentoo**. The fourth combination, a boot declared without a namespace, is
 **88**: no runner produces it, and it is pinned so that a missing `--setenv`
 costs coverage rather than producing a total nothing can meet.
 
@@ -1320,10 +1349,11 @@ firewall tables are meant to: with `FIREWALL_CHECKS_EXPECTED` left at 2 the
 self-test reads `got '55', want '56'` and `require_check_tables` refuses the
 three-entry table beside it. The preview-agreement oracle and the
 introduced-finding registry then did it twice more, six checks each and neither
-of them affected by the mode. The per-distribution total now stands at **80** for
-a run holding neither signal and **93** for one holding its own network
-namespace, both pinned as literals in `--self-test`, with **99** and **86** for
-the other two combinations pinned beside them.
+of them affected by the mode. The per-distribution total now stands at **82** for
+a run holding neither signal and **95** for one holding its own network
+namespace, both pinned as literals in `--self-test`, with **101** (100 where the
+services unit was not running) and **88** for the other two combinations
+pinned beside them.
 
 Those two figures read **68** and **81** until 2026-08-18, and the pair is worth
 knowing about because of *how* they went wrong rather than by how much. They
@@ -1443,7 +1473,9 @@ the host pointing at the fixture rather than inside it, because its recipes are
 so the tier needs `SUDO_USER` and a forwarded `SSH_AUTH_SOCK` with the fixture
 key loaded (`ssh-add ~/.ssh/hardener_test_ed25519`); without them it records a
 named skip rather than capturing four identical auth failures that would read
-as a product defect. Pass `--no-ssh` to omit it.
+as a product defect. Pass `--no-ssh` to omit it. `--distro NAME` walks one
+distribution, and `--jobs N` caps how many containers walk at once (3 by
+default).
 
 The fixture takes over `hardener-test`, which is the container the GUI runner
 uses, so the orchestrator refuses to start while that machine is busy rather
@@ -1616,6 +1648,17 @@ sudo ./scripts/test/run-cross-distro-tests.sh --rebuild
 
 Recompiles the musl binary (`x86_64-unknown-linux-musl/release/hardener` under the resolved cargo target directory) before copying it into containers. Use this after code changes.
 
+### Parallel runs and the runner's self-test
+
+```bash
+sudo ./scripts/test/run-cross-distro-tests.sh --parallel --jobs 3   # distros side by side
+bash scripts/test/run-cross-distro-tests.sh --self-test             # the runner's own reporting, then exit
+```
+
+`--parallel` runs the distributions side by side instead of one after another,
+at most `--jobs` at once (3 by default). `--self-test` asserts the runner's own
+reporting and exits before the root check, and it refuses any other argument.
+
 Test results are written to `test-results/<distro>.log`.
 
 ---
@@ -1628,6 +1671,8 @@ Test results are written to `test-results/<distro>.log`.
 sudo ./scripts/test/gui/run-gui-tests.sh                       # All distro containers
 sudo ./scripts/test/gui/run-gui-tests.sh --distro arch          # Arch container only
 sudo ./scripts/test/gui/run-gui-tests.sh --distro debian        # Debian container only
+sudo ./scripts/test/gui/run-gui-tests.sh --grep T-DASH          # Only tests whose title matches
+sudo ./scripts/test/gui/run-gui-tests.sh --parallel --jobs 5    # Distros side by side, at most five at once
 ```
 
 Orchestrates Playwright tests inside nspawn containers against the built WASM
@@ -1705,6 +1750,57 @@ Test results are written to `test-results/gui/`.
 
 ---
 
+## Release Readiness Batch (Every Root Suite at Once)
+
+```bash
+./scripts/test/release-readiness-root.sh --dry-run          # unprivileged pre-flight, prints the plan
+sudo ./scripts/test/release-readiness-root.sh                # every suite
+sudo ./scripts/test/release-readiness-root.sh --only gui     # one suite
+```
+
+One root prompt runs every suite this machine cannot run unprivileged, in this
+order: the polkit matrix on the host, the cross-distribution suite under
+`--apply --booted`, the differential suite booted, the package suite under
+`--apply`, the GUI suite, and `verify-rollback.sh` in the arch container. The
+rollback suite runs twice, unbooted and then booted, and the booted pass is its
+own `rollback-booted` row. `--only` takes one of `polkit`, `cross-distro`,
+`differential`, `package`, `gui` or `rollback`.
+
+Every suite that runs in a container destroys and rebuilds every container in
+`DISTRO_ORDER` first, and the rollback suite rebuilds the arch container, so a
+`--only` run is as trustworthy as a full one. Expect several hours, most of it
+creating containers, and a working network throughout.
+
+`--dry-run` runs every read-only pre-flight check, prints the plan and touches
+no container. One of those checks refuses a `crates/hardener-ui/dist/` older
+than anything under `hardener-ui/src`, `styles.css` or `hardener-types/src`,
+the paths `run-gui-tests.sh` watches. Until 2026-12-20 the pre-flight left out
+`hardener-types`, so a types-only change passed it and the GUI suite refused
+the bundle mid-run.
+
+Each suite writes `<suite>.log` and `<suite>-containers.log` under
+`test-results/release-readiness/`, and the table goes to `summary.txt` there.
+A suite that could not run reads NOTRUN, never PASS, and the exit code is zero
+only when every selected suite passed. A `--only` run keeps the previous
+summary's other rows and marks each `[carried from <date>]`, so the table
+does not read as though nothing else was ever validated. Only the suites on
+its `Suites:` line ran against the binary it names.
+
+The package suite runs `test-package-install.sh` in each container, 31 checks
+that install the tool, check the install, use the installed binary and remove
+it. On 2026-12-20 six distributions passed 29 and skipped 2: the desktop
+binary, which the batch does not build, and the man page check, since their
+images ship no `man`. Gentoo's stage3 ships it, so Gentoo passed 30 and skipped
+only the desktop row.
+
+The polkit matrix, `scripts/test/polkit/test-polkit-matrix.sh`, runs on the
+host with no container. Of its 13 checks, 3 need a person at an authentication
+dialog and run only with `--interactive`, so the batch skips them. On
+2026-12-20 a fourth skipped because the session's desktop is not in the matrix,
+and the other 9 passed.
+
+---
+
 ## CI Pipeline Commands
 
 These run automatically via GitHub Actions; listed here for reference and local reproduction.
@@ -1713,7 +1809,8 @@ These run automatically via GitHub Actions; listed here for reference and local 
 
 ```bash
 cargo check --workspace --exclude linux-hardener-desktop --exclude hardener-ui
-cargo test --workspace --exclude linux-hardener-desktop --exclude hardener-ui
+(cd crates/hardener-ui && trunk build --release)
+cargo test --workspace
 cargo clippy --workspace --exclude linux-hardener-desktop --exclude hardener-ui -- -D warnings
 cargo fmt --all -- --check
 cargo audit
@@ -1730,8 +1827,15 @@ runs even when the first fails (`if: ${{ !cancelled() }}`), so one red lockfile
 never hides the other's verdict. Both honour `.cargo/audit.toml` because they
 run from the repository root.
 
-`ci.yml` holds one more job that none of the above reproduces, `msrv`. The
-commands above are the other seven between them (`check`, `test`, `clippy`,
+`ci.yml` holds eleven jobs, and four have no line above. `desktop` builds
+the bundle and runs `cargo check` and `cargo clippy -- -D warnings` on
+`linux-hardener-desktop` with `--all-targets`. `root-tests` installs
+`openssh-server` and runs, as root, the `#[ignore]`d tests in `kernel_tests`,
+`permissions_tests`, `pam_tests` and `ssh_tests`, then the library's
+`real_sshd` tests. `fuzz-run` runs every target in `fuzz/fuzz_targets/` for 60
+seconds each.
+
+The fourth is `msrv`. The commands above are the other seven between them (`check`, `test`, `clippy`,
 `fmt`, `security-audit`, `wasm-check` and `build`, whose two `cargo build
 --release` lines are one job), and every one of them installs `@stable`, so a
 tree that starts needing a newer toolchain compiles everywhere else in CI and
@@ -1749,7 +1853,8 @@ cargo "+$version" check --workspace --all-targets --exclude linux-hardener-deskt
 ### release.yml (on tags matching `v[0-9]+.[0-9]+.[0-9]+`)
 
 ```bash
-cargo test --workspace --exclude linux-hardener-desktop --exclude hardener-ui
+(cd crates/hardener-ui && trunk build --release)
+cargo test --workspace
 cargo build --release --target x86_64-unknown-linux-gnu -p hardener-cli
 cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
 cargo build --release --target aarch64-unknown-linux-gnu -p hardener-cli

@@ -17,10 +17,10 @@ or older carries a High-severity data-loss defect. **Upgrade rather than pin.**
 
 ### Fixes not yet in a release
 
-The `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) opens with a `Security`
-heading, and entries under it describe defects present in the newest release.
-Read it before deploying. Each entry names the releases it affects and, where
-there is one, the command an operator can run to check their own host. The
+The `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) lists what has landed on
+`main` since the newest release. A defect in this project's own code that the
+newest release still has is under its `Fixed` heading, and a vulnerable
+dependency under `Security`, which comes last. Read both before deploying. The
 section is empty right after a release and fills again as fixes land. A fix
 that is on `main` but not yet tagged protects nobody who installed from a
 package.
@@ -68,6 +68,9 @@ Linux Hardener operates with a split privilege model:
 - **Scanning**: Can run as regular user for most checks
 - **Applying Changes**: Requires root privileges
 - **Rollback**: Requires root privileges
+- **Checkpoint creation**: Requires root privileges
+- **Exceptions and scope**: `exception` and `scope` write `/etc/linux-hardener/config.toml` unless `--config` names another file, so they need root
+- **Timer installation**: `systemd install` and `uninstall` need root unless given `--user`
 
 ### Threat Model
 
@@ -93,7 +96,8 @@ This tool is designed to harden systems against common attack vectors, but is **
 3. **Least Privilege**
    - Scanning runs unprivileged and reports what it could not read rather than
      escalating in order to read it
-   - Only `apply` and `rollback` require root, and the desktop application holds
+   - Only the commands that change the host or its policy require root (see
+     the privilege model above), and the desktop application holds
      none of its own: it escalates per invocation through `pkexec`, and the
      privileged process is the short-lived CLI child rather than the GUI
    - Individual operations request only necessary permissions
@@ -106,7 +110,8 @@ This tool is designed to harden systems against common attack vectors, but is **
    - A SHA-256 hash chain makes a modified or reordered entry **detectable**. It
      prevents nothing: an attacker who can write the file can still write it,
      and what the chain gives you is that the edit does not verify afterwards
-   - `verify_integrity` walks from a 32-zero-byte genesis and stops at
+   - `hardener audit verify` runs `verify_integrity`, which walks from a
+     32-zero-byte genesis and stops at
      end-of-file, holding no expected length and no anchor outside the file, so
      **a prefix of a valid chain is itself a valid chain and truncation of the
      tail is not detected**. Measured 2026-08-18: deleting the last of three
@@ -130,9 +135,8 @@ The limitations below are the ones that are known. The separate question of what
 has never been **measured** is answered in
 [what this release does not prove](docs/reference/what-is-not-proven.md), which
 ships with the release and names, for each capability, the reading that does not
-exist: the plugins whose applies no independent oracle reads back, the
-distributions accepted by name and never run, and the fleet test file that
-reports four passes having asserted nothing. Read it alongside this section
+exist: the plugins whose applies no independent oracle reads back, and the
+distributions accepted by name and never run. Read it alongside this section
 before deploying to a host that matters.
 
 1. **Race Conditions**: Configuration file locking is implemented for `sshd_config` via an exclusive advisory `flock` held across the full read-modify-write cycle. Other configuration files do not currently use advisory locking.
@@ -153,9 +157,9 @@ The SSH remote scanning feature (`--ssh` flag) has these security considerations
 
 1. **Host Key Verification**: By default, strict host key checking is enforced. The `--ssh-no-verify` flag disables this but should only be used for testing.
 
-2. **Credential Handling**: SSH connections use key-based authentication only (via the `openssh` crate, which drives the system `ssh` client). Keys held in a running `ssh-agent` are honoured. Password authentication is not implemented.
+2. **Credential Handling**: SSH connections use key-based authentication only (via the `openssh` crate, which drives the system `ssh` client). Keys held in a running `ssh-agent` are honoured. The tool never handles a password. A host that asks for one, alone or after the key, is reached over a connection you opened yourself (`--ssh-control-path`).
 
-3. **Privilege Escalation**: Apply/rollback operations on remote hosts require sudo access. Configure passwordless sudo for specific commands if needed.
+3. **Privilege Escalation**: Connect as root for apply and rollback on remote hosts. A non-root account is gated on `sudo -n true`, so a command-limited `NOPASSWD` list that omits `true` is refused, and only file writes run through `sudo`. See the SSH guide's [Sudo configuration](docs/guide/ssh-remote-scanning.md#sudo-configuration).
 
 4. **Network Exposure**: SSH connections should use secure networks. Consider using VPNs or jump hosts for production environments.
 
@@ -175,7 +179,7 @@ The Tauri desktop application uses `pkexec` (polkit) for operations that require
 
 2. **No Persistent Root**: The GUI process itself never runs as root. Privilege escalation is scoped to the specific CLI invocation and drops back to user-level immediately after completion.
 
-3. **Polkit Agent Requirement**: A polkit authentication agent must be running in the desktop session (GNOME, KDE, Hyprland, etc. all provide one).
+3. **Polkit Agent Requirement**: A polkit authentication agent must be running in the desktop session. GNOME on Wayland and KDE Plasma start one; tiling window managers such as Hyprland and Sway need one installed and autostarted (see [desktop environment compatibility](docs/guide/desktop-environment-compatibility.md)).
 
 4. **Per-Command Capability ACLs**: Every application IPC command is declared in `src-tauri/build.rs` (`tauri_build::AppManifest`), which autogenerates an `allow-*`/`deny-*` permission pair per command and enables Tauri's runtime ACL check for application commands. The main-window capability (`src-tauri/capabilities/default.json`) grants each of the 32 commands explicitly, grouped by risk tier; a command whose permission is removed is rejected by the ACL layer before argument deserialisation or handler dispatch. This layers beneath the existing IPC input validation, `PrivilegedOpGuard` rate limiting, and pkexec boundary rather than replacing any of them.
 
@@ -328,6 +332,25 @@ database in `./.linux-hardener` under the working directory (the desktop app
 in `./linux-hardener`) only when the account has no home directory at all: no
 `XDG_DATA_HOME`, no `HOME`, and none in its passwd entry, as with some
 container user IDs. Run it from a directory only you can write in that case.
+
+### serde_json and lettre advisories - Fixed in 1.11.0
+
+1.11.0 moves `serde_json` from 1.0.145 to 1.0.157 for RUSTSEC-2026-0649 and
+RUSTSEC-2026-0650, and `lettre` from 0.11.24 to 0.11.26 for RUSTSEC-2026-0665
+to RUSTSEC-2026-0669. 1.10.0 and earlier carry the older versions.
+
+**Who is exposed on 1.10.0 and earlier.** No workspace crate uses `RawValue`,
+which RUSTSEC-2026-0649 needs. RUSTSEC-2026-0650 is a stack overflow when
+untrusted input is parsed into an untyped `Value`, and which of the tool's JSON
+inputs go through `Value` was not audited. Of the `lettre` advisories, only
+RUSTSEC-2026-0666 matches how the scheduler sends email: converting the line
+endings of a long body took time that grew with the square of its line count.
+The body is the tool's own scan summary, and which of its fields someone else
+could lengthen was not audited. The other four need features the tool does not
+use.
+
+**What to do.** Upgrade to 1.11.0 or newer. The full notes are in the
+[1.11.0 changelog](CHANGELOG.md#1110---2026-12-20).
 
 ### Unmaintained crates that are accepted
 

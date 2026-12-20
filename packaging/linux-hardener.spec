@@ -31,8 +31,8 @@ Provides:       linux-system-hardener = %{version}-%{release}
 
 %description
 Linux Hardener automates security through scanning, hardening, and
-safe rollback across 8 security domains (kernel, SSH, firewall, PAM, audit,
-MAC, permissions, services) with multi-distribution support.
+safe rollback across 9 security domains (kernel, SSH, firewall, PAM, audit,
+MAC, permissions, services, updates) with multi-distribution support.
 
 %prep
 %setup -q

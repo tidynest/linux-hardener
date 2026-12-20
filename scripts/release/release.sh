@@ -441,9 +441,10 @@ count, mode, version = sys.argv[1], sys.argv[2], sys.argv[3]
 # bumped, so leaving it alone is what desynchronises it.
 #
 # The `aur` badge deliberately stays put: it tracks the version actually
-# published, which is `packaging/PKGBUILD`, and that is bumped by hand. A
-# validation failure between this step and that bump is the AUR step still
-# being owed, which is worth saying out loud.
+# published, which is `packaging/PKGBUILD`, and that is bumped by hand. Until
+# that bump, validate_version_locations.py fails on PKGBUILD and .SRCINFO,
+# which is the AUR step still being owed; validate_badges.py fails only after
+# PKGBUILD moves and before the aur badge pair does.
 #
 # ponytail: the SVG text is rewritten in place rather than regenerated, because
 # `scripts/badges/node_modules` is gitignored and a release must not need the
@@ -722,6 +723,8 @@ echo -e "Tag: ${TAG_NAME}"
 echo -e "Branch: ${CURRENT_BRANCH}"
 if $NO_PUSH; then
     echo -e "Pushed: ${YELLOW}nothing, --no-push${NC}. ${TAG_NAME} is local only."
+elif $DRY_RUN; then
+    echo -e "Pushed: ${YELLOW}nothing, --dry-run${NC}."
 else
     echo -e "Pushed: ${CURRENT_BRANCH} and ${TAG_NAME} to GitHub and GitLab"
 fi

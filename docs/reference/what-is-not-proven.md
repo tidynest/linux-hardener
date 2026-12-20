@@ -171,8 +171,9 @@ passed 21. A fourth added TEST 8 and passed 23, and a fifth added TEST 9 and
 passed 26; both are described below. **Five dated runs rather than a habit**,
 at 11, 18, 21, 23 and 26 checks: nothing runs this without a person.
 
-**A rollback can now say what it left diverged, and that capability is itself
-unproven by a container run.** Kernel and firewall were the first two
+**A rollback can now say what it left diverged, and a container run has read
+that capability since 2026-08-08**: TEST 8 below, which passed again in the
+v1.11.1 release run on 2026-12-20. Kernel and firewall were the first two
 plugins to ask their own subsystem after the reload whether the running
 host still disagrees with what was restored: a managed sysctl that no surviving
 file names, and a `ufw` still enforcing over a restored `/etc/ufw/ufw.conf` that
@@ -452,6 +453,18 @@ left the other two, and the cause turned out to be the third in a form nobody
 had listed: the cleanup was right about its own reload and blind to a compile
 it did not start.
 
+**One rollback has been read on a real host.** On 2026-12-20 the installed
+package, `hardener 1.11.0 (release 2026-12-20)`, was applied and rolled back
+on the maintainer's Arch desktop, and 13 of 13 checks passed. The check seeded
+its own starting values first. The kernel arm set the host's
+`99-hardener.conf` aside and set `log_martians` to 0; the apply raised it to 1
+and wrote a new `99-hardener.conf`, and the rollback removed that file and the
+reload brought 0 back. The permissions arm set `/etc/sudoers.d` to 755; the
+apply took it to 750 and the rollback back to 755. Afterwards the host's own
+`99-hardener.conf` was back with the same sha256 as before, and all 18 runtime
+values read were unchanged. It covers two plugins on one host, against 1.11.0 rather
+than 1.11.1.
+
 What is proven, and is worth stating beside the above: a rollback takes its own
 checkpoint before it writes anything, so the undo is itself reversible, and a
 rollback aimed at a checkpoint belonging to another host is refused outright by
@@ -620,8 +633,9 @@ line verifies as before. The tool never shows such a key, but someone reading
 the file by hand would see it. Measured 2026-12-07 and pinned by
 `a_key_added_beside_an_entry_s_fields_is_not_detected`.
 
-**Extending the oracle to the remaining plugins is tracked as
-[issue #47](https://github.com/tidynest/linux-hardener/issues/47).** Read it for
+**Extending the oracle to the remaining plugins was tracked as
+[issue #47](https://github.com/tidynest/linux-hardener/issues/47), closed on
+2026-08-13.** Read it for
 its reasoning about what each plugin's oracle would need, which is still
 accurate. Do not read its counts: its body predates the current suite and says
 two plugins are covered, where the compared set is now seven under `--pipe` and
@@ -637,8 +651,8 @@ Rocky Linux 10, openSUSE Leap 16.0 and Gentoo 2.18 on its systemd stage3, all
 built by `scripts/containers/create-container.sh`. The last full
 cross-distribution run was 2026-12-20 with the containers recreated first: 159
 declared, 157 passed, 0 failed and 8 skipped on six of them. On Rocky two audit
-rollback rows failed once and passed in three reruns, a race whose cause is
-not shown. Every
+rollback rows failed once and passed in three reruns, an audit rollback race
+found and fixed the same day (#234); see the rollback section above. Every
 result and every per-distribution difference is in
 [distribution-validation.md](distribution-validation.md). Five families, not
 seven: Ubuntu takes the Debian family, and Fedora and Rocky are both RedHat.
@@ -679,19 +693,24 @@ thirteen identifiers no suite has ever run, and the seven every default run
 covers.
 
 **No hardware variation is covered and no kernel variation is covered.** Every
-container is `systemd-nspawn`, which shares the host's kernel, so six
-distributions on one machine are six userlands on one kernel. Nothing has been
+container is `systemd-nspawn`, which shares the host's kernel, so seven
+distributions on one machine are seven userlands on one kernel. Nothing has been
 run on a different CPU, a different kernel version, a different kernel
 configuration, a hardened or vendor kernel, a virtual machine of a different
 hypervisor, or bare metal other than the development machine. The packages
 declare `x86_64` and `amd64` only, so no other architecture is claimed.
+
+**Only systemd hosts have been run.** Every test container boots systemd,
+Gentoo's included, since it is built from the systemd stage3. The services and
+audit plugins act through `systemctl`, and the README lists OpenRC as not
+supported yet. No run on any other init system exists.
 
 **Continuous integration adds no variety.** Every job in
 `.github/workflows/ci.yml` runs on `ubuntu-latest`, a single distribution on a
 single runner image.
 
 **The patch latency plugin has run on one real host and in six unbooted
-container images, and no suite runs it.** `updates-latency` was run through
+container images, and no suite asserts what it finds.** `updates-latency` was run through
 the built CLI on the Arch development host on 2026-12-19. The same day a
 static build of the CLI scanned with it inside the stock images of Debian
 13.0, Ubuntu 26.04, Fedora 44, Rocky Linux 10.0, openSUSE Leap 16.0 and Arch,
@@ -699,10 +718,11 @@ once as shipped and once after the package lists were refreshed. The
 refreshed runs counted between 14 and 57 pending security updates on the five
 that label them, and the shipped Debian and Ubuntu images were reported as
 having stale lists with the pending check unchecked. That was one run by
-hand, in rootless podman, and it is not repeated by anything. The
-cross-distribution and differential suites have not been run since the
-plugin was added, and `scripts/test/full-test-suite.sh` does not list it in
-its plugin table. The mock tests replay output captured from the same images.
+hand, in rootless podman, and it is not repeated by anything. Since
+2026-12-20 the cross-distribution suite reaches it on all seven distributions,
+through its full scan and its `--all` runs, but `scripts/test/full-test-suite.sh`
+does not list it in its plugin table and nothing checks its findings. The
+differential suite has no row for it. The mock tests replay output captured from the same images.
 What is known to be unmeasured:
 
 - **Timer state on a booted system.** `systemctl is-enabled` was asked in
@@ -765,12 +785,12 @@ matching the two SSH suites in `crates/hardener-core` and
 whether you can read the result, not how much of the fleet path was exercised:
 four happy paths, against one container, started by hand.
 
-**Nothing that touches a wire runs by default or in CI.** Of the 42 tests the
-workspace suite skips, 27 need `SSH_TEST_HOST` and a booted fixture from
+**Nothing that touches a wire runs by default or in CI.** Of the 46 tests the
+workspace suite skips, 28 need `SSH_TEST_HOST` and a booted fixture from
 `scripts/containers/boot-ssh-test-container.sh`. A regression in the SSH
 transport is therefore invisible to `cargo test`.
 
-**The 86 in-crate `batch` tests never open a connection.** They are target
+**The 91 in-crate `batch` tests never open a connection.** They are target
 parsing, output shaping and refusal policy over fixtures. Multi-host behaviour
 against real hosts, partial failure part-way across a fleet, and a privilege
 refusal from a host that genuinely refuses are unproven against anything live.
@@ -819,9 +839,18 @@ isolation, that `recorded_scan` turns an error into a failed result carrying its
 message, and separately that a bare host still yields nine accounted rows and
 not six.
 
-**The remote executor's own default coverage is three tests of seventeen**, and
-those three assert configuration shape and description formatting. The other
-fourteen are `#[ignore]`d behind `SSH_TEST_HOST`.
+**The remote executor's own default coverage is four tests of nineteen.** Three
+assert configuration shape and description formatting, and the fourth checks
+that attaching to a control socket nobody opened fails. The other fifteen are
+`#[ignore]`d behind `SSH_TEST_HOST`.
+
+**`--ssh-control-path` has one live test, and it is `#[ignore]`d.** The flag
+runs every command over a ControlMaster socket the operator opened, as the
+account that opened it. `test_ssh_executor_attach_runs_over_an_open_master`
+needs both `SSH_TEST_HOST` and `SSH_TEST_CONTROL_PATH`; by default only the
+refusal of a socket nobody opened runs. `batch` refuses the flag and the
+desktop does not offer it, so a fleet run reaches a second-factor host only
+through a `Match` exemption.
 
 Two things bound the risk rather than adding to it. Authentication is key and
 agent based with no password path anywhere in the code, so there is no password
@@ -953,7 +982,8 @@ viewer could open would still pass. This document did not mention any of the
 three by name until 2026-08-16.
 
 **The desktop's largest untested file gave up a defect the moment a decision
-was lifted out of it.** `src-tauri/src/commands.rs` is 26.60 per cent covered
+was lifted out of it.** `src-tauri/src/commands.rs`, split into the
+`src-tauri/src/commands/` tree on 2026-08-29, was 26.60 per cent covered
 with 1115 missed lines, and the coverage baseline explains why: 32
 `#[tauri::command]` bodies that need a Tauri runtime and `pkexec`. That is true
 of the parts which talk to the runtime, and it had been quietly extended to the
@@ -1393,16 +1423,19 @@ here rather than left to be inferred.
 its Leptos frontend are covered by nothing in that table, so no claim in it
 should be read as a claim about the graphical application.
 
-**Continuous integration excludes both crates.** `.github/workflows/ci.yml` runs
-`cargo test --workspace` with `--exclude linux-hardener-desktop --exclude
-hardener-ui`, so a green CI badge is silent about every line either of them
-holds.
+**Continuous integration runs both crates' tests.** Since 2026-08-29 the test
+job in `.github/workflows/ci.yml` builds the frontend with `trunk build` and
+then runs a plain `cargo test --workspace`, both desktop crates included.
+`hardener-ui`'s tests run on the host target, not as WASM. Other jobs still
+carry `WORKSPACE_EXCLUDE`, and the desktop and wasm-check jobs lint the two
+crates on their own.
 
-**`src-tauri/src/commands.rs` is the single largest uncovered file in the
+**`src-tauri/src/commands.rs` was the single largest uncovered file in the
 workspace**, at 26.60 per cent line coverage with 1115 lines missed across
 thirty-two command bodies. The percentage and the missed-line count are the
-2026-08-14 coverage reading; the body count is measured from the file, which
-carries 32 `#[tauri::command]` functions. Its neighbour `src-tauri/src/validation.rs` reaches 91.39
+2026-08-14 coverage reading. On 2026-08-29 (`164fe1f9`) the file was split into
+the `src-tauri/src/commands/` tree, where nine files carry the same 32
+`#[tauri::command]` functions. Its neighbour `src-tauri/src/validation.rs` reaches 91.39
 per cent, so the split is clean and deliberate: the pure validation layer is
 tested and the command bodies that need a Tauri runtime and `pkexec` are not.
 
@@ -1441,8 +1474,11 @@ none skipped, none flaky, both new cases green on every distribution. The
 distinction is recorded rather than deleted because it recurs every time a case
 is added between runs, and a declared case that has never run proves nothing.
 
-**It reports 157 as of 2026-08-18, and the one hundred and fifty-seventh has
-never been run.** `npx playwright test --list` reports 157 in 11 files. The new
+**It reported 157 on 2026-08-18, before the one hundred and fifty-seventh had
+ever run.** The suite has since grown to 187 and read 187 of 187 on all seven
+distributions on 2026-12-20 at `dbf67f7b`, `T-DASH-11` included, as
+[distribution-validation.md](distribution-validation.md) records. What follows
+is the record of that August day. `npx playwright test --list` reports 157 in 11 files. The new
 case is `T-DASH-11` in `gui-tests/tests/dashboard.spec.js`, asserting that the
 compliance row carries the "excluded by policy" annotation for GDPR, the one
 framework the mock fixture gives exclusions to, and does not carry it for CIS.
@@ -2155,7 +2191,7 @@ structs, so it can drift from them, and a drift empties a view rather than
 failing loudly.
 
 **The mock and the real command set are not the same set.**
-`src-tauri/src/commands.rs` carries 32 `#[tauri::command]` functions;
+The `src-tauri/src/commands/` tree carries 32 `#[tauri::command]` functions;
 `gui-tests/tauri-mock.js` carries 34 distinct commands over 38 `case` labels,
 four of them appearing in both of the mock's two switch blocks
 (`get_checkpoints`, `run_apply`, `run_apply_dry_run`, `run_scan`). The two lists
@@ -2193,7 +2229,7 @@ The correction matters beyond the one command: "no spec mentions it" was being
 used as a proxy for "no test reaches it", and for anything a component invokes
 on mount the two are unrelated questions.
 `export_report`, `run_scan_filtered` and `run_scan_with_options` run the other
-way: all three have a mock case and none exists in `commands.rs`, so they
+way: all three have a mock case and none exists in the `commands/` tree, so they
 answer a command the frontend never sends. `scripts/validate/validate_gui_mock_fixtures.py`,
 the one validator that reads the mock's payload shapes at all, invokes 12 of the
 32 real commands (`run_scan`, `run_apply`, `list_plugins`, `run_rollback`,
@@ -2364,14 +2400,18 @@ compliant files should expect.
 
 ## What runs automatically, and what needed a person?
 
-**Nothing automated rises above a real-filesystem test.** `.github/workflows/ci.yml`
-executes no `#[ignore]`d test and no shell suite. Every live-oracle result cited
+**Little automated rises above a real-filesystem test.** `.github/workflows/ci.yml`
+runs no shell suite, and seven `#[ignore]`d tests: since 2026-08-29 its
+root-tests job runs the four root-gated integration tests for kernel,
+permissions, pam and ssh as root on the runner, and the three `real_sshd`
+library tests against a real sshd. Every other live-oracle result cited
 anywhere in this project was produced by a person starting a container by hand,
 and the date of the last such run is in
 [distribution-validation.md](distribution-validation.md).
 
-**A green CI run is a weaker reading than the workspace suite**, because the two
-crate exclusions above make CI's set strictly smaller than the workspace total.
+**A green CI run covers the workspace suite.** Since 2026-08-29 CI's test job
+runs `cargo test --workspace` with no crate excluded, so its set is the
+workspace total.
 CI runs `cargo test`, whose comparable figure is **2052 passed, measured
 2026-08-18**, which is what [evidence-ledger.md](evidence-ledger.md)'s baseline
 records; `cargo nextest run --workspace` read 2046 the same day, the difference
@@ -2380,12 +2420,13 @@ suite were 1693 on 2026-08-07, 1815 on 2026-08-08 and 1991 on 2026-08-12. **The
 1991 stood here, and in the ledger, after the baseline had moved on**;
 re-measure this figure rather than copying it forward again.
 
-**The 42 tests the workspace suite skips, and what each needs:**
+**The 46 tests the workspace suite skips, and what each needs:**
 
 | What it needs | Count | Where |
 |---|---:|---|
-| A live SSH host (`SSH_TEST_HOST`) | 27 | `crates/hardener-core/tests/ssh_executor_tests.rs` (14), `crates/hardener-plugins/tests/ssh_integration_tests.rs` (9), `crates/hardener-cli/tests/batch_ssh_integration.rs` (4) |
-| Root, and permission to change the host it runs on | 8 | one per plugin, in each plugin's integration test file |
+| A live SSH host (`SSH_TEST_HOST`) | 28 | `crates/hardener-core/tests/ssh_executor_tests.rs` (15), `crates/hardener-plugins/tests/ssh_integration_tests.rs` (9), `crates/hardener-cli/tests/batch_ssh_integration.rs` (4) |
+| Root, and permission to change the host it runs on | 8 | one per plugin that applies changes, in each plugin's integration test file |
+| Root and an `sshd` binary (the `real_sshd` tests) | 3 | `crates/hardener-plugins/src/ssh/include/tests.rs` (1), `crates/hardener-plugins/src/ssh/second_factor/tests.rs` (2) |
 | The nftables fixture container | 3 | `crates/hardener-plugins/tests/ssh_integration_tests.rs` |
 | A named firewall backend already installed | 3 | `crates/hardener-plugins/tests/firewall_tests.rs` |
 | A person to look at the output | 1 | `crates/hardener-cli/src/commands/batch/tests.rs` |
@@ -2394,10 +2435,14 @@ The `ssh_executor_tests.rs` cell grew from 12 to 14 on 2026-08-11, when the
 mutation-testing pass added two more `#[ignore]`d tests, `read_dir` and
 `legacy_description`, while killing survivors in `executor/ssh.rs` (see
 [evidence-ledger.md](evidence-ledger.md)); that is the whole of the 40-to-42
-change.
+change. It reached 15 on 2026-11-15, when `--ssh-control-path` (#185) added
+`test_ssh_executor_attach_runs_over_an_open_master`, and the three `real_sshd`
+library tests landed the same day, which took the total to 46.
 
-None of the 42 runs in CI. A `cargo test --workspace` run reports a larger
-ignored figure than 42, because it also builds a documentation-test binary for
+Seven of the 46 run in CI, in its root-tests job: the four root-gated
+integration tests for kernel, permissions, pam and ssh, and the three
+`real_sshd` library tests. A `cargo test --workspace` run reports a larger
+ignored figure than 46, because it also builds a documentation-test binary for
 each of the workspace's nine library crates and seven documentation examples are
 `#[ignore]`d as well.
 
@@ -2474,18 +2519,19 @@ through:
 - **It reads quantities, not claims.** "Five distributions" is in scope. "The
   suite has never been run against a booted host" carries no number and is
   invisible to both tiers.
-- **The gate holds only what is registered.** Only one of its three facts grew
-  from a confirmed survivor of a sweep: the GUI Playwright test count. The
-  compliance framework count predates `crosscheck.py` entirely, added from an
-  earlier throwaway probe, so the registry is evidence-driven only by the one
-  fact that happens to be, not by design. A fact nobody has swept for, or
-  swept for and not registered, is not held.
-- **A registered fact can be sourced from the document it validates, and one
-  is.** `gui_playwright_test_count` reads the row marked **current** in
+- **The gate holds only what is registered.** Its registry holds ten facts,
+  counted off `REGISTRY` on 2026-12-20. The first to grow from a confirmed
+  survivor of a sweep was the GUI Playwright test count. The compliance
+  framework count predates `crosscheck.py` entirely, added from an earlier
+  throwaway probe, so the registry is evidence-driven only where a fact
+  happens to be, not by design. A fact nobody has swept for, or swept for and
+  not registered, is not held.
+- **A registered fact was sourced from the document it validated until
+  2026-08-21.** `gui_playwright_test_count` read the row marked **current** in
   `distribution-validation.md`, because Playwright generates the count at
-  collection time and no tree definition of it exists. So the gate confirms
-  that the consumer sites agree with the row and **cannot ask whether the row
-  is true**. On 2026-08-20 three documents called 156 current while the suite
+  collection time and no tree definition of it existed. So the gate confirmed
+  that the consumer sites agreed with the row and **could not ask whether the
+  row was true**. On 2026-08-20 three documents called 156 current while the suite
   read 157, for two days, with this validator green throughout and
   `crosscheck.py` unable to see it either, 157 standing in exactly one tracked
   file where the sweep needs a key to disagree across more than one.
@@ -2493,11 +2539,14 @@ through:
   fact on 2026-08-20: `test()` call sites in `gui-tests/tests/*.spec.js` are a
   tree quantity that moves whenever a test is added, and they sit in the same
   paragraph as the case count, so the tree now turns that paragraph red.
-  **One shape still defeats it**: a parameterised site gaining cases moves the
-  total without moving any call site, so an eighth theme would take the total
-  past 160 with the call-site count unchanged. Three controls were observed
-  firing, including a `test.skip` variant, which would disagree with `--list`
-  and is refused by name rather than miscounted.
+  **One shape still defeated it**: a parameterised site gaining cases moved the
+  total without moving any call site, so an eighth theme would have taken the
+  total past 160 with the call-site count unchanged. Three controls were
+  observed firing, including a `test.skip` variant, which would disagree with
+  `--list` and is refused by name rather than miscounted. Since 2026-08-21 the
+  count is derived from the specs instead: `_spec_cases` resolves `for...of`
+  over an inline or named array and refuses any other parameterisation by
+  name, so a parameterised site gaining cases now moves the total too.
 - **The sweep is not scheduled.** Nothing runs it. It was last run on
   2026-08-20, returning seven clusters and no defect: the one real staleness
   that day was found by asking whether the largest number was the current one,

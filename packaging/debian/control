@@ -18,6 +18,6 @@ Replaces: linux-system-hardener
 Breaks: linux-system-hardener
 Description: Linux security automation: scanning, hardening, and rollback
  Linux Hardener automates security through comprehensive scanning,
- automated hardening, and safe rollback across 8 security domains (kernel,
- SSH, firewall, PAM, audit, MAC, permissions, services) with full
+ automated hardening, and safe rollback across 9 security domains (kernel,
+ SSH, firewall, PAM, audit, MAC, permissions, services, updates) with full
  multi-distribution support and compliance reporting.

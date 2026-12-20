@@ -23,7 +23,7 @@ node generate.js # rewrites docs/assets/badges/*.svg
 
 ## When to run it
 
-Three badges carry values that change; bump their `message` in `generate.js`
+Four badges carry values that change; bump their `message` in `generate.js`
 before regenerating:
 
 | Badge      | Changes on              |
@@ -31,7 +31,14 @@ before regenerating:
 | `version`  | every release           |
 | `aur`      | every AUR package update |
 | `tests`    | when the test count moves |
+| `rust`     | when `rust-version` in `Cargo.toml` moves |
 
-`license`, `rust` and `platform` are constant and normally never need a rebuild.
+`license` and `platform` are constant and normally never need a rebuild.
+
+`release.sh` step 3c rewrites the `version` and `tests` messages here, and the
+matching text in the committed SVGs, in place and without regenerating, so a
+release needs no `npm install`. `validate_badges.py` compares every committed
+SVG with the `message` declared here, and also checks the `aur` badge against
+`packaging/PKGBUILD` and the `version` and `rust` badges against `Cargo.toml`.
 The teal palette (`#134e4a` label, `#0f766e` body, `#0d9488` tests) lives at the
 top of `generate.js`.

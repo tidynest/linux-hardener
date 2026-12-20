@@ -109,7 +109,7 @@ Per-method contract:
   writes. Defaults to `Ok(None)`. Six plugins implement both methods (kernel, ssh,
   firewall, audit, services, mac); pam and permissions take the defaults,
   because their changes take effect immediately and there is nothing left to
-  reload. `hardener_plugins::reconcile_plugins_after_rollback` is the caller:
+  reload, and so does `updates-latency`, which changes nothing. `hardener_plugins::reconcile_plugins_after_rollback` is the caller:
   it maps a rollback's successfully restored paths onto plugins via
   `reloads_for_path()`, reloads each matching plugin once with the removed
   subset, and returns a
@@ -455,7 +455,9 @@ weaker passes, because a report will pass a host that does not meet it. The
 same goes for a control that asks for more than the check measures, such as
 ownership where the check reads only the mode. For a setting where 0 switches
 the check off, compare it with `NonZeroAtMost` rather than `AtMost`, which
-ranks 0 as the strictest value there is.
+ranks 0 as the strictest value there is. Where a negative number switches it
+off too, use `PositiveAtMost`. `crates/hardener-plugins/src/strictness.rs`
+documents every comparison the plugins use.
 `scripts/validate/validate_baseline_sources.py`, run by `validate_all.py`,
 reads the plugin tables and fails until the page agrees. A new `const` table of
 a plugin struct fails it until the script has a parser for it, so extend the

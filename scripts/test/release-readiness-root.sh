@@ -49,10 +49,9 @@
 # bootstraps fetch from pacman, apt and podman registries, and the GUI suite
 # installs Playwright inside each container.
 #
-# NOTE FOR THE FIRST RUNNER: this script was written and reviewed but never
-# executed, because the session that wrote it could not become root. Its
-# argument parsing, its version gate and its plan output were exercised through
-# --dry-run; nothing below the pre-flight section has been run even once.
+# This script was written by a session that could not become root, and was
+# first run as root on 2026-08-07. docs/reference/distribution-validation.md
+# records its readings.
 # =============================================================================
 
 set -euo pipefail
@@ -144,7 +143,7 @@ done
 SELECTED_SUITES=("${SUITE_ORDER[@]}")
 [[ -n "$ONLY_SUITE" ]] && SELECTED_SUITES=("$ONLY_SUITE")
 
-# suite_rollback runs a second, booted pass (TESTs 10-12 in verify-rollback.sh
+# suite_rollback runs a second, booted pass (TESTs 10-11 in verify-rollback.sh
 # need systemd as PID 1, which the unbooted pass cannot give them) and records
 # it under its own key, "rollback-booted", so a failure there is never
 # swallowed by the unbooted pass's own PASS. It shares "rollback"'s container
@@ -396,7 +395,7 @@ describe_suite() {
         differential) echo "run-cross-distro-tests.sh --differential --booted, $all" ;;
         package)      echo "run-package-tests.sh --apply, $all" ;;
         gui)          echo "gui/run-gui-tests.sh, $all" ;;
-        rollback)     echo "verify-rollback.sh inside the arch container, unbooted then booted (TEST 10-12 need systemd as PID 1)" ;;
+        rollback)     echo "verify-rollback.sh inside the arch container, unbooted then booted (TEST 10-11 need systemd as PID 1)" ;;
     esac
 }
 
@@ -956,7 +955,7 @@ suite_rollback_booted() {
         return
     fi
 
-    log_step "Rollback readback, booted (TEST 10-12 only)"
+    log_step "Rollback readback, booted (TEST 10 onward)"
     : > "$logfile"
 
     # Stopped on every path below, success or failure: a leaked booted machine

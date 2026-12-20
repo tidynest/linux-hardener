@@ -43,7 +43,8 @@ Tauri desktop backend at `src-tauri/` (package `linux-hardener-desktop`):
   (`packaging/assets/com.tidynest.linux-hardener.policy`), Tauri IPC surface (32
   commands, the authority being `COMMANDS` in `src-tauri/build.rs` and the
   `generate_handler!` block in `src-tauri/src/main.rs`, which must agree;
-  `src-tauri/src/commands.rs`, `PrivilegedOpGuard`), CLI-as-root paths
+  the `src-tauri/src/commands/` tree, `PrivilegedOpGuard` in its `mod.rs`),
+  CLI-as-root paths
   (`apply`, `rollback`, `checkpoint`).
 - **SSH executor and batch paths:** remote command construction and quoting
   (`crates/hardener-core/src/executor/ssh.rs`), host-key handling and the
@@ -87,10 +88,31 @@ Tauri desktop backend at `src-tauri/` (package `linux-hardener-desktop`):
   confirmed at `/etc`, because answering with the vendor copy for an `/etc`
   file that merely could not be read describes a configuration the host does
   not obey, and that no write path ever touches `/usr/etc`.
+- **Surfaces added in 1.11.0.** None of these existed when this scope was
+  prepared:
+
+  - `hardener audit verify` (#213), whose stated limits are an entry removed
+    from the end of the log and the fraction of a second in entries written
+    before 1.11, both pinned by tests.
+  - The opt-in SSH second factor (#185), which writes `AuthenticationMethods`
+    and so changes how every SSH login to the host authenticates.
+  - `--ssh-control-path` (#185), which runs every command over a ControlMaster
+    socket the operator names, as the account that opened it.
+  - The stored-hash count (#191), which reads `/etc/shadow` on the target and
+    must let no hash, salt or user name leave it.
+  - pam_passwdqc editing (#200), a further PAM configuration file `apply`
+    writes.
+  - The updates plugin, which runs `apt-get`, `apt-config`, `dnf`, `zypper`,
+    `glsa-check` and `systemctl`, and reads `pacman.log`.
+  - The post-reload removal (#234): a rollback now deletes a path the restore
+    removed if a reload wrote it back, a new deletion site at the junction the
+    advisory above lived at.
+
 - **Silent false negatives, as a class.** A check the tool cannot make must be
   reported as unchecked and never as a clean result, and most of the fixes in
-  the Unreleased section of `CHANGELOG.md` have exactly this shape. That section
-  is the single most useful document an auditor can read before starting,
+  `CHANGELOG.md` from 1.6.0 on, under Security and Fixed, have exactly this
+  shape. Those entries are the single most useful reading an auditor can do
+  before starting,
   because each entry names a place where this tool reported an answer nobody had
   collected. Two worked examples:
 

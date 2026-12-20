@@ -24,8 +24,8 @@ the floor can come down again only if `sqlx` does.
 there, and this page said in as many words that nothing built the tree on 1.85
 and that "code that quietly starts requiring a newer release would compile here,
 compile in CI, and fail only for someone on 1.85". That is what had happened. The
-workspace uses let-chains (`if cond && let Some(x) = opt`) throughout, in 8 of
-its 11 members: 31 occurrences of `&& let` when this was measured on 2026-08-05
+workspace uses let-chains (`if cond && let Some(x) = opt`) throughout: 31
+occurrences of `&& let` when this was measured on 2026-08-05
 and 42 on 2026-08-18, so re-read it with
 `git grep -h '&& let ' -- 'crates/**/*.rs' 'src-tauri/**/*.rs' | wc -l` rather
 than quoting either figure; most of those lines are `rustfmt`'s wrapped
@@ -40,7 +40,8 @@ The `msrv` job in `.github/workflows/ci.yml` builds on the declared version on
 every push and pull request, which is what stops the declaration drifting away
 from the tree again. It reads the version out of `Cargo.toml` rather than
 repeating it, so there is one number to change. There is still no
-`rust-toolchain.toml` pinning a version for local work, and the other CI jobs
+`rust-toolchain.toml` at the root pinning a version for local work (the one in
+`fuzz/` pins nightly for cargo-fuzz alone), and the other CI jobs
 install `dtolnay/rust-toolchain@stable`, so the tree is expected to build on
 current stable as well as on the floor.
 
@@ -276,7 +277,8 @@ rustup target list --installed               # List currently installed targets
 ## Dependency Management
 
 ```bash
-cargo update --workspace                     # Update all dependencies in Cargo.lock
+cargo update --workspace                     # Refresh only the workspace entries in Cargo.lock
+cargo update                                 # Update every dependency in Cargo.lock
 ```
 
 **Last Updated**: 2026-11-18

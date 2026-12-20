@@ -13,7 +13,7 @@
 #   --no-cli          Skip CLI cross-distro tests
 #   --no-gui          Skip GUI web UI tests
 #   --no-unit         Skip unit tests (cargo test)
-#   --jobs N          Max parallel jobs per suite (default: auto-detect)
+#   --jobs N          Max parallel jobs per suite (default: 5)
 #   --kitty           Open each test suite in a separate kitty window
 #   --rebuild         Build musl binary before testing
 #   --help            Show usage
@@ -91,7 +91,7 @@ Options:
   --no-cli          Skip CLI cross-distro tests
   --no-gui          Skip GUI web UI tests
   --no-unit         Skip unit tests (cargo test)
-  --jobs N          Max parallel jobs per suite (default: auto-detect)
+  --jobs N          Max parallel jobs per suite (default: 5)
   --kitty           Open each test suite in a separate kitty window
   --rebuild         Build musl binary before testing
   --help            Show usage

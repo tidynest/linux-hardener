@@ -65,8 +65,8 @@ manager offers to remove the old package as part of it.
 
 ### Everything else
 
-Fedora, RHEL, Debian, Ubuntu and openSUSE packages, a static binary, and an
-install from source are all covered in the
+No package is published for Fedora, RHEL, Debian, Ubuntu, openSUSE or Gentoo.
+A static binary and an install from source are covered in the
 [installation guide](docs/guide/installation.md).
 
 ### Docker, for a read-only audit
@@ -147,7 +147,7 @@ The rollback takes its own snapshot first, so it too can be undone.
 | **Audit Rules Hardening** | auditd rule files (`auditd.conf` is checkpointed but not modified) |
 | **File Permissions Hardening** | file modes on account, boot and authentication paths (ownership is not checked) |
 | **MAC System Hardening** | SELinux and AppArmor detection and status. SELinux changes are runtime-only, and AppArmor reports manual steps rather than editing profiles |
-| **Patch Latency** | pending security updates, package lists older than seven days, and whether automatic updates are on. It reads the local package cache, never refreshes it, and its apply changes nothing |
+| **Patch Latency** | pending security updates (affected GLSAs on Gentoo), package lists older than seven days, and whether automatic updates are on. It reads the local package cache, never refreshes it, and its apply changes nothing. Its findings map to no compliance control yet |
 
 ### Compliance frameworks
 
@@ -211,7 +211,7 @@ passwords are hashed is part of the baseline too
 | Fedora 40 and later (incl. 44) | dnf | systemd | validated on 44 |
 | RHEL 9 and later (incl. 10) | dnf | systemd | validated on Rocky 10 |
 | Arch Linux (rolling) | pacman | systemd | validated on rolling |
-| openSUSE Leap 15.6 / 16, Tumbleweed | zypper | systemd | validated on Leap 16, see below |
+| openSUSE Leap 16, Tumbleweed; Leap 15.6 is end of life | zypper | systemd | validated on Leap 16, see below |
 | Gentoo, systemd profile | Portage | systemd | validated on the 2.18 stage3; OpenRC is not supported yet |
 
 **Validated** means a dated end-to-end run against a container of that
@@ -219,17 +219,19 @@ distribution, 159 checks as of 2026-12-20, recorded in
 [distribution-validation.md](docs/reference/distribution-validation.md). Ubuntu
 joined that list on 2026-08-07, when its container ran the cross-distro suite
 under `--apply --booted` and the differential suite, both passing. Its
-cross-distro counts are identical to the other five; its differential counts
-match the other four but not Arch, which records two fewer askable rows because
-its shadow build has no minimum-password-age field. **That is a property of
-Arch, not a shortfall of Ubuntu**, and this sentence said "identical to the
-other five" of both suites until 2026-08-18.
+cross-distro counts are identical to the other six; its differential counts
+match the other four but not Arch or Gentoo, which record two fewer askable rows
+because their shadow builds have no minimum-password-age field. **That is a
+property of Arch and Gentoo, not a shortfall of Ubuntu**, and this sentence said
+"identical to the other five" of both suites until 2026-08-18.
 
-Support is **family-based**: any release of the Debian, Red Hat, Arch, SUSE or
-Gentoo families maps to the same hardening behaviour, so current releases are
-covered without a code change. That routing is why Ubuntu is listed at all, and it is a
-design decision rather than a measurement: the tool accepts twenty
-distribution identifiers and seven have been run by every suite. The seventh
+Support is **mostly not family-based**: eight of the nine plugins never ask
+which distribution they are on, and probe for files and tools instead. The
+compliance profile and the Patch Latency plugin read the os-release `ID` and
+accept twenty identifiers in five families, Debian, Red Hat, Arch, SUSE and
+Gentoo, so a newer release of a listed family is covered without a code change.
+That is a design decision rather than a measurement: seven distributions have
+been run by every suite. The seventh
 is `gentoo`, which joined every suite's default run on 2026-12-20. Which are
 which, and what follows from it, is in
 [what this release does not prove](docs/reference/what-is-not-proven.md).
@@ -338,8 +340,8 @@ dry run does not probe, since it changes nothing.
 
 SSH authentication is key or agent based. There is no password path, and
 `BatchMode=yes` is passed at the ssh layer, so a password-only host fails at
-connect rather than prompting. A host that asks for a second factor after the
-key is reached over a connection you opened yourself
+connect rather than prompting. A host that asks for a password, alone or as a
+second factor after the key, is reached over a connection you opened yourself
 (`--ssh-control-path <socket>`), or through a `Match` block that keeps the
 automation account on its key. Details in
 [SSH remote scanning](docs/guide/ssh-remote-scanning.md); the host inventory
@@ -351,7 +353,7 @@ lives at `~/.config/linux-hardener/hosts.toml`.
 2. Run a security scan.
 3. Review findings by severity: Critical, High, Medium, Low.
 4. Select what to apply on the **Hardening** page.
-5. Apply. This asks for a root password through polkit. The button reads
+5. Apply. This asks for an administrator's password through polkit. The button reads
    "Nothing to Apply" when the selection would change nothing.
 6. Roll back from **Hardening History** if needed.
 
@@ -415,7 +417,11 @@ an annotated finding as satisfied for a compliance control, while still
 listing it as evidence.
 
 Every section, key and default is in the
-[configuration reference](docs/reference/configuration.md).
+[configuration reference](docs/reference/configuration.md). To start from a
+whole file, copy [`docs/examples/server.toml` or
+`docs/examples/desktop.toml`](docs/examples/) to
+`/etc/linux-hardener/config.toml`. Each holds only the settings that differ from
+the baseline.
 
 ---
 

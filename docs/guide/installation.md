@@ -7,11 +7,14 @@
 - Linux kernel 5.4+
 - x86_64 architecture
 - systemd
-- A distribution in one of the four detected families: Debian, Red Hat, Arch or
-  SUSE. Detection is family-based, so any release in a family is routed the same
-  way and a derivative works without a code change. The tested floors are Debian
+- A distribution in one of the five detected families: Debian, Red Hat, Arch,
+  SUSE or Gentoo. Eight of the nine plugins never ask which distribution they
+  are on and probe for files and tools instead. Only the compliance profile and
+  the Patch Latency plugin read the family, so a derivative in a listed family
+  works without a code change. The tested floors are Debian
   12+, Ubuntu 22.04+, Fedora 40+, RHEL 9+ (and rebuilds such as Rocky and
-  AlmaLinux), Arch rolling, and openSUSE Leap 15.6+ or Tumbleweed. openSUSE Leap
+  AlmaLinux), Arch rolling, openSUSE Leap 15.6+ or Tumbleweed, and Gentoo on its
+  systemd profile; OpenRC is not supported yet. openSUSE Leap
   15.x reached end of life in April 2026, so the validated SUSE target is now
   Leap 16.0.
 
@@ -21,7 +24,8 @@ The desktop application additionally requires:
 
 - GTK 3
 - WebKit2GTK 4.1
-- A polkit authentication agent (GNOME, KDE, Hyprland, etc.)
+- A polkit authentication agent. GNOME and KDE Plasma start one; a tiling
+  window manager such as Hyprland needs one installed and autostarted
 
 ---
 
@@ -49,35 +53,22 @@ cd linux-hardener
 makepkg -si
 ```
 
-### Fedora / RHEL 9+ / Rocky / AlmaLinux
+### Fedora, RHEL, Debian, Ubuntu and openSUSE
 
-```bash
-# Install the RPM
-sudo dnf install linux-hardener-*.rpm
+No RPM or deb is published. A release carries three CLI tarballs and nothing
+else, so on these distributions use the
+[static binary](#install-from-static-binary) or
+[install from source](#install-from-source).
 
-# Or build from source RPM
-rpmbuild -ba linux-hardener.spec
-sudo dnf install ~/rpmbuild/RPMS/x86_64/linux-hardener-*.rpm
-```
+`packaging/linux-hardener.spec` and `packaging/debian/` are recipes for
+building a package yourself. No test builds either of them, so a package built
+from them is untested.
 
-### Debian / Ubuntu / Linux Mint
+### Gentoo
 
-```bash
-# Install the .deb
-sudo dpkg -i linux-hardener_*.deb
-sudo apt-get install -f   # resolve dependencies
-
-# Or build from source
-dpkg-buildpackage -us -uc
-sudo dpkg -i ../linux-hardener_*.deb
-```
-
-### openSUSE
-
-```bash
-# Install the RPM
-sudo zypper install linux-hardener-*.rpm
-```
+No ebuild is published. Use the [static binary](#install-from-static-binary) or
+[install from source](#install-from-source). Only the systemd profile is
+supported; OpenRC is not supported yet.
 
 ---
 
@@ -101,8 +92,10 @@ sudo install -dm755 /etc/linux-hardener
 sudo install -dm700 /var/lib/linux-hardener
 sudo install -dm700 /var/log/linux-hardener
 
-# Optional: install default config
-sudo install -Dm644 packaging/assets/config.toml.example /etc/linux-hardener/config.toml
+# Optional: a config file. The tarball carries none, so fetch the default the
+# packages install, or start from docs/examples/server.toml or desktop.toml
+curl -LO https://raw.githubusercontent.com/tidynest/linux-hardener/main/packaging/assets/config.toml.example
+sudo install -Dm644 config.toml.example /etc/linux-hardener/config.toml
 ```
 
 ---
@@ -208,7 +201,7 @@ compiles the Leptos frontend to WASM. Arch packages it; elsewhere install it wit
 
 **Arch:**
 ```bash
-sudo pacman -S rust cargo rust-musl rust-wasm musl trunk pkg-config openssl gtk3 webkit2gtk-4.1 libxcb libxkbcommon librsvg
+sudo pacman -S rust cargo rust-musl rust-wasm musl trunk pkg-config gtk3 webkit2gtk-4.1 libxcb libxkbcommon librsvg
 ```
 
 Arch's `rust` carries only the host target, so the musl and WASM targets come
@@ -218,17 +211,17 @@ packages and run
 
 **Fedora/RHEL:**
 ```bash
-sudo dnf install cargo rust gcc openssl-devel libxcb-devel libxkbcommon-devel gtk3-devel webkit2gtk4.1-devel pkg-config librsvg2-devel
+sudo dnf install cargo rust gcc libxcb-devel libxkbcommon-devel gtk3-devel webkit2gtk4.1-devel pkg-config librsvg2-devel
 ```
 
 **Debian/Ubuntu:**
 ```bash
-sudo apt-get install cargo rustc gcc libssl-dev pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxcb1-dev libxkbcommon-dev librsvg2-dev
+sudo apt-get install cargo rustc gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxcb1-dev libxkbcommon-dev librsvg2-dev
 ```
 
 **openSUSE:**
 ```bash
-sudo zypper install cargo rust gcc libopenssl-devel libxcb-devel libxkbcommon-devel gtk3-devel webkit2gtk-4_1-devel pkg-config librsvg-devel
+sudo zypper install cargo rust gcc libxcb-devel libxkbcommon-devel gtk3-devel webkit2gtk-4_1-devel pkg-config librsvg-devel
 ```
 
 ### Build
@@ -343,21 +336,15 @@ are coming from before or after doing any of the below.
 
 ### From Package Manager
 
-Use your distribution's standard upgrade mechanism:
+On Arch, an AUR helper checks the installed package against the AUR by name:
 
 ```bash
-# Arch
 yay -Syu linux-hardener
-
-# Fedora/RHEL
-sudo dnf upgrade linux-hardener
-
-# Debian/Ubuntu
-sudo apt-get upgrade linux-hardener
-
-# openSUSE
-sudo zypper update linux-hardener
 ```
+
+No repository serves an RPM or deb of this project, so the distribution's own
+upgrade command has nothing to read. Rebuild or reinstall the newer package file
+the way you installed the first one.
 
 ### From Binary
 

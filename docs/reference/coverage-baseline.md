@@ -130,7 +130,10 @@ future run against this one.
    tests that a CI run never executes, so excluding them would have hidden the
    largest uncovered surface in the workspace behind the same door CI already
    hides it behind. Where their exclusion changes how a number should be read,
-   the reading below says so.
+   the reading below says so. **Since 2026-08-29** (`e278d9ac`) CI's test job
+   runs `cargo test --workspace` with both crates included, so every mention
+   below of CI excluding or hiding them describes CI on the day of this
+   reading, not today.
 2. **`hardener-ui` was measured on the host target, not on `wasm32-unknown-unknown`.**
    What ships is the WASM build. Nothing here is a statement about that artefact.
    On the host there is no DOM, so a Leptos `#[component]` body is compiled and
@@ -284,8 +287,9 @@ the top of the sort:
   missed, against **one** test in `history/tests.rs`. `truncate_string`,
   `format_timestamp` and `print_session_detail` are pure or near-pure and have
   no test at all, and `trends` and `show` are whole subcommands. The cheapest
-  entry on this list to improve.
-- `src-tauri/src/commands.rs` at 26.60 per cent, 1115 missed lines, the single
+  entry on this list to improve. **Since this reading:** `history/tests.rs`
+  holds 3 tests, the two added on 2026-08-13.
+- `src-tauri/src/commands.rs` **[split 164fe1f9]** at 26.60 per cent, 1115 missed lines, the single
   largest uncovered file in the workspace. 32 `#[tauri::command]` bodies, which
   is what `COMMANDS` in `src-tauri/build.rs` and the `generate_handler!` block
   in `src-tauri/src/main.rs` both hold. This bullet read "Thirty" until
@@ -305,7 +309,8 @@ the top of the sort:
   stop there.
 - `crates/hardener-cli/src/commands/systemd.rs` at 22.47 per cent, against 2
   tests for 359 lines. The unit-file generation half needs no root and is not
-  covered.
+  covered. **Since this reading:** `systemd/tests.rs` holds 20 tests, 17 of them
+  added on 2026-08-23 and 2026-08-24.
 
 **Read as a gap, and was neither a gap nor reachable. Deleted 2026-08-27.**
 `ReportFormatter::format_bytes` sat in the same file as `format_all` and was
@@ -398,12 +403,12 @@ Three readings repeat, and are stated once here rather than 40 times below:
 | `crates/hardener-ui/src/components/configure_section.rs` | 7.74% | 751 / 814 | [host-target view] Second largest uncovered file in the workspace. The 11 tests cover pure helpers only. |
 | `crates/hardener-ui/src/components/adhoc_host_input.rs` | 13.59% | 89 / 103 | [host-target view] The 1 test covers `target_error`, the frontend guard that mirrors the backend's refusal of a malformed `user@host[:port]` target. |
 | `src-tauri/src/main.rs` | 13.95% | 37 / 43 | [needs privilege or a live service] Tauri builder and setup hook. The one piece of pure logic, `desktop_is_tiling`, is covered by `src-tauri/src/decoration_tests.rs`. |
-| `crates/hardener-cli/src/commands/systemd.rs` | 22.47% | 176 / 227 | **Genuine gap.** 2 tests for 359 lines. Half the module shells out to `systemctl` and needs root; the other half generates unit files from a config and does not. |
+| `crates/hardener-cli/src/commands/systemd.rs` | 22.47% | 176 / 227 | **Genuine gap.** 2 tests for 359 lines. **Since this reading:** 20 tests, 17 of them added on 2026-08-23 and 2026-08-24. Half the module shells out to `systemctl` and needs root; the other half generates unit files from a config and does not. |
 | `crates/hardener-cli/src/commands/report_wizard.rs` | 24.23% | 294 / 388 | [needs privilege or a live service] `dialoguer` prompts cannot run without a TTY, which explains most of it. It also holds the uncovered `format_all` dispatch at lines 536-552. |
 | `crates/hardener-cli/src/commands/checkpoint.rs` | 24.31% | 137 / 181 | [needs privilege or a live service] The 5 tests cover argument handling; the bodies need a checkpoint database and, for rollback, privilege. |
 | `crates/hardener-scheduler/src/daemon.rs` | 24.50% | 114 / 151 | [needs privilege or a live service] `run_schedule` wait loop and Unix signal shutdown. Awkward to cover, and a mutation in the shutdown path would currently be invisible, so worth Phase 4's attention despite the innocent reading. |
-| `src-tauri/src/commands.rs` | 26.60% | 1115 / 1519 | **Genuine gap, largest by volume.** 32 `#[tauri::command]` bodies, needing a Tauri runtime and `pkexec`. Read 30 until 2026-08-16, which was already wrong at this document's own stamp: `add_policy_exception` and `remove_policy_exception` landed 2026-08-09 in `90a0bdaa`. The percentage and line counts are the measured reading and are unaffected. Contrast `src-tauri/src/validation.rs` at 91.39%. Hidden from CI by `--exclude linux-hardener-desktop`. |
-| `crates/hardener-cli/src/commands/history.rs` | 26.94% | 263 / 360 | **Genuine gap, cheapest to close.** One test, covering `find_regressions`. `truncate_string`, `format_timestamp` and `print_session_detail` are pure and untested; `trends` and `show` are whole subcommands. |
+| `src-tauri/src/commands.rs` | 26.60% | 1115 / 1519 | **[split 164fe1f9]** **Genuine gap, largest by volume.** 32 `#[tauri::command]` bodies, needing a Tauri runtime and `pkexec`. Read 30 until 2026-08-16, which was already wrong at this document's own stamp: `add_policy_exception` and `remove_policy_exception` landed 2026-08-09 in `90a0bdaa`. The percentage and line counts are the measured reading and are unaffected. Contrast `src-tauri/src/validation.rs` at 91.39%. Hidden from CI by `--exclude linux-hardener-desktop`. |
+| `crates/hardener-cli/src/commands/history.rs` | 26.94% | 263 / 360 | **Genuine gap, cheapest to close.** One test, covering `find_regressions`. **Since this reading:** 3 tests, the two added on 2026-08-13. `truncate_string`, `format_timestamp` and `print_session_detail` are pure and untested; `trends` and `show` are whole subcommands. |
 | `crates/hardener-distro/src/package/mod.rs` | 29.35% | 65 / 92 | **[deleted #127]** No caller anywhere. The 27 covered lines were almost all `validate_package_name`, the shell-injection guard, which `package/tests.rs` entered 16 times over 6 tests across the Debian, RPM and Arch rule sets, injection cases (`package;rm`, `package;evil`, `package\|whoami`) included. Unreferenced from outside the module *and* well tested from inside was the argument for deleting it, not against: there was no test to write first. |
 | `crates/hardener-cli/src/commands/daemon.rs` | 37.42% | 102 / 163 | [needs privilege or a live service] Thin CLI wrapper over `hardener-scheduler`'s daemon; inherits that module's reading. |
 | `crates/hardener-cli/src/output.rs` | 46.17% | 253 / 470 | **Genuine gap.** 26 tests reach the string helpers; 11 renderers are entered by nothing. See "Where to start" for the list. |

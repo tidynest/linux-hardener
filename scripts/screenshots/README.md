@@ -8,8 +8,8 @@ visual regression during the GUI/UX redesign, and to preview static mockups.
 ## Why it exists
 
 In a plain browser the app has no Tauri IPC, so every `invoke()` errors and pages
-render empty. `tauri-shim.js` injects a fake `window.__TAURI__` that returns
-representative JSON per command, so the real UI renders fully populated.
+render empty. `gui-tests/tauri-mock.js` injects a fake `window.__TAURI__` that
+returns representative JSON per command, so the real UI renders fully populated.
 
 ## Files
 
@@ -49,7 +49,7 @@ representative JSON per command, so the real UI renders fully populated.
 ## Where this lives
 
 It sat in `docs/superpowers/tools/screenshot-harness/` until 2026-08-21, which
-is a **gitignored** tree (`.gitignore:81`). The README's caption calls these
+is a **gitignored** tree (`docs/superpowers/` in `.gitignore`). The README's caption calls these
 screenshots reproducible, and the fixture they rest on is committed, but the
 driver that uses it was not in a clone - so the claim was only true for one
 machine. Two things it had quietly grown while nobody could review it: an
@@ -68,13 +68,13 @@ python3 build.py                 # assemble serve/
 python3 serve.py &               # localhost:8137 (SPA fallback)
 python3 shoot.py                 # 7 routes, trimmed -> shots/*.png
 node capture-docs.js             # all 23 documented states at 1920x1080
-cp shots/*.png ../../../assets/screenshots/   # refresh the committed corpus
+cp shots/*.png ../../docs/assets/screenshots/   # refresh the committed corpus
 # when done:
 kill %1                          # stop the server
 ```
 
-Requirements: system `chromium`, Python with Pillow (`PIL`), and a built
-`crates/hardener-ui/dist/` (run `trunk build` in that crate after CSS/markup
+Requirements: system `chromium`, Python with Pillow (`PIL`), Playwright in
+`gui-tests/node_modules` (`npm install` there) for `capture-docs.js`, and a built
 changes so the harness renders the new UI). Heavy binaries go through `hotrun`
 per the machine's thermal policy; `shoot.py` already wraps chromium in it.
 

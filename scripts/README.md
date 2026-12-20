@@ -11,12 +11,14 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 | `containers/` | systemd-nspawn container lifecycle: `create-container.sh` (the seven test distributions and the `arch-nftables` fixture), `boot-ssh-test-container.sh` (booted SSH fixture; unlocks root key login left disabled by an earlier hardening run, then confirms a real login before reporting ready), `nftables-fixture.sh` (makes nftables the selected backend in a container; stops every other running machine first and confirms the container's own `/etc/os-release` before touching it, since the fixed veth address it uses only ever admits one machine safely) |
 | `test/` | Host-side test suites and orchestrators: cross-distro, package-install, root/full suites, desktop tests, rollback verification, parallel runner, plus `release-readiness-root.sh` which batches every root-only suite into one invocation, and `test-readiness-summary.sh`, the one unprivileged unit test of that batcher's summary carry-forward |
 | `test/gui/` | GUI test runners and inner scripts (Web UI and Tauri desktop), plus the host desktop UX/functional suites |
-| `test/polkit/` | Polkit authentication matrix tests and agent detection helper |
+| `test/polkit/` | Polkit authentication matrix tests and agent detection helper: `test-polkit-matrix.sh [--interactive]`, which exits 2 when nothing failed but a precondition was absent so part of the matrix never ran; `test-polkit.sh <gnome\|kde\|xfce\|no-agent> [--interactive]`; and `detect-polkit-agent.sh`, which prints a report or can be sourced for its functions |
+| `test/cli-walk/` | The CLI walk, seven scripts that run every CLI command and capture its output for a person to read; see [testing.md](../docs/contributing/testing.md#cli-walk-staging-not-asserting) |
 | `validate/` | Documentation and naming validators (`validate_*.py`) plus the auto-updater `update_all_docs.py` |
 | `release/` | `release.sh` (version bumping, changelog, release gate) |
 | `dev/` | `tauri-dev.sh` (Tauri development launcher) |
 | `badges/` | `generate.js` (regenerates the README status badges as local SVGs under `docs/assets/badges/`, using shields.io's renderer offline) plus the vendored logo glyphs |
-| `lib/` | Shared shell helpers sourced by the test scripts: `common.sh` (logging, colours, guards) and `parallel.sh` (job control for `--parallel`) |
+| `lib/` | Shared shell helpers sourced by the test scripts: `common.sh` (logging, colours, guards), `parallel.sh` (job control for `--parallel`) and `sshd-privsep.sh` (creates the privilege separation directory sshd needs in an unbooted container) |
+| `screenshots/` | The headless screenshot harness: renders the real UI with mock data and refreshes `docs/assets/screenshots/`. See its own `README.md` |
 
 `build_identity.rs` stays at the `scripts/` root: it is referenced as a
 `build =` script by both `crates/hardener-cli/Cargo.toml` and
@@ -30,11 +32,11 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 | **Validate all docs** | `./scripts/validate/validate_all.py` |
 | **Quick validation** | `./scripts/validate/validate_all.py --quick` |
 | **Auto-fix docs** | `./scripts/validate/update_all_docs.py --apply` |
-| **Refresh doc screenshots** | `cd scripts/screenshots && python3 build.py && (python3 serve.py &) && node capture-docs.js` |
+| **Refresh doc screenshots** | `cd scripts/screenshots && python3 build.py && (python3 serve.py &) && node capture-docs.js ../../docs/assets/screenshots` |
 | **Check naming** | `./scripts/validate/validate_naming.py` |
 | **Verify versions** | `./scripts/release/release.sh --verify` |
 | **Dry-run release** | `./scripts/release/release.sh patch --dry-run` |
-| **Actual release** | `./scripts/release/release.sh patch` |
+| **Actual release** | `./scripts/release/release.sh patch --no-push` |
 | **Create test container (Arch)** | `sudo ./scripts/containers/create-container.sh arch` |
 | **Enter test container** | `sudo ./scripts/containers/create-container.sh arch enter` |
 | **Create Debian container** | `sudo ./scripts/containers/create-container.sh debian` |
@@ -42,6 +44,7 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 | **Create Fedora container** | `sudo ./scripts/containers/create-container.sh fedora` |
 | **Create openSUSE container** | `sudo ./scripts/containers/create-container.sh opensuse` |
 | **Create Rocky 10 container** | `sudo ./scripts/containers/create-container.sh rhel` |
+| **Create Gentoo container** | `sudo ./scripts/containers/create-container.sh gentoo` |
 | **Verify rollback** | `sudo ./scripts/test/verify-rollback.sh` |
 | **Run root tests** | `sudo ./scripts/test/root-test-suite.sh` |
 | **Run root tests (full)** | `sudo ./scripts/test/root-test-suite.sh --apply` |
@@ -129,6 +132,7 @@ their documented `/project/target/...` paths unchanged.
 | `WEBKIT_DISABLE_COMPOSITING_MODE=1` | Hyprland session | Fixes resize crashes in Hyprland |
 | `RUST_BACKTRACE=1` | Always | Better error messages |
 | `RUST_LOG=info` | Default (overridable) | Logging level |
+| `HARDENER_UI_DIR` | Always | Absolute path to `crates/hardener-ui`, so Tauri's hooks find the frontend from any working directory |
 
 **When To Use**:
 - Always use this script instead of raw `cargo tauri dev` on Wayland systems
@@ -195,19 +199,25 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 cargo tauri dev
 | Directory Modes | `validate_directory_modes.py` | The mode of `/etc/linux-hardener`, `/var/lib/linux-hardener` and `/var/log/linux-hardener` against `packaging/PKGBUILD`, across every site that states one: the rpm spec twice, `debian/rules`, `debian/postinst`, the package suite's install and its assertions, the commands `installation.md` tells a reader to type, the architecture table and a Rust doc comment. Ten sites, twenty-six statements. `94a1a98e` moved `/var/lib` to 0700 in three of them and missed the rest; `test-package-install.sh` both installs and asserts the mode from one file, so it agreed with itself while disagreeing with everything that ships and kept passing. Two documents were still wrong four commits later, one of them a command a reader would run by hand. Each site declares which directories it must cover, so a site that stops mentioning one fails rather than quietly shrinking, and a tracked file that starts stating a mode without being registered fails too. Modes are compared as octal, so `0755` in prose and `755` in a shell command are the same value. The Rust that enforces these at runtime is not read: both call sites take the mode as an argument, so a static parse would pin the argument rather than the behaviour |
 | Test Assertions | `validate_test_assertions.py` | Every test in the tree reaches an assertion on every path through its body. An assertion buried inside an `if` with no `else`, or inside a loop over a collection this script cannot count, does not run when the condition does not hold, so the test exits 0 having checked nothing and still counts towards the suite total. A `match` whose every arm asserts, an `if`/`else` chain that ends in a bare `else` with every branch asserting, and a `for` over a table written at the site all satisfy it, because none of those can be skipped; the table counts as written at the site whether it sits in the `for` header or is bound just above it by a non-`mut` `let` or `const`. A loop over a table declared in another file does not satisfy it, deliberately: an emptied table is exactly the silent vacuity this check exists to catch. **Scope is now the whole tree** (`validate_all.py` passes `--all`). It was not until issue #130: registered with no arguments the check globbed the integration-test directories only, 646 of the tree's tests across 42 files, and read no test living in a `src/` module, which is where most of this workspace's tests are. It reported that narrow set clean while a test asserting nothing at all sat in the unread half. Widening it surfaced 46 findings, all since resolved, and repaired three shapes the walk had been getting wrong, one of which had been silently skipping 37 tests. That 46 is the check as it stood before the widening, run with `--all` against `3e22d29`, the commit the widening landed on; against this branch's base it reads 47. The tree and the check version belong beside the number, because a bare count here is what went stale once already |
 | Markdown Links | `validate_doc_links.py` | Every markdown link in a tracked `.md` file resolves for a reader who has only the repository, including the half invisible to the maintainer: a target that sits on their own disk but is gitignored, which opens in their editor and 404s for everyone who clones. Relative targets are resolved against the linking file's own directory rather than matched as text; anchors are not resolved |
-| CLI Documentation | `validate_cli_docs.py` | Every command and subcommand in `cli.rs` appears in each reference surface, `docs/reference/cli.md` and the man page, and has a worked example in `README.md`. The reference surfaces are errors and README is a warning, because README is a tour rather than a reference. This check read README alone until 2026-08-12 while carrying a name that implied all of it: nothing had ever opened the man page, and an audit found ten defects in it, two of them an operator would act on. Reading roff needs its markup taken seriously, since subcommands sit in an `.RI [ a | b | c ]` alternation rather than beside the command and `run-once` is written `run\-once`, and a parser missing either reports documented subcommands as missing |
+| CLI Documentation | `validate_cli_docs.py` | Every command and subcommand in `cli.rs` appears in each reference surface, `docs/reference/cli.md` and the man page, and has a worked example in `README.md`. A command missing from any of the three is an error. README is held to a weaker standard only for subcommand examples and global flags, which warn, because README is a tour rather than a reference. This check read README alone until 2026-08-12 while carrying a name that implied all of it: nothing had ever opened the man page, and an audit found ten defects in it, two of them an operator would act on. Reading roff needs its markup taken seriously, since subcommands sit in an `.RI [ a | b | c ]` alternation rather than beside the command and `run-once` is written `run\-once`, and a parser missing either reports documented subcommands as missing |
 | Compliance Frameworks | `validate_compliance_docs.py` | Framework list matches enum |
 | Cross-Document Facts | `validate_cross_document_facts.py` | A fact stated in more than one document against the site that owns it. Every other validator here reads structure, so a claim in a sentence in a second file was invisible to all of them, and the copy further from where the work happens is the one that goes stale. The canonical source is named per fact: the tree where the tree decides it, one named document where a measurement does. A dated reading is never registered, because a reading naming its own date is supposed to keep saying what it says; only present-tense claims are held. A registered pattern that stops matching is an error and not a skip |
 | Ignore Rules | `validate_gitignore.py` | Every path a document says is ignored still is, and no file is tracked and ignored at once without a registered reason. Some of these claims are instructions rather than description: `docs/superpowers/` and `.rust-sec-ci.toml` being ignored is the stated reason `git add -A` is safe here, and a reader following that after a rule changed would put specifications and a CI configuration into a release commit. The reverse state is quieter, and one file was already in it: git honours the index, so the rule does nothing while every reader of `.gitignore` is told otherwise. Whether an ignore rule is still needed is not checked, since a stale rule matching nothing is harmless and nagging about one gets a check turned off |
 | Colour Contrast | `validate_contrast.py` | Every foreground and background pair `crates/hardener-ui/styles.css` declares together in one rule clears WCAG AA, across all seven themes. Translucent fills are composited rather than skipped: an `rgba()` background is weighed over every opaque `--bg-*` surface the theme declares and scored on the best of those ratios, so a failure holds whatever the real ancestor turns out to be. That took the pairs checked from 182 to 322, the 140 new ones coming from 18 rules that declare an alpha background, every severity badge among them. Deliberately not every token against every surface: that pairing was tried, reported five themes failing on combinations that may never render, and contradicted the screenshots. A theme can ship its worst contrast on its most destructive control and look entirely conventional doing it, which is how a High Contrast `.btn-danger` sat at 1.9:1 through eight reviewers |
-| Version Locations | `validate_version_locations.py` | Every file stating the CURRENT version agrees with `Cargo.toml`, and any tracked file carrying a current-version marker that is not registered fails rather than passing unseen. `release.sh --verify` reads four such files; this reads thirteen. Historical mentions, changelog headings and older debian stanzas are silent by design, since they are supposed to keep saying what they say after a bump |
+| Version Locations | `validate_version_locations.py` | Every file stating the CURRENT version agrees with `Cargo.toml`, and any tracked file carrying a current-version marker that is not registered fails rather than passing unseen. `release.sh --verify` reads six such files; this reads thirteen. Historical mentions, changelog headings and older debian stanzas are silent by design, since they are supposed to keep saying what they say after a bump |
 | Test Counts | `validate_test_counts.py` | The test-count figures in `docs/reference/evidence-ledger.md` against the tree, without running cargo. Counts a `grep` can reproduce are reproduced; the rest are pinned to each other by the identities the ledger states in prose, so a figure edited alone fails even though nothing about it was measured. Other documents stating a count as current, rather than as a dated reading, are held to the ledger. Every other validator here reads structure, so a number in a sentence was invisible to all of them: one count reached four values across six documents, and the ledger's own validator row sat two behind the registry |
 | README Limitations | `validate_readme_claims.py` | Every "Known limitations" bullet in README.md is held to the code that would make it false: the JSON payload's shape against the renderer that emits it (never the type that carries the field), the MAC plugin's "detected, not managed" against the absence of any `write_file` call site in it, and the never-write-`/usr/etc` decision against the `VendorOnly` marker and its copy remediation. A claim of absence leaves no structure for any other check here to read, and one survived a month after `685cf305` taught the renderer the very field it said was missing - both landed on 2026-07-27 four and a half hours apart, the doc at 10:02 and the fix at 14:31, and the sentence stayed until an outside review recommended implementing what already existed. Two bullets are judgements no parser reaches and are registered as such, so the summary reports four of six rather than silently skipping. The sixth, added for issue #189, says a compliance Pass is judged against the baseline rather than the control's text, and is held to the head of the report generator's status chain: Fail on a live finding, Manual Review only where the check could not run, Pass on assessed coverage, no value read by any of the three and no arm between them. The Manual Review arm is held because the cheapest fix for a partly measured control is a condition there, which would make the bullet false while the other two arms stayed as they were. Each case in the checker's own table asserts its failure's detail, not just its verdict: the first draft's signature regex matched nothing, and three cases expected to fail were green within a minute of being written |
 
 **Modes**:
 - Default: Runs all 30 checks in the table above, which are 28 Python validators plus two shell checks, `release.sh --verify` and `test-readiness-summary.sh`
-- `--quick`: Skips CLI and Compliance validators (faster)
-- `--fix`: Passes `--fix` to validators that support it
+- `--quick`: Skips five validators: CLI Documentation, Compliance Framework List, Cross-Document Facts, Colour Contrast and Version Locations (faster)
+- `--fix`: Passes `--fix` to `validate_last_updated.py` only. `validate_file_map.py` also takes `--fix`, but `validate_all.py` never passes it
+
+Some validators take flags `validate_all.py` never passes: `--self-test` on
+`validate_badges.py`, `validate_baseline_sources.py`,
+`validate_readme_claims.py` and `validate_test_assertions.py`, `--selftest` on
+`update_all_docs.py`, `--explain SELECTOR` on `validate_contrast.py`, and
+`--fix` on `validate_file_map.py`.
 
 **Exit Codes**:
 - `0`: All validations passed
@@ -241,14 +251,11 @@ Running: Version Synchronisation
 All 30 validations passed!
 ```
 
-**Integration with CI/CD**:
-```yaml
-- name: Validate Documentation
-  run: ./scripts/validate/validate_all.py
-```
+**Integration with CI/CD**: none. No workflow runs `validate_all.py`; run it
+locally. `release.sh` step 2c runs it with `--quick`.
 
 **Dependencies**:
-- Python 3.9+
+- Python 3.10+
 - Bash (for release.sh)
 - Git (for date validation)
 
@@ -282,8 +289,9 @@ python3 scripts/validate/validate_naming.py
 - ✅ Rule 6, one name for the project: the pre-#51 project name in any tracked
   file that no allow-list entry exempts. Unlike the checks above this one reads
   every tracked file whatever its suffix, since the name reaches `.desktop`,
-  `.policy` and `.service` files. Five paths are exempt only until the AUR
-  resubmission lands and are named on every run, passing or failing
+  `.policy` and `.service` files. Every exemption is now permanent: the AUR
+  resubmission landed on 2026-08-29, and the three files still naming the old
+  package do so to tell an operator crossing the rename what they cross from
 
 **Exit Codes**:
 - `0`: All naming conventions validated successfully
@@ -316,7 +324,8 @@ Refer to docs/reference/naming-conventions.md for complete naming standards.
 
 **Integration with CI/CD**:
 
-This script can be added to CI/CD pipeline to enforce naming conventions.
+This script can be added to CI/CD pipeline to enforce naming conventions. No
+workflow runs it today, and `validate_all.py` does not run it either.
 
 Example GitHub Actions workflow:
 ```yaml
@@ -325,7 +334,7 @@ Example GitHub Actions workflow:
 ```
 
 **Dependencies**:
-- Python 3.7+
+- Python 3.8+
 - No external packages required (uses standard library only)
 
 ---
@@ -436,19 +445,25 @@ Edit `.git/hooks/pre-commit` to add more checks.
 ./scripts/release/release.sh minor --dry-run
 ./scripts/release/release.sh major --dry-run
 
-# Actual release
-./scripts/release/release.sh patch   # 0.1.0 -> 0.1.1
-./scripts/release/release.sh minor   # 0.1.0 -> 0.2.0
-./scripts/release/release.sh major   # 0.1.0 -> 1.0.0
+# Actual release, as the checklist runs it: tag locally, publish separately
+./scripts/release/release.sh patch --no-push   # 0.1.0 -> 0.1.1
+./scripts/release/release.sh minor --no-push   # 0.1.0 -> 0.2.0
+./scripts/release/release.sh major --no-push   # 0.1.0 -> 1.0.0
 ```
 
 **What It Does**:
-1. Validates you're on the `main` branch with clean working directory
-2. Runs cargo test and clippy
-3. Updates version in Cargo.toml
-4. Updates CHANGELOG.md with new version section
-5. Creates git commit and tag
-6. Pushes to GitHub and GitLab remotes
+1. Refuses to start unless on `main` or `master` with a clean working directory
+2. Runs `cargo test`, then `cargo nextest run --workspace` (step 1b, which
+   exits if cargo-nextest is missing), then clippy
+3. Runs `update_all_docs.py --apply` and `validate_all.py --quick` (steps 2b
+   and 2c)
+4. Bumps `Cargo.toml`, then rewrites the version markers, the test count, the
+   badges and the packaging version strings (steps 3, 3b, 3c and 3d)
+5. Updates CHANGELOG.md and refreshes Cargo.lock (steps 4 and 5)
+6. Creates the bump commit and the tag (steps 6 and 7)
+7. Pushes the branch and the tag to GitHub and GitLab unless `--no-push` is
+   given, which prints the push commands instead (step 8). The release
+   checklist requires `--no-push`
 
 **Exit Codes**:
 - `0`: Release completed successfully
@@ -517,7 +532,7 @@ Suggested stub entries:
 - Build artifacts (`/target/`) are excluded
 
 **Dependencies**:
-- Python 3.9+
+- Python 3.10+
 - No external packages required (uses standard library only)
 
 ---
@@ -594,6 +609,7 @@ Plugin documentation validation failed
 - All CLI commands have examples in README.md
 - All subcommands have examples
 - Key global flags (--ssh, --config, --format, etc.) are demonstrated
+- Every command and subcommand appears in `docs/reference/cli.md` and the man page (`packaging/assets/hardener.1`); a gap in either is an error
 
 **Exit Codes**:
 - `0`: All CLI documentation is complete (or only warnings)
@@ -654,6 +670,7 @@ CLI documentation validation failed
 **What It Checks**:
 - Every `ComplianceFramework` enum variant is the subject of a table row in architecture.md, meaning its marker appears in a row's **first cell**
 - The same for the docs/ROADMAP.md framework table
+- The `FRAMEWORKS` array in `scripts/test/full-test-suite.sh` names the same set as the enum's `id()` values, no more and no fewer
 - Per-control *counts* are no longer statically validated: post-rework the control catalogues are split between curated files (`cis.rs`, `iso27001.rs`) and plugin-declared coverage aggregated at runtime, so a static count is not meaningful here
 
 **Why the first cell and not the row**: until 2026-08-24 this joined every pipe-carrying line in the file and searched that text, which answers "is this framework mentioned anywhere in anything table-shaped". Renaming architecture.md's `| ISO 27001:2022 |` to `| ISO 27002:2022 |` passed, because the same row's description says `ISO/IEC 27001:2022` and cites `frameworks/iso27001.rs`, so the `27001` marker outlived the label being wrong. Deleting the row was caught, and still is; relabelling it was not, and now is.
@@ -666,14 +683,16 @@ CLI documentation validation failed
 ```
 Validating compliance framework documentation...
 
-Found 7 frameworks in ComplianceFramework enum: CIS, HIPAA, ISO27001, NIST, PCIDSS, STIG, GDPR
+Found 10 frameworks in ComplianceFramework enum: CIS, HIPAA, ISO27001, NIST, PCIDSS, STIG, GDPR, SOC2, NIST800171, FedRAMP
 
 Checking docs/architecture/architecture.md...
-  ✓ All 7 frameworks documented
+  ✓ All 10 frameworks documented
 
 Checking docs/ROADMAP.md...
-  ✓ All 7 frameworks documented
+  ✓ All 10 frameworks documented
 
+Checking scripts/test/full-test-suite.sh FRAMEWORKS...
+  ✓ All 10 frameworks rendered by the suite
 All compliance documentation is accurate
 ```
 
@@ -747,7 +766,7 @@ Validating facts stated in more than one document...
     OK docs/reference/file-map.md agrees at 42
     OK scripts/README.md agrees at 42
   registered sites: the tree says 26
-    OK scripts/README.md agrees at 25
+    OK scripts/README.md agrees at 26
 
 All 26 registered sites agree with their source
   Dated readings are deliberately not registered.
@@ -761,7 +780,7 @@ This block said 156 across 4 sites until 2026-08-20, two days after the suite re
 - Named per fact in the script's `REGISTRY`. For the compliance framework count, the `ComplianceFramework` enum in `crates/hardener-types/src/lib.rs`, read via `validate_compliance_docs.py`'s `parse_enum_frameworks`. For the GUI Playwright test count, `gui-tests/tests/*.spec.js` themselves as of 2026-08-21: `_spec_cases` walks each spec with its comments and string bodies blanked, keeps a stack of the enclosing `for...of` loops, and gives each `test()` the product of that stack, so a parameterised site contributes its cases rather than one. It reproduces `npx playwright test --list` exactly, 165 cases over 117 call sites. **Until that day this fact read the row marked current in the Reading table of [distribution-validation.md](../docs/reference/distribution-validation.md), the document this validator also checks**, so it could confirm that the consumers agreed with the row and never that the row was true; that row is now a checked site instead. Deriving rather than running the collector keeps `validate_all.py` free of `gui-tests/node_modules`, which is gitignored and absent from a fresh clone. The ceiling is the shapes the walk understands - `for...of` over an inline array, or over a `const NAME = [` array in the spec or in `helpers.js` - and any other parameterisation is refused by name at the `test()` it reaches rather than counted as one. For the GUI Playwright call-site count, the same specs counted by a plain regex with no brace tracking, registered on 2026-08-20 when the fact above had no tree definition and kept as the total check that proves the walk read its source: `_suite_shape` compares the two and refuses if they disagree. For the three parameterised-site LINE numbers and the contrast sweep's route count, the specs again; all four were prose that had rotted, three of them line numbers displaced by edits elsewhere in their own files
 
 **Dependencies**:
-- Python 3.9+
+- Python 3.10+
 - No external packages required (uses standard library only)
 
 ---
@@ -912,7 +931,7 @@ Summary: 3 pending updates, 1 manual fix needed
 ```
 
 **Dependencies**:
-- Python 3.9+
+- Python 3.10+
 - Git (for date lookup)
 
 ---
@@ -934,9 +953,9 @@ Summary: 3 pending updates, 1 manual fix needed
 
 **What It Checks**:
 - Scans all `.md` files in project root, `docs/`, and `scripts/`
+- Scans the root `*.md` files, every `.md` under `docs/` and `scripts/README.md`, skipping gitignored files
 - Compares documented "Last Updated" date against git commit history
-- Flags dates that are more than 7 days older than last git modification
-- Reports files missing "Last Updated" dates (warning only)
+- Flags any date older than the last git change to that file's content, with no tolerance; archived documents are skipped
 
 **Supported Date Formats**:
 ```markdown
@@ -978,7 +997,7 @@ Run with --fix to update stale dates automatically
 ```
 
 **Dependencies**:
-- Python 3.9+
+- Python 3.10+
 - Git (for commit history lookup)
 - No external packages required
 
@@ -986,7 +1005,7 @@ Run with --fix to update stale dates automatically
 
 ## Safe Root Testing Infrastructure
 
-Three scripts for comprehensive root-level testing in isolated containers.
+Eight scripts for root-level testing in isolated containers.
 
 ### Why Isolated Testing?
 
@@ -1018,13 +1037,19 @@ sudo ./scripts/containers/create-container.sh arch clean
 
 # Clean up without the confirmation prompt
 sudo ./scripts/containers/create-container.sh arch clean --no-confirm
+
+# Check an existing container against its contract
+sudo ./scripts/containers/create-container.sh arch verify
+
+# Quick shell, no systemd boot
+sudo ./scripts/containers/create-container.sh arch shell
 ```
 
 **Options**: `--no-confirm` answers the `clean` deletion prompt with yes, and may appear in any argument position. It exists for the recreate-then-measure loop: a measurement taken against a container that survived the loop is not a baseline, and five prompts in a row is where that gets skipped. Any other unrecognised option is refused rather than ignored, so a mistyped flag cannot leave the loop waiting on a keypress.
 
 **What It Does**:
 1. Creates an Arch Linux rootfs at `/var/lib/machines/hardener-test`
-2. Installs required packages (`openssh`, `audit`, `ufw`, `nftables`)
+2. Installs `base`, `base-devel` and the test packages (`openssh`, `audit`, `bluez`, `iptables`, `nftables`, `ufw`, `sudo`, `polkit`, `jq`)
 3. Configures test users (`root:test`, `testuser:test` with passwordless sudo)
 4. Bind-mounts project at `/project` for testing pre-built binaries
 
@@ -1039,7 +1064,8 @@ sudo ./scripts/containers/create-container.sh arch clean --no-confirm
 
 **Exit Codes**:
 - `0`: Operation completed successfully
-- `1`: Error (missing permissions, package install failed)
+- `1`: Bad argument, missing dependency, or not root
+- `3`: Create was asked for a container that already exists, and built nothing
 
 **Dependencies**:
 - `systemd-nspawn` (part of systemd)
@@ -1089,17 +1115,16 @@ done
 | Fedora | `/var/lib/machines/hardener-test-fedora` |
 | RHEL/Rocky | `/var/lib/machines/hardener-test-rhel` |
 | openSUSE | `/var/lib/machines/hardener-test-opensuse` |
+| Gentoo | `/var/lib/machines/hardener-test-gentoo` |
 | Arch, nftables only | `/var/lib/machines/hardener-test-nftables` |
 
-> **Note:** The RHEL/Rocky container is optional - Fedora validation covers the entire Red Hat family.
-
 **Key Differences by Family**:
-| Feature | Arch | Debian | Red Hat | SUSE |
-|---------|------|--------|---------|------|
-| Firewall | ufw | ufw | firewalld | firewalld |
-| MAC | AppArmor (optional) | AppArmor | SELinux | AppArmor |
-| Bootstrap tool | pacstrap | debootstrap | podman export | podman export |
-| Covers | Manjaro, EndeavourOS | Ubuntu, Mint, Pop!_OS | RHEL, CentOS, Rocky | SLES |
+| Feature | Arch | Debian | Red Hat | SUSE | Gentoo |
+|---------|------|--------|---------|------|--------|
+| Firewall | ufw | ufw | firewalld | firewalld | nftables only |
+| MAC | AppArmor (optional) | AppArmor | SELinux | AppArmor | none by default |
+| Bootstrap tool | pacstrap | debootstrap | podman export | podman export | podman export, then `emerge --getbinpkg` |
+| Covers | Manjaro, EndeavourOS | Ubuntu, Mint, Pop!_OS | RHEL, CentOS, Rocky | SLES | Gentoo only; derivatives set their own `ID` |
 
 All containers:
 - Include required packages (openssh, audit, firewall tools, etc.)
@@ -1129,10 +1154,10 @@ sudo ./scripts/containers/create-container.sh rhel clean
 
 **How It Works**:
 1. Pulls the official `rockylinux/rockylinux:10` container image via `podman`
-2. Exports the image root filesystem, then installs test packages (`openssh-server`, `audit`, `firewalld`, `nftables`) inside via `systemd-nspawn`
-3. Configures test users (`root:test`, `testuser:test` with passwordless sudo)
-4. Exports the container filesystem via `podman export`
-5. Extracts it to `/var/lib/machines/hardener-test-rhel` for use with `systemd-nspawn`
+2. Exports the image root filesystem with `podman export` and extracts it to `/var/lib/machines/hardener-test-rhel`
+3. Installs systemd and base tooling inside it via `systemd-nspawn` and `dnf`
+4. Configures test users (`root:test`, `testuser:test` with passwordless sudo)
+5. Installs the test packages (`openssh-server`, `audit`, `firewalld`, `nftables` and others) the same way
 
 **Why Podman Export?**: Rocky Linux does not have a native bootstrap tool like `pacstrap` or `debootstrap`. The podman approach creates an equivalent rootfs from the official image.
 
@@ -1424,7 +1449,7 @@ sudo ./scripts/test/run-cross-distro-tests.sh
 | `--apply` | Enable destructive tests (apply + rollback) inside containers |
 | `--booted` | Boot the container under systemd instead of `--pipe`, so services, audit and firewall are testable |
 | `--gui` | Run Playwright GUI tests after CLI tests (requires WASM build in `dist/`) |
-| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo` |
+| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo`, or the `arch-nftables` fixture |
 | `--parallel` | Run distros in parallel instead of serially, up to `--jobs` of them at a time |
 | `--jobs N` | Max parallel jobs (with `--parallel`; default: 3) |
 | `--rebuild` | Build musl static binary before testing |
@@ -1524,6 +1549,7 @@ on 2026-08-16. The 584 that stood here before had gone stale exactly that way.
 | fedora | `/var/lib/machines/hardener-test-fedora` | podman export |
 | rhel | `/var/lib/machines/hardener-test-rhel` | podman export (Rocky 10) |
 | opensuse | `/var/lib/machines/hardener-test-opensuse` | podman export (Leap 16.0 image) |
+| gentoo | `/var/lib/machines/hardener-test-gentoo` | podman export, then `emerge --getbinpkg` |
 | arch-nftables | `/var/lib/machines/hardener-test-nftables` | pacstrap, ufw left out (#47) |
 
 **Output Files**:
@@ -1535,6 +1561,7 @@ test-results/
   fedora.log         # Full output from Fedora container
   rhel.log           # Full output from Rocky 10 container
   opensuse.log       # Full output from openSUSE container
+  gentoo.log         # Full output from Gentoo container
   summary.txt        # Aggregated results table
 
   differential-<distro>.log   # The same, one per distro, under --differential
@@ -1643,7 +1670,7 @@ sudo ./scripts/test/run-all-tests-parallel.sh --apply --no-unit
 | `--no-cli` | Skip CLI cross-distro tests |
 | `--no-gui` | Skip GUI web UI tests |
 | `--no-unit` | Skip unit tests (cargo test) |
-| `--jobs N` | Max parallel jobs per suite (default: auto-detect) |
+| `--jobs N` | Max parallel jobs per suite (default: 5) |
 | `--kitty` | Open each test suite in a separate kitty window |
 | `--rebuild` | Build musl binary before testing |
 | `--help` | Show usage |
@@ -1740,7 +1767,7 @@ sudo ./scripts/test/manual-verification-test.sh
 
 ## GUI Test Scripts (Playwright)
 
-Four scripts orchestrate Playwright-based GUI testing of the Web UI inside nspawn containers.
+Two scripts run the Playwright Web UI suite inside nspawn containers, and two run the Tauri desktop app in the Arch container under Xvfb and `xdotool`. `run-desktop-tests.sh` tests the desktop app on the host.
 
 ---
 
@@ -1748,7 +1775,7 @@ Four scripts orchestrate Playwright-based GUI testing of the Web UI inside nspaw
 
 **Script**: `run-gui-tests.sh`
 
-**Purpose**: Host orchestrator that runs the Playwright Web UI suite across every distro in `DISTRO_ORDER`. The suite is **187 tests in 12 files**, and that is a result rather than a static count: it ran **187 of 187** on all six distributions on 2026-09-03 for the console redesign, the first execution of `T-DASH-12`, after a first attempt found two defects on arch (handoff and [distribution-validation.md](../docs/reference/distribution-validation.md) have them); before that it ran **171 of 171** on all six distributions on 2026-08-27, none failed, skipped or flaky, one worker and no name filter, Ubuntu included, 44 screenshots each, 4.5 to 6.5 minutes per distribution. That sweep was the first to execute `T-CONF-11`, `T-CONF-12` and `T-CONF-13`, authored earlier the same day for the config picker; the sweep before it, at 168, was the first to execute `T-HIST-14` and `T-HIST-15`. That sweep was the first to execute `T-FLEET-11`, which had been authored unexecuted the day before with the fleet profile badge. The 177 of the 2026-08-30/31 sweeps became 186 with `rollback-modal.spec.js` (T-RBM-01..09, the rollback modal's lifecycle), authored 2026-09-01 and executed by the next sweep. Recorded in [distribution-validation.md](../docs/reference/distribution-validation.md). The count is still mostly generated rather than literal, which is why `npx playwright test --list` is the way to read it: `themes.spec.js` produces 42 from 7 themes x 6 states, and `hardening.spec.js`'s T-DIVG-03 produces 2 from two viewport widths. For each distro, copies the WASM build and test files into the container, then delegates to `gui-test-inner.sh` via `systemd-nspawn --pipe`.
+**Purpose**: Host orchestrator that runs the Playwright Web UI suite across every distro in `DISTRO_ORDER`. The suite is **187 tests in 12 files**, and that is a result rather than a static count: it ran **187 of 187** on all seven distributions on 2026-12-20 in the v1.11.1 release run, 44 screenshots each, 3.8 to 4.2 minutes each. It first reached 187 of 187, on all six, on 2026-09-03 for the console redesign, the first execution of `T-DASH-12`, after a first attempt found two defects on arch (handoff and [distribution-validation.md](../docs/reference/distribution-validation.md) have them); before that it ran **171 of 171** on all six distributions on 2026-08-27, none failed, skipped or flaky, one worker and no name filter, Ubuntu included, 44 screenshots each, 4.5 to 6.5 minutes per distribution. That sweep was the first to execute `T-CONF-11`, `T-CONF-12` and `T-CONF-13`, authored earlier the same day for the config picker; the sweep before it, at 168, was the first to execute `T-HIST-14` and `T-HIST-15`. That sweep was the first to execute `T-FLEET-11`, which had been authored unexecuted the day before with the fleet profile badge. The 177 of the 2026-08-30/31 sweeps became 186 with `rollback-modal.spec.js` (T-RBM-01..09, the rollback modal's lifecycle), authored 2026-09-01 and executed by the next sweep. Recorded in [distribution-validation.md](../docs/reference/distribution-validation.md). The count is still mostly generated rather than literal, which is why `npx playwright test --list` is the way to read it: `themes.spec.js` produces 42 from 7 themes x 6 states, and `hardening.spec.js`'s T-DIVG-03 produces 2 from two viewport widths. For each distro, copies the WASM build and test files into the container, then delegates to `gui-test-inner.sh` via `systemd-nspawn --pipe`.
 
 **Four verdicts, not two.** `PASS` (exit 0), `DEGRADED` (98), `MISSING` (99, no container), `FAIL` (anything else). **`DEGRADED` means every test passed AND a package install did not**: `run_install` in `gui-test-inner.sh` records the failed step in `DEPS_FAILED`, and the run is rescued only because the container was already provisioned, so the next one may not be. Repair rather than rebuild, then re-run:
 
@@ -1769,6 +1796,15 @@ sudo ./scripts/test/gui/run-gui-tests.sh --parallel
 # Or via the cross-distro runner
 sudo ./scripts/test/run-cross-distro-tests.sh --gui
 ```
+
+**Options**:
+| Flag | Description |
+|------|-------------|
+| `--distro NAME` | Run only one distro: any container key in `common.sh`, `arch-nftables` included |
+| `--parallel` | Run distros in parallel instead of serially |
+| `--jobs N` | Max parallel jobs (with `--parallel`; default: 5) |
+| `--grep PATTERN` | Run only tests whose title matches `PATTERN` |
+| `--help` | Show usage |
 
 **What It Does**:
 1. Verifies WASM build exists in `crates/hardener-ui/dist/`
@@ -1802,10 +1838,12 @@ No X server is started. `playwright.config.js` sets `headless: true`, and Fedora
 | Distribution | Chromium Path | Extra Setup |
 |--------------|--------------|-------------|
 | Arch | `/usr/bin/chromium` | -- |
-| Debian, Ubuntu | `/usr/bin/chromium` | -- |
+| Debian | `/usr/bin/chromium` | -- |
+| Ubuntu | Playwright's own Chromium, since `chromium` is a stub for the snap | `npx playwright install --only-shell --with-deps chromium` |
 | Fedora | `/usr/lib64/chromium-browser/headless_shell` | `chromium-headless` package |
 | Rocky 10 | `/usr/bin/chromium-browser` | EPEL + CRB repos |
 | openSUSE | `/usr/bin/chromium` | `--gpg-auto-import-keys`, `nodejs-default`/`npm-default` |
+| Gentoo | Playwright's own Chromium | the libraries it links against, via `emerge --getbinpkg` |
 
 **Dependencies** (installed inside container):
 - Python 3, Node.js, npm, system Chromium
@@ -1829,7 +1867,7 @@ sudo ./scripts/test/gui/run-tauri-gui-tests.sh
 
 **Script**: `tauri-gui-test-inner.sh`
 
-**Purpose**: Runs inside the Arch nspawn container for Tauri desktop tests. Starts Xvfb on display `:99`, launches the Tauri binary (`target/debug/linux-hardener-desktop`), and tests 5 of 7 IPC commands using `xdotool` (commands requiring `pkexec` are skipped). Captures screenshots via `xwd` + ImageMagick.
+**Purpose**: Runs inside the Arch nspawn container for Tauri desktop tests. Starts Xvfb on display `:99`, launches the Tauri binary (`target/debug/linux-hardener-desktop`), and runs 13 checks, T-TAURI-01 to T-TAURI-13, through `xdotool`: launch, window title, first render, scans, page navigation, a theme switch and a clean exit. Nothing that needs `pkexec` is driven. Captures screenshots via `xwd` + ImageMagick.
 
 **Usage**:
 ```bash
@@ -1920,7 +1958,7 @@ sudo ./scripts/test/run-all-tests-parallel.sh --apply --desktop
 
 ## Package Install Test Scripts
 
-Two scripts validate that the distribution packages (AUR, deb, rpm) install correctly and produce a working system.
+Two scripts validate a package-style install: the inner script mirrors PKGBUILD's `package()` into a container, then checks the layout and that the binary works. No `.deb` or `.rpm` is built or installed.
 
 ---
 
@@ -1949,7 +1987,7 @@ sudo ./scripts/test/run-package-tests.sh --rebuild
 | Flag | Description |
 |------|-------------|
 | `--apply` | Enable apply + rollback tests inside containers |
-| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo` |
+| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo`, or the `arch-nftables` fixture |
 | `--rebuild` | Build musl static binary before testing |
 | `--help` | Show usage |
 
@@ -1962,6 +2000,7 @@ test-results/
   pkg-fedora.log       # Package test output for Fedora
   pkg-rhel.log         # Package test output for Rocky 10
   pkg-opensuse.log     # Package test output for openSUSE
+  pkg-gentoo.log       # Package test output for Gentoo
   pkg-summary.txt      # Aggregated results table
 ```
 
@@ -1993,13 +2032,14 @@ test-results/
 **What It Validates**:
 | Category | Checks |
 |----------|--------|
-| Binary install | Binary at `/usr/bin/hardener`, executable |
-| Man page | Installed at `/usr/share/man/man1/hardener.1.gz` |
-| Systemd unit | `hardener.service` present and loadable |
+| Binary install | `/usr/bin/hardener` at mode 755 |
+| Man page | `/usr/share/man/man1/hardener.1` at 644, and `man -l` renders it |
+| Systemd units | `linux-hardener.service` and `linux-hardener.timer` at 644, checked with `systemd-analyze verify` |
 | Config files | Default config at `/etc/linux-hardener/config.toml` |
-| Permissions | Config dir `0755`, signing key `0400` |
-| Desktop entry | `.desktop` file and polkit rule installed |
-| Functional | `hardener --version`, `hardener scan --dry-run` |
+| Permissions | `/etc/linux-hardener` 755, `/var/lib/linux-hardener` and `/var/log/linux-hardener` 700 |
+| Desktop entry | `linux-hardener.desktop` and the polkit policy `com.tidynest.linux-hardener.policy` |
+| Functional | `hardener --version`, `hardener plugins`, `scan --format json`, `scan --audit --format json` and `apply --all --dry-run`; under `--apply`, an apply of `kernel-hardening`, then a checkpoint and a rollback |
+| Uninstall | Every installed file and directory is removed again |
 
 **Exit Codes**:
 - `0`: All tests passed
@@ -2045,7 +2085,7 @@ sudo ./scripts/test/release-readiness-root.sh --only differential
 | `differential` | `run-cross-distro-tests.sh --differential --booted` | all seven, rebuilt first |
 | `package` | `run-package-tests.sh --apply` | all seven, rebuilt first |
 | `gui` | `gui/run-gui-tests.sh` | all seven, rebuilt first |
-| `rollback` | `verify-rollback.sh` under `systemd-nspawn --pipe` | arch, rebuilt first |
+| `rollback` | `verify-rollback.sh` twice in one container: under `systemd-nspawn --pipe`, then booted for TEST 10 onward (`rollback-booted`) | arch, rebuilt first |
 
 The polkit matrix runs first because it is cheap and needs no container: a
 failure there is worth knowing before an hour of container work. Its three
@@ -2112,12 +2152,16 @@ as a pass, and it makes the exit code non-zero. `--dry-run` needs no privileges
 and exits non-zero for the same reasons the real run would, so a session that
 was going to abort in its first minute aborts before the root prompt.
 
-**Dependencies**: root, `systemd-nspawn`, `machinectl`, `systemd-run`, `git`,
+**Dependencies**: root, `systemd-nspawn`, `machinectl`, `systemd-run`, `podman`,
+`git`, `find`, `stat`, `awk`,
 a current musl binary, a network throughout (the container bootstraps fetch
 packages, and the GUI suite installs Playwright inside each container), and
 `crates/hardener-ui/dist/index.html` from `trunk build --release` for the GUI
 suite. Without the GUI artefacts every other suite still runs and the GUI suite
-is recorded `NOTRUN`.
+is recorded `NOTRUN`. Stale ones stop everything: if any file under
+`crates/hardener-ui/src`, `crates/hardener-types/src` or
+`crates/hardener-ui/styles.css` is newer than `dist/index.html`, pre-flight
+fails and nothing runs. These are the paths `gui/run-gui-tests.sh` watches.
 
 ---
 
