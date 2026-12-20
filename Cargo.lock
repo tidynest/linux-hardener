@@ -1996,7 +1996,7 @@ checksum = "17e2ac29387b1aa07a1e448f7bb4f35b500787971e965b02842b900afa5c8f6f"
 
 [[package]]
 name = "hardener-cli"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2026,7 +2026,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-common"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2042,7 +2042,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-compliance"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "clap",
  "hardener-common",
@@ -2057,7 +2057,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-core"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2077,7 +2077,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-distro"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "hardener-common",
  "serde",
@@ -2085,7 +2085,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-plugins"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2102,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-scheduler"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "async-trait",
  "croner",
@@ -2129,7 +2129,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-state"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2150,7 +2150,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-types"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "hardener-types",
  "jiff",
@@ -2161,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-ui"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "hardener-types",
  "js-sys",
@@ -3077,7 +3077,7 @@ checksum = "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c"
 
 [[package]]
 name = "linux-hardener-desktop"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "dirs 6.0.0",
  "hardener-common",

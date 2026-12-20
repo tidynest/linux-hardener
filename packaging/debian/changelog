@@ -1,3 +1,11 @@
+linux-hardener (1.11.0-1) unstable; urgency=medium
+
+  * TODO: the 1.11.0 release notes, mirroring CHANGELOG.md's
+    [1.11.0] section. Fill in before packaging; this is the
+    after-the-tag checklist item.
+
+ -- Eric Jingryd <tidynest@proton.me>  Sun, 20 Dec 2026 14:21:45 +0000
+
 linux-hardener (1.10.0-1) unstable; urgency=medium
 
   * Security: the bundled SQLite moves to 3.54.1 through sqlx 0.9.1,

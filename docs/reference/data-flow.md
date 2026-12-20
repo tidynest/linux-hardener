@@ -1,7 +1,7 @@
 # Linux Hardener - Data Flow Documentation
 
 **Last Updated**: 2026-12-20
-**Version:** 1.10.0
+**Version:** 1.11.0
 
 This document describes the data flow for all major operations in the system.
 
