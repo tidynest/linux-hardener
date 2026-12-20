@@ -491,7 +491,7 @@ REGISTRY = [
         [
             (
                 "docs/reference/distribution-validation.md",
-                r"\*\*(\d+) of \d+ on all six distributions\*\*",
+                r"\*\*(\d+) of \d+ on all seven distributions\*\*",
                 "the supersession pointer above the Reading table, which "
                 "restates the current count rather than only pointing at it",
             ),

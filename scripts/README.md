@@ -1,6 +1,6 @@
 # Project Scripts
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 
 This directory contains utility scripts for the Linux Hardening Tool project.
 
@@ -8,7 +8,7 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 
 | Subdirectory | Contents |
 |--------------|----------|
-| `containers/` | systemd-nspawn container lifecycle: `create-container.sh` (all six distros), `boot-ssh-test-container.sh` (booted SSH fixture; unlocks root key login left disabled by an earlier hardening run, then confirms a real login before reporting ready), `nftables-fixture.sh` (makes nftables the selected backend in a container; stops every other running machine first and confirms the container's own `/etc/os-release` before touching it, since the fixed veth address it uses only ever admits one machine safely) |
+| `containers/` | systemd-nspawn container lifecycle: `create-container.sh` (the seven test distributions and the `arch-nftables` fixture), `boot-ssh-test-container.sh` (booted SSH fixture; unlocks root key login left disabled by an earlier hardening run, then confirms a real login before reporting ready), `nftables-fixture.sh` (makes nftables the selected backend in a container; stops every other running machine first and confirms the container's own `/etc/os-release` before touching it, since the fixed veth address it uses only ever admits one machine safely) |
 | `test/` | Host-side test suites and orchestrators: cross-distro, package-install, root/full suites, desktop tests, rollback verification, parallel runner, plus `release-readiness-root.sh` which batches every root-only suite into one invocation, and `test-readiness-summary.sh`, the one unprivileged unit test of that batcher's summary carry-forward |
 | `test/gui/` | GUI test runners and inner scripts (Web UI and Tauri desktop), plus the host desktop UX/functional suites |
 | `test/polkit/` | Polkit authentication matrix tests and agent detection helper |
@@ -1003,7 +1003,7 @@ The hardener modifies critical system files (`/etc/sysctl.conf`, `/etc/ssh/sshd_
 
 **Script**: `create-container.sh`
 
-**Purpose**: Creates and manages the isolated systemd-nspawn test containers for all six supported distributions. The distro is the first argument; the Arch container is the primary one used by most suites.
+**Purpose**: Creates and manages the isolated systemd-nspawn test containers for the seven test distributions. The distro is the first argument; the Arch container is the primary one used by most suites.
 
 **Usage**:
 ```bash
@@ -1050,7 +1050,7 @@ sudo ./scripts/containers/create-container.sh arch clean --no-confirm
 
 ### Distribution Containers
 
-`create-container.sh` covers all six distributions the cross-distribution runner iterates; the per-distro bootstrap mechanics differ. **All six have a dated result**, Ubuntu included: it joined on 2026-08-07 and was recorded VALIDATED on 2026-08-14, 149 declared and recorded, 147 passed, 0 failed, 8 skipped, identical to the other five. See [distribution-validation.md](../docs/reference/distribution-validation.md). This sentence said "no suite has been run inside it" until 2026-08-18, eleven days after the first result appeared and two days after the same claim was corrected in [testing.md](../docs/contributing/testing.md); one fact in two places, and only one of them was fixed:
+`create-container.sh` covers all seven distributions the cross-distribution runner iterates; the per-distro bootstrap mechanics differ. **All seven have a dated result.** Gentoo joined on 2026-12-20, after every suite had passed on it alone. Ubuntu joined on 2026-08-07 and was recorded VALIDATED on 2026-08-14, 149 declared and recorded, 147 passed, 0 failed, 8 skipped, identical to the other five. See [distribution-validation.md](../docs/reference/distribution-validation.md). This sentence said "no suite has been run inside it" until 2026-08-18, eleven days after the first result appeared and two days after the same claim was corrected in [testing.md](../docs/contributing/testing.md); one fact in two places, and only one of them was fixed:
 
 | Distro argument | Distribution | Package Manager |
 |-----------------|--------------|-----------------|
@@ -1060,6 +1060,7 @@ sudo ./scripts/containers/create-container.sh arch clean --no-confirm
 | `fedora` | Fedora 44 | podman export |
 | `rhel` | Rocky Linux 10 | podman export |
 | `opensuse` | openSUSE Leap 16.0 | podman export |
+| `gentoo` | Gentoo 2.18 (systemd stage3) | podman export, then `emerge --getbinpkg` |
 
 **Usage** (same pattern for all):
 ```bash
@@ -1072,8 +1073,8 @@ sudo ./scripts/containers/create-container.sh <distro> enter
 # Clean up
 sudo ./scripts/containers/create-container.sh <distro> clean
 
-# Recreate all six for a clean baseline, no prompts
-for d in arch debian ubuntu fedora rhel opensuse; do
+# Recreate all seven for a clean baseline, no prompts
+for d in arch debian ubuntu fedora rhel opensuse gentoo; do
     sudo ./scripts/containers/create-container.sh "$d" clean --no-confirm
     sudo ./scripts/containers/create-container.sh "$d" || { echo "CREATE FAILED: $d"; break; }
 done
@@ -1422,7 +1423,7 @@ sudo ./scripts/test/run-cross-distro-tests.sh
 | `--apply` | Enable destructive tests (apply + rollback) inside containers |
 | `--booted` | Boot the container under systemd instead of `--pipe`, so services, audit and firewall are testable |
 | `--gui` | Run Playwright GUI tests after CLI tests (requires WASM build in `dist/`) |
-| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse` |
+| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo` |
 | `--parallel` | Run distros in parallel instead of serially, up to `--jobs` of them at a time |
 | `--jobs N` | Max parallel jobs (with `--parallel`; default: 3) |
 | `--rebuild` | Build musl static binary before testing |
@@ -1947,7 +1948,7 @@ sudo ./scripts/test/run-package-tests.sh --rebuild
 | Flag | Description |
 |------|-------------|
 | `--apply` | Enable apply + rollback tests inside containers |
-| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse` |
+| `--distro NAME` | Test single distro: `arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo` |
 | `--rebuild` | Build musl static binary before testing |
 | `--help` | Show usage |
 
@@ -2039,10 +2040,10 @@ sudo ./scripts/test/release-readiness-root.sh --only differential
 | Suite | Invocation | Containers |
 |-------|-----------|------------|
 | `polkit` | `polkit/test-polkit-matrix.sh` | none, host check |
-| `cross-distro` | `run-cross-distro-tests.sh --apply --booted` | all six, rebuilt first |
-| `differential` | `run-cross-distro-tests.sh --differential --booted` | all six, rebuilt first |
-| `package` | `run-package-tests.sh --apply` | all six, rebuilt first |
-| `gui` | `gui/run-gui-tests.sh` | all six, rebuilt first |
+| `cross-distro` | `run-cross-distro-tests.sh --apply --booted` | all seven, rebuilt first |
+| `differential` | `run-cross-distro-tests.sh --differential --booted` | all seven, rebuilt first |
+| `package` | `run-package-tests.sh --apply` | all seven, rebuilt first |
+| `gui` | `gui/run-gui-tests.sh` | all seven, rebuilt first |
 | `rollback` | `verify-rollback.sh` under `systemd-nspawn --pipe` | arch, rebuilt first |
 
 The polkit matrix runs first because it is cheap and needs no container: a
