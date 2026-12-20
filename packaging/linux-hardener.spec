@@ -120,6 +120,11 @@ systemctl daemon-reload || true
 %dir %{_libdir}/linux-hardener
 
 %changelog
+* Sun Dec 20 2026 Eric Jingryd <tidynest@proton.me> - 1.11.0-1
+- Security: serde_json 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650; lettre 0.11.26 for RUSTSEC-2026-0665 to RUSTSEC-2026-0669; tauri 2.13.1 moves glib to 0.22.11, outside RUSTSEC-2024-0429, so .cargo/audit.toml accepts nothing
+- Changed: Gentoo's systemd stage3 is the seventh tested distribution; five workspace dependencies nothing used are gone, and so is the local host identity the execution context read
+- Added: a Patch Latency plugin, updates-latency, reports pending security updates, stale package lists and hosts where nothing installs security updates unattended, reading Portage on Gentoo; the PAM plugin manages pam_passwdqc (#200), checks how new passwords are hashed (#191) and can enforce NIST SP 800-63B-4 (#190); hardener audit verify checks the audit log's hash chain (#213); SSH can ask for the account password after the key (#185); --ssh-control-path reuses a connection you opened (#185); example server and desktop configurations (#199)
+- Fixed: a rollback no longer leaves audit.rules.prev behind on Fedora and RHEL; an audit entry's hash covers its whole timestamp; an audit apply whose load failed is retried by the next run (#211); a command refused at the privilege gate reaches the audit log (#212); a single-quoted os-release is read; password expiry or lockout switched off no longer reads as compliant (#190); the SSH plugin reads Gentoo's sshd_config and a scan without root no longer fails on an unreadable drop-in (#185)
 * Fri Dec 04 2026 Eric Jingryd <tidynest@proton.me> - 1.10.0-1
 - Security: the bundled SQLite moves to 3.54.1 through sqlx 0.9.1, fixing RUSTSEC-2026-0459 (#188); checkpoint signing moves to ed25519-dalek 3 for RUSTSEC-2026-0620 (#208); a password no longer gets in through keyboard-interactive alone; lettre, url, cookie, quinn-udp, rustix and event-listener move to patched releases
 - Changed: building from source needs Rust 1.94; timestamps come from jiff and the daemon reads its schedule with croner 4, so nothing builds chrono or chrono-tz (#197)

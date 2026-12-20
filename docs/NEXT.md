@@ -2,18 +2,21 @@
 
 ---
 
-## Current State (as of 2026-12-04)
+## Current State (as of 2026-12-20)
 
-**Read this first: the last release is v1.10.0, 2026-12-04, which carries the
-SQLite fix, the move off chrono and a Rust 1.94 floor for source builds.** The
+**Read this first: the last release is v1.11.0, 2026-12-20, which adds the
+updates plugin, the password-hashing and NIST SP 800-63B-4 checks,
+`hardener audit verify` and Gentoo as the seventh tested distribution.** The
 month of work that had piled up behind v1.5.1 shipped in v1.6.0 and v1.7.0 on
 2026-08-29, v1.8.0 to v1.8.2 followed on 30 and 31 August, v1.9.0 on
-2026-09-04 carried the desktop's console redesign, and v1.9.1 on 2026-10-30
-was a patch for one install bug and one security advisory pair. No count of
-unreleased commits is given here on purpose: it
+2026-09-04 carried the desktop's console redesign, v1.9.1 on 2026-10-30
+was a patch for one install bug and one security advisory pair, and v1.10.0
+on 2026-12-04 carried the SQLite fix, the move off chrono and a Rust 1.94
+floor for source builds. No count of unreleased commits is given here on
+purpose: it
 changes with every commit, and the figure that used to stand in this sentence
 was stale within days. Read whatever has accumulated since the tag live, with
-`git rev-list --count --no-merges v1.10.0..main`. `CHANGELOG.md` is the
+`git rev-list --count --no-merges v1.11.0..main`. `CHANGELOG.md` is the
 authoritative record of what shipped; this section only orients. The bulk of
 the work behind v1.5.1 was defect repair proved on the five test containers of
 the time: firewall boot persistence (a ufw enable that never asked
@@ -204,14 +207,14 @@ not a figure to quote against a run today.
 ### Open: patch latency plugin follow-ups (added 2026-12-19)
 
 The ninth plugin, `updates-latency`, reports pending security updates, stale
-package lists and whether automatic updates are on. It is unreleased and has
-no issue yet. Four things are left:
+package lists and whether automatic updates are on. It shipped in v1.11.0 and
+has no issue yet. Four things are left:
 
 - Add it to the `PLUGINS` table in `scripts/test/full-test-suite.sh` and amend
   the pinned totals from a real cross-distribution run.
-- Run the cross-distribution, differential and CLI walk suites, and the
-  Playwright specs, with the plugin registered. None has been run since it
-  was added, and a full scan now carries its findings.
+- Give it a differential row and run the CLI walk with it. The 2026-12-20
+  readiness run reached it on all seven distributions only through the full
+  scan and `apply --all`, so its findings were carried and never asserted.
 - Read `systemctl is-enabled` for the dnf-automatic timers on a booted Fedora
   and Rocky host.
 - Decide whether the findings map to a compliance control, and compare the
@@ -492,17 +495,18 @@ See `docs/plans/archive/2026-02-24-gui-cli-parity.md`: all 6 phases complete.
 **Linux Hardener** is a comprehensive Linux security automation tool written in Rust:
 
 - **11 Crates** (10 core + 1 Tauri app)
-- **8 Security Plugins**: Kernel, SSH, Firewall, PAM, Services, Audit, Permissions, MAC
-- **1599 Passing Tests** (plus 43 ignored: root-, SSH- or backend-gated), measured
-  2026-08-04 with `cargo test --workspace --no-fail-fast`; re-measure before
+- **9 Security Plugins**: Kernel, SSH, Firewall, PAM, Services, Audit, Permissions, MAC, Patch Latency
+- **2761 Passing Tests** (plus 46 skipped: root-, SSH- or backend-gated), measured
+  2026-12-20 with `cargo nextest run --workspace` at v1.11.0; re-measure before
   quoting it, this number moves most weeks
-- **Multi-Distribution Support**: Debian, Red Hat, Arch, SUSE families
+- **Multi-Distribution Support**: Debian, Red Hat, Arch, SUSE and Gentoo
+  families, seven distributions tested
 - **Current Version**: 1.11.0 (code, tag and packaging; the AUR package
-  followed on 2026-12-04). **No count here**,
+  is at 1.10.0 until its own step is done). **No count here**,
   per this file's own opening rule: the pair read "189 commits, 178 excluding
   merges" from 2026-08-02 and measured 819 and 778 on 2026-08-18. Read whatever
   has accumulated since the tag with
-  `git rev-list --count --no-merges v1.10.0..main`
+  `git rev-list --count --no-merges v1.11.0..main`
 - **WASM Support**: GUI frontend compiles to `wasm32-unknown-unknown`
 
 For version history and detailed feature tracking, see [ROADMAP.md](ROADMAP.md).

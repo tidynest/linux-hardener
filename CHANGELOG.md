@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A ninth plugin reports how far behind on security updates a host is.**
   Nothing looked at patching before, so a host with months of security
   updates waiting scanned as clean as one patched that morning. The new
-  `updates` plugin reports pending security updates as a High finding with
+  `updates-latency` plugin, Patch Latency, configured under `[updates]`,
+  reports pending security updates as a High finding with
   the count, package lists older than seven days, and a host where nothing
   installs security updates without a person. It reads what the package
   manager already holds on disk and never refreshes it, so a scan makes no
@@ -241,11 +242,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already correct.** It is raised before `/etc/login.defs` is read, and on a
   stock Gentoo host the file has no `PASS_MIN_DAYS` line, so the sentence was
   false until `apply` had run. It now says what `apply` does.
-- **The packaged example config named a password policy that no longer
-  exists.** `config.toml.example` still called the default policy
-  `"benchmark"`, the name it had before it became `"classic"`. The line is a
-  comment, so nothing broke, but copying the name into `password_policy` gave
-  an error. It says `"classic"` now.
 - **A scan without root no longer fails on a drop-in it may not read
   (#185).** The SSH plugin writes its own drop-in, `00-hardener.conf`, as
   `0600 root:root`. Arch, Debian and Ubuntu keep `sshd_config` readable by

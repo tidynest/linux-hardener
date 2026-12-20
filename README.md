@@ -22,7 +22,7 @@ the engine cannot actually assess is reported as needing manual review rather
 than assumed to pass.
 
 Written in Rust. One CLI binary, one desktop application, nine security
-plugins, four distribution families.
+plugins, five distribution families.
 
 > New here? Start with the [getting started guide](docs/guide/getting-started.md).
 > Upgrading from an earlier release? Read [upgrading](docs/guide/upgrading.md)
@@ -453,7 +453,7 @@ graph TD
         UI["hardener-ui<br>(Leptos/WASM frontend)"]
     end
     subgraph domain [Domain]
-        PLUGINS["hardener-plugins<br>(8 security plugins)"]
+        PLUGINS["hardener-plugins<br>(9 security plugins)"]
         COMPLIANCE["hardener-compliance<br>(10 frameworks)"]
         SCHEDULER["hardener-scheduler<br>(scan daemon)"]
         CORE["hardener-core<br>(plugin trait, executors)"]
@@ -468,7 +468,7 @@ graph TD
     CLI --> PLUGINS & COMPLIANCE & SCHEDULER & CORE & STATE & DISTRO
     DESKTOP --> PLUGINS & COMPLIANCE & SCHEDULER & CORE & STATE & DISTRO
     COMPLIANCE --> CORE & DISTRO
-    PLUGINS --> CORE
+    PLUGINS --> CORE & DISTRO
     SCHEDULER --> CORE
     COMPLIANCE -. "dev-dependency (tests)" .-> PLUGINS
     PLUGINS -. "dev-dependency (tests)" .-> STATE
@@ -547,8 +547,8 @@ has ever read back, and that `apply --all` includes both of them anyway.
 
 ## Project status
 
-**This page describes `main`.** The tree is well ahead of the newest release,
-and where the two differ this page follows the tree.
+**This page describes `main`.** Where `main` and the newest release differ,
+this page follows `main`.
 
 ### Releases
 
@@ -566,7 +566,7 @@ Rust workspace (cargo nextest run --workspace):  2761 passed, 0 failed, 46 skipp
 
 The 46 skipped tests need root, a live SSH host, or a specific firewall backend,
 so they run only inside the test containers. Beyond the workspace suite there is
-a cross-distribution suite that applies and rolls back on six booted
+a cross-distribution suite that applies and rolls back on seven booted
 containers, and a differential suite that compares the host before and after an
 apply through an oracle independent of the tool. Both are described in
 [testing.md](docs/contributing/testing.md) and
@@ -574,7 +574,7 @@ apply through an oracle independent of the tool. Both are described in
 
 The browser-level end-to-end suite was rewritten against the redesigned
 interface ([#48](https://github.com/tidynest/linux-hardener/issues/48), closed
-2026-08-08). It last ran green on all six distributions on 2026-08-16, and runs
+2026-08-08). It passed 187 of 187 on all seven distributions on 2026-12-20, and runs
 only inside the containers, through `scripts/test/gui/run-gui-tests.sh`, which
 refuses a `dist/` older than the frontend source so that a stale bundle cannot
 pass tests written for a change. Dated readings of it are in

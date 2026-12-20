@@ -456,7 +456,7 @@ failing gate meant retracting a published tag rather than deleting a local one.
       commit**, not only before the release branch was cut. G9 is this
       procedure, and it is the last gate for the reason that the other eight
       are about the tree it ships: issues closed or deferred with a reason,
-      differential coverage or a stated ceiling, the five-distribution matrix
+      differential coverage or a stated ceiling, the seven-distribution matrix
       green and dated against a binary whose version was read back, mutation
       testing on the integrity-critical crates, dead code resolved, the GUI
       exercised and eyeballed, every document current, and the claim ledger and

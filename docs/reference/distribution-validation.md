@@ -6,7 +6,8 @@ This document tracks validation testing across supported Linux distributions.
 
 **Last measured full cross-distro validation:** 2026-12-20, on containers
 recreated immediately beforehand, by `release-readiness-root.sh` against
-`hardener 1.10.0 (8c897c2c)`. It read 2026-08-14 before that. This line read
+`hardener 1.10.0 (6851005e)`, the commit the v1.11.0 bump sits on. Earlier
+the same day it read `8c897c2c`, and 2026-08-14 before that. This line read
 2026-08-07 until 2026-08-15 while the Summary below already recorded the
 2026-08-14 run, which is the same defect shape as a summary contradicting its
 own table.
@@ -28,8 +29,9 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 > version a container happens to carry is the version validated and not the
 > boundary of what is supported.
 
-> **What is historical here.** The 2026-12-20 reading that opens the Summary
-> is the current one, and the 2026-08-14 summary after it is kept as taken. This callout said 2026-08-07 until 2026-08-17, after the
+> **What is historical here.** The release reading on `6851005e` that opens
+> the Summary is the current one. The earlier 2026-12-20 reading on `8c897c2c`
+> and the 2026-08-14 summary after it are kept as taken. This callout said 2026-08-07 until 2026-08-17, after the
 > opening line above had already been corrected to 2026-08-14: one copy moved and
 > this one did not, which is the defect this document keeps recording. Everything under [v1.1.0 Re-validation](#v110-re-validation-2026-06-28)
 > and every per-distro breakdown after it is a dated record kept for its failure
@@ -39,6 +41,43 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 ---
 
 ## Summary
+
+### 2026-12-20: the v1.11.0 release run, all seven clean
+
+Measured by `sudo ./scripts/test/release-readiness-root.sh` against
+`hardener 1.10.0 (6851005e 2026-12-20)`, after the audit rollback race fix
+(#234), with every container recreated before each suite that uses one. The
+v1.11.0 bump commit, `ea31ed9c`, sits on `6851005e` and changes version
+strings and documents only, so this run is the release's evidence.
+
+| Distribution | Family | Version | Declared | Pass | Fail | Skip | Status |
+|--------------|--------|---------|----------|------|------|------|--------|
+| Arch Linux | Arch | Rolling | 159 | 157 | 0 | 8 | VALIDATED |
+| Debian | Debian | 13 (Trixie) | 159 | 157 | 0 | 8 | VALIDATED |
+| Ubuntu | Debian | 24.04 LTS (Noble) | 159 | 157 | 0 | 8 | VALIDATED |
+| Fedora | Red Hat | 44 | 159 | 157 | 0 | 8 | VALIDATED |
+| Rocky Linux | Red Hat | 10 | 159 | 157 | 0 | 8 | VALIDATED |
+| openSUSE | SUSE | Leap 16.0 | 159 | 157 | 0 | 8 | VALIDATED |
+| Gentoo | Gentoo | 2.18 (systemd stage3) | 159 | 157 | 0 | 8 | VALIDATED |
+
+The cross-distribution suite ran under `--apply --booted`, with the same 8
+skips on every distribution as the run below. The two section 12A rows Rocky
+failed once on `8c897c2c` passed, the removal of `audit.rules.prev` included.
+The same run recorded:
+
+- **differential**, booted: arch and gentoo 98 of 98 with 10 unaskable, the
+  other five 100 of 100 with 8.
+- **package**, under `--apply`: 30 of 31 on gentoo and 29 of 31 on the other
+  six, with the same skips as below.
+- **gui**: 187 of 187 on all seven, 44 screenshots each, 3.9 to 4.3 minutes
+  each. The first invocation refused before running: #234 had changed
+  `crates/hardener-types/src` after the bundle was built, and the GUI runner
+  watches that path. The readiness pre-flight does not, so it let the stale
+  bundle through to the runner. The GUI suite then ran alone with
+  `--only gui` on a rebuilt bundle; every other row is from the first
+  invocation.
+- **polkit**: 9 of 13 passed, 4 skipped. **rollback**: 30 of 32 unbooted with
+  2 not asked, and 5 of 5 booted.
 
 ### 2026-12-20: seven distributions, Gentoo included
 
@@ -1318,7 +1357,8 @@ rather than measuring growth:
 | 2026-08-30 | 177 | 6 | superseded, for the skip channel (`b607825e`). The first execution of the skip-marker notice test, which splits "skipped by configuration" from "produced no result" on the `?skip_marker=1` fixture. Containers recreated first per the recreate-then-measure rule, and the CLI suites read 117 of 117 on all six before the GUI half. **The first GUI invocation refused to run**: the stale-dist guard caught that a doc-comment edit to `utils/mod.rs` postdated the bundle, so the CLI readings stand from that run while the GUI legs re-ran after a rebuild - the guard refusing on any source change rather than judging which changes matter is the right side to err on. All six green, 4.6 to 5.4 minutes each, 44 screenshots each, every log stamping `b607825e`. **The new test was authored as T-FIND-13 and renamed T-FIND-15 after the sweep**: the id was already taken by 2026-08-29's notice test, Playwright does not enforce uniqueness, and the green run proved nothing about the collision. A title-only rename the recorded reading still describes |
 | 2026-09-03 | 187 | 6 | superseded, for the console redesign (`feat/gui-console`, bundle stamping `5c5c712b`). The first execution of `T-DASH-12` (the Dashboard area map's eight tiles and the kernel tile's band). **The first sweep found two defects on arch and was then interrupted**: `T-DASH-05` timed out because at the suite's 1280x720 viewport the activity link sat below the fold inside a scroll box the viewport-capped page had squeezed to zero height once the area map made the Dashboard taller than the window, and `T-CONTRAST` on Daywatch read the theme select's visually hidden label at 1.70:1, dark ink on the ink rail. rhel completed on that bundle at 185 of 187 with exactly those two. Both fixed in `c4669a3d` (the Dashboard grows with its content and the main pane scrolls; the label wears `--ink-muted`); the re-run was green on all six in one sweep, 4.8 to 6.7 minutes each, 44 screenshots each, no re-run. Containers were not recreated for this run |
 | 2026-09-02 | 186 | 6 | superseded, for the rollback modal's lifecycle coverage (T-RBM-01..09, `faf0264e`, run at the #179 head with the bundle stamping `ce776d84`). **The first sweep read 185 of 186 on all six distributions**: T-RBM-04 failed everywhere with `window.__releaseRollback is not a function`, because the mock sleeps 150-350 ms before the `hold` arm installs the release function while the Restoring stage renders on the click, so the test called the release inside the sleep. An authoring error, the component behaved; fixed by waiting on the function (`08a59e56`), and the full serial sweep re-ran green on all six, 4.5 to 5.7 minutes each, 44 screenshots each. The eight other T-RBM cases passed first time. Containers were not recreated for this run (created 2026-08-31); the CLI suites were not run |
-| **2026-12-20** | **187** | **7** | **current**, the first with Gentoo in `DISTRO_ORDER`, against `8c897c2c`, every container recreated first by `release-readiness-root.sh`. All seven green in one sweep with no re-run, 4.1 to 4.4 minutes each and 44 screenshots each. The first sweep on Playwright 1.61.1, pinned there because 1.58.2 hangs unpacking its browser under Node 26, which Gentoo and Arch ship, and 1.62 and later refuse Node 18, which Ubuntu 24.04 ships. Gentoo has no prebuilt Chromium and runs on Playwright's own |
+| 2026-12-20 | 187 | 7 | superseded, the first with Gentoo in `DISTRO_ORDER`, against `8c897c2c`, every container recreated first by `release-readiness-root.sh`. All seven green in one sweep with no re-run, 4.1 to 4.4 minutes each and 44 screenshots each. The first sweep on Playwright 1.61.1, pinned there because 1.58.2 hangs unpacking its browser under Node 26, which Gentoo and Arch ship, and 1.62 and later refuse Node 18, which Ubuntu 24.04 ships. Gentoo has no prebuilt Chromium and runs on Playwright's own |
+| **2026-12-20** | **187** | **7** | **current**, the v1.11.0 release run against `6851005e`, every container recreated first. All seven green, 3.9 to 4.3 minutes each and 44 screenshots each, on Playwright 1.61.1. Run alone with `--only gui` after the first invocation refused a bundle older than `crates/hardener-types/src` |
 
 The Fedora-only row is kept because it records a rule rather than a result: it
 was deliberately never written into the table, since a six-distribution row
