@@ -297,7 +297,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   questions. The change names what the kernel lacked, and a load that exits
   0 and leaves the kernel behind fails the run. `apply --dry-run` already
   said "Add 22 audit-rules" on such a host, a line the apply then did not
-  keep, and it now names a load made for a `never,task` rule as well. Where the list cannot be read, as in a container or without
+  keep, and it now names a load made for a `never,task` rule as well. Where
+  the list cannot be read, as in a container or without
   root, nothing is loaded, as before. A kernel locked with `-e 2` is still a
   skipped change that names the reboot, and the run after it now says so
   again where it used to say nothing. A rule that drifted inside a category
@@ -320,14 +321,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finding on its next scan and `apply` writes the baseline, while a stricter
   positive value is still kept. The upgrading guide has a section on checking
   a host.
-
 - **The README no longer says a deleted audit entry does not verify (#213).**
   That is true for an entry removed from the front or the middle of the log.
   An entry removed from the end is not detected, because the chain has no
   expected length and no anchor outside the file. The module's own header has
   said so since August. The README, `what-is-not-proven.md` and the new
   command's output now say it too, on a passing run as well as a failing one.
-
 - **A command refused at the privilege gate now reaches the audit log
   (#212).** `hardener apply`, `rollback` and `checkpoint create` stopped with
   "Root privileges required" before anything was recorded, while `batch apply`
@@ -405,7 +404,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes. They show that `core:default`, which the main window is granted,
   is five commands larger in this `tauri`: `resolve-external-bin` among the
   path lookups, and four tray calls that set an icon or show the menu. The
-  capability file itself is unchanged. Three warnings stay, each for a crate marked unmaintained with no
+  capability file itself is unchanged. Three warnings stay, each for a crate
+  marked unmaintained with no
   release to move to: `paste` under `leptos`, and `rustybuzz` with
   `ttf-parser` under `krilla`, whose newest release, 0.8.2, still uses
   `rustybuzz`. `SECURITY.md` says why each is accepted.

@@ -219,10 +219,6 @@ class NamingValidator:
                 'past entries describe the tree as it was when they were '
                 'written',
             ),
-            'docs/plans/2026-07-18-docs-and-repo-reorg.md': NameExemption(
-                'a superseded plan, kept as the record of what was proposed '
-                'and what #51 did instead',
-            ),
             'docs/reference/naming-conventions.md': NameExemption(
                 'Rule 6 itself, which has to be able to name the old name in '
                 'order to forbid it',
