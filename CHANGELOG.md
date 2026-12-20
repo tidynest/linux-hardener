@@ -32,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   check, so a repository holding none is reported as unchecked and not as
   clean. Automatic updates are a manual item, because Gentoo ships no
   unattended upgrade. Only the ID `gentoo` is accepted; derivatives that set
-  their own ID are not. No test suite runs on Gentoo yet.
+  their own ID are not. The cross-distribution, differential and GUI
+  suites have run on Gentoo; it is not yet in their default run.
 - **The PAM plugin manages pam_passwdqc where it replaces pam_pwquality
   (#200).** Gentoo loads pam_passwdqc by default, so the pwquality settings
   were reported as "not loaded" there and neither password policy changed
@@ -43,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Gentoo ships `enforce=none`, which only warns about a weak password, and
   that is the first thing reported. As with pwquality, the PAM stack itself
   is never edited, so a value set on the stack line is reported as a manual
-  step. Gentoo is not yet one of the distributions the test suites run on.
+  step. The differential suite checks it on Gentoo by setting a weak and a
+  strong password through `chpasswd`.
 - **A missing PAM module can be recorded as accepted.** Where the stack
   does not load `pam_pwquality`, `pam_faillock` or `pam_pwhistory`, `apply`
   writes the module's file anyway and reports the run as failed, and nothing
