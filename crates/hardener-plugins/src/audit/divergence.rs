@@ -9,7 +9,7 @@
 //! probe would ideally measure (a restored rules file against a live kernel
 //! disagreement) never became reachable. This probe is therefore written to
 //! be honest about what it cannot compare rather than to measure something
-//! unreachable, and it is #18 that turns it into a measurement on a real VM.
+//! unreachable, and it is #242 that turns it into a measurement on a real VM.
 
 use hardener_core::Context;
 use hardener_types::{DivergenceState, RollbackDivergence};
@@ -54,7 +54,7 @@ pub(super) async fn audit_divergences(ctx: &Context) -> Vec<RollbackDivergence> 
     // for (auditctl cannot run in any container this project builds, booted
     // or not).
     const UNRUNNABLE_CEILING_REASON: &str = "a stated ceiling rather than a probe that failed: auditctl cannot run in any \
-         container this project builds, measured booted and unbooted. #18 turns this \
+         container this project builds, measured booted and unbooted. #242 turns this \
          into a measurement";
 
     let (reason, expected) = match read_current_audit_rules(ctx).await {
@@ -73,7 +73,7 @@ pub(super) async fn audit_divergences(ctx: &Context) -> Vec<RollbackDivergence> 
             Some(
                 "a stated ceiling rather than a probe that failed: comparing a read-back \
                  rule set against the restored audit rules file is not implemented in this \
-                 crate. #18 turns this into a measurement"
+                 crate. #242 turns this into a measurement"
                     .to_string(),
             ),
         ),
@@ -118,7 +118,7 @@ pub(super) async fn audit_divergences(ctx: &Context) -> Vec<RollbackDivergence> 
 
     vec![row(
         DivergenceState::Unverifiable,
-        format!("{reason}. See #18."),
+        format!("{reason}. See #242."),
         expected,
     )]
 }

@@ -31,7 +31,7 @@ accept a run that is not the size it declares.
 **Open work is tracked as GitHub issues, not in this file.** Nineteen issues,
 [#36 to #54](https://github.com/tidynest/linux-hardener/issues), were filed on
 2026-08-01 covering everything known and unfixed; #18 and #19 predate them.
-Most of that batch is closed and the list is not restated here, because it
+All of that batch is closed, and the open list is not restated here, because it
 moves and this file does not: read it live with `gh issue list`. Where a
 heading below still describes an open item, it names its issue, and an issue
 that is still open is not evidence the work is undone - grep for the thing it
@@ -66,8 +66,10 @@ pure-nftables path, now exists as `create-container.sh arch-nftables`: the same
 Arch bootstrap with ufw left out, so nftables is the only backend the plugin
 can select. `firewall_backend_kind` and `firewall_default_is_drop` gained their
 nftables arms alongside it, in that order, because an oracle taught to
-recognise a state no fixture produces is a check nothing exercises. **Neither
-has been run**: building the container needs root.
+recognise a state no fixture produces is a check nothing exercises. **Both arms
+have since run on Gentoo**, whose image has no firewall front end and so takes
+the nftables backend: all three firewall rows passed there on 2026-12-20 (PR
+#230). No run against the `arch-nftables` fixture itself is recorded.
 
 **Everything below this line shipped in v1.5.0 or earlier.** v1.5.1 followed on
 the same day, 2026-07-27: it made `scan --exit-code`
@@ -200,8 +202,9 @@ not a figure to quote against a run today.
 
 ## What's next (priority order)
 
-> Refreshed 2026-08-01. Items are open unless marked Done. Anything still open
-> here has a GitHub issue, named inline; the
+> Refreshed 2026-12-20. Items are open unless marked Done. Anything still open
+> here has a GitHub issue, named inline, except the patch latency follow-ups,
+> which have none yet; the
 > [issue tracker](https://github.com/tidynest/linux-hardener/issues) is
 > the authoritative list and this section is the narrative around it.
 
@@ -426,7 +429,7 @@ test proven red→green).
 
 | Item | Detail | Status |
 |------|--------|--------|
-| Distro validation refresh | Container set recreated for the newer distro versions in v1.2.2: `scripts/containers/create-container.sh` now targets Debian 13 (Trixie), Fedora 44, Rocky 10 and openSUSE Leap 16.0 (Leap 15.6 EOL April 2026), validated 5/5. The `docs/reference/distribution-validation.md` results narrative still references the earlier v1.1.0 re-validation on the previous containers and is itself due an update. | ✅ Done |
+| Distro validation refresh | Container set recreated for the newer distro versions in v1.2.2: `scripts/containers/create-container.sh` now targets Debian 13 (Trixie), Fedora 44, Rocky 10 and openSUSE Leap 16.0 (Leap 15.6 EOL April 2026), validated 5/5. The `docs/reference/distribution-validation.md` summary now opens with the dated seven-distribution runs of 2026-12-20. | ✅ Done |
 | Cross-distro JSON-grep flake | **Root cause: the `sed` ANSI-strip in `run_test_output`** (NOT stderr-fold/capture, those fixes did not help). It piped captured output through `sed 's/ANSI//g'` before `grep`; under openSUSE's minimal-container locale that `sed` intermittently emitted nothing, masking fields that were present (proven: direct `grep -ac` matched 8/240/3 while `sed \| grep` missed). Dropped the pointless pre-strip (ANSI never splits matched tokens); now `grep -aqE`s the captured file directly, with a `diag:` line on the fail path. Suite green 125/125 × 5. | ✅ Done (837963b) |
 | `tauri` 2.11.2 → 2.11.3 | Latest patch (2026-06-17); no CVE, routine bump | ✅ Done (lockfile, 2026-06-20) |
 | Desktop crate compile fix | Tauri compliance commands ported to the phase-3 `ReportGenerator::new(config, coverage)` signature; `cargo check -p linux-hardener-desktop` clean | ✅ Done (2026-06-20) |
@@ -478,14 +481,14 @@ See `docs/plans/archive/2026-02-24-gui-cli-parity.md`: all 6 phases complete.
 | ~~Polkit policy file for nicer dialog text~~ | ~~ROADMAP.md v0.3.2 H~~ | Done | 2026-02-25 |
 | ~~High Contrast theme (WCAG AAA)~~ | ~~ROADMAP.md v0.3.2 C~~ | Done | 2026-02-25 |
 | ~~Extract inline tests out of their source files~~ | ~~ROADMAP.md tech debt~~ | Done | 2026-08-01, issue #49: every one of the ten crates split, no source file in `crates/` or `src-tauri/src` holds an inline `#[cfg(test)]` block. The destination was a child module in its own file, not `tests/` |
-| AUR/deb/rpm package building & upload | ROADMAP.md v1.0.0 | Medium | Specs ready |
+| AUR/deb/rpm package building & upload | ROADMAP.md v1.0.0 | Medium | AUR package `linux-hardener` published; deb and rpm specs ready, not built by the release workflow |
 
 ### 4. v1.0.0 production readiness
 
 | Item | Priority | Status |
 |------|----------|--------|
 | Security audit (internal: 53/53 complete) | Critical | Done, third-party review pending |
-| Package distribution (deb, rpm, AUR) | High | Specs ready, build scripts created |
+| Package distribution (deb, rpm, AUR) | High | AUR published; deb and rpm specs ready, build scripts created |
 | Comprehensive user documentation | High | Man page + docs/guide/installation.md done |
 | Performance optimisation | Medium | Done, issue #20 |
 
@@ -548,6 +551,8 @@ hardener-cli (entry point)
   ├── hardener-compliance (reporting)
   ├── hardener-scheduler (daemon)
   ├── hardener-state (audit trail)
+  ├── hardener-distro (distribution detection)
+  ├── hardener-types (shared types)
   └── hardener-common (shared)
 
 hardener-types (WASM-safe, no system deps)
@@ -559,11 +564,16 @@ hardener-core
   └── hardener-state (optional)
 
 hardener-plugins
-  └── hardener-core
+  ├── hardener-core
+  ├── hardener-common
+  ├── hardener-distro
+  └── hardener-types
 
 hardener-compliance
   ├── hardener-types
   ├── hardener-core (default-features = false)
+  ├── hardener-common
+  ├── hardener-distro
   └── krilla (optional, pdf feature)
 
 hardener-ui (WASM frontend)
@@ -571,7 +581,6 @@ hardener-ui (WASM frontend)
 
 hardener-scheduler
   ├── hardener-core
-  ├── hardener-plugins
   ├── hardener-types
   └── hardener-common
 ```

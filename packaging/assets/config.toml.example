@@ -61,10 +61,10 @@ enabled = true
 # kernel.kptr_restrict = "2"
 # net.ipv4.conf.all.rp_filter = "1"
 
-# [kernel.exceptions.kernel.sysrq]
+# [kernel.exceptions."kernel.yama.ptrace_scope"]
 # value = "1"
 # allowed = true
-# reason = "Required for remote debugging on headless servers"
+# reason = "Developers attach debuggers to their own processes on this host"
 
 # ─────────────────────────────────────────────
 # Firewall Hardening
@@ -72,10 +72,10 @@ enabled = true
 [firewall]
 enabled = true
 
-# [firewall.exceptions.ssh_port]
-# value = "open"
+# [firewall.exceptions.drop_default]
+# value = "not applied"
 # allowed = true
-# reason = "Management access required"
+# reason = "Inbound traffic is filtered by the upstream network firewall"
 
 # ─────────────────────────────────────────────
 # PAM Hardening

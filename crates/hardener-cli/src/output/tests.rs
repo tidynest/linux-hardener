@@ -844,8 +844,8 @@ fn the_expected_heading_prints_even_when_every_row_is_expected() {
         divergence_plugin_id: "mac-hardening".to_string(),
         divergence_subject: "mac".to_string(),
         divergence_state: DivergenceState::Unverifiable,
-        divergence_detail: "no MAC system can be read here. See #18.".to_string(),
-        divergence_expected: Some("a stated ceiling. #18".to_string()),
+        divergence_detail: "no MAC system can be read here. See #242.".to_string(),
+        divergence_expected: Some("a stated ceiling. #242".to_string()),
     }]);
 
     let joined = divergence_lines(&result).join("\n");

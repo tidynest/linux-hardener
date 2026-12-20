@@ -1,5 +1,5 @@
 pkgbase = linux-hardener
-	pkgdesc = Linux security automation: scanning, hardening, and rollback across 8 domains
+	pkgdesc = Linux security automation: scanning, hardening, and rollback across 9 domains
 	pkgver = 1.11.1
 	pkgrel = 1
 	url = https://github.com/tidynest/linux-hardener

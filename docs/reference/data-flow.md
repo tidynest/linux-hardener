@@ -42,7 +42,7 @@ This document describes the data flow for all major operations in the system.
          ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  hardener-cli/src/commands/scan.rs::run()                    │
-│  ├─ Determine scan mode (Default/Audit/Compliance)           │
+│  ├─ Determine scan mode (Default/Audit)                      │
 │  ├─ Load config via ConfigLoader (unless --audit)            │
 │  │   └─ Merge: defaults → /etc/ → ~/.config/ → CLI → env     │
 │  ├─ Create PluginRegistry                                    │
@@ -72,12 +72,15 @@ This document describes the data flow for all major operations in the system.
 │  │     /usr/etc copy of any /etc path the host does not hold │
 │  │   • Audit: /etc/audit/rules.d/*                           │
 │  │   • MAC: getenforce/aa-status                             │
+│  │   • Updates: package manager queries, the age of the      │
+│  │     package lists, Gentoo GLSAs (glsa-check), and on Arch │
+│  │     the last full upgrade in /var/log/pacman.log          │
 │  ├─ Compare against secure baseline                          │
 │  ├─ Generate Finding for each deviation                      │
 │  └─ A source blocked at the current privilege level, or a    │
 │     check not applicable to this host (e.g. a non-POSIX      │
 │     filesystem), yields UncheckedCheck entries instead of a  │
-│     false Finding (pam/firewall/audit/ssh/mac/permissions)   │
+│     false Finding (all nine plugins)                         │
 └────────┬─────────────────────────────────────────────────────┘
          │
          ▼
@@ -90,7 +93,9 @@ This document describes the data flow for all major operations in the system.
 │    scan_unchecked: [UncheckedCheck, ...],  // blocked or     │
 │                                             // N/A, below    │
 │    scan_duration_us: 1234,                                   │
-│    scan_error: None                                          │
+│    scan_error: None,                                         │
+│    scan_skipped: None  // Some(DisabledByConfig) for a       │
+│                        // plugin the config disables         │
 │  }                                                           │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -230,7 +235,10 @@ could not be read is reported as an `UncheckedCheck` rather than as an absence.
 │  │   • SSH: Write to sshd_config, restart sshd               │
 │  │   • Kernel: Write to /proc/sys/*, update sysctl.conf      │
 │  │   • Firewall: Apply rules via backend                     │
-│  │   • PAM: Update /etc/pam.d/* files                        │
+│  │   • PAM: pwquality.conf, login.defs, faillock.conf,       │
+│  │     pwhistory.conf and passwdqc.conf; the /etc/pam.d      │
+│  │     stack is never edited, an inline override there is    │
+│  │     reported as a manual action                           │
 │  │   • Services: systemctl disable/mask                      │
 │  │   • Permissions: chmod, chown (non-POSIX fs skipped       │
 │  │     with fstab guidance, not chmodded); a path absent     │
@@ -238,6 +246,7 @@ could not be read is reported as an `UncheckedCheck` rather than as an absence.
 │  │     never written, so a vendor violation is scan only     │
 │  │   • Audit: Write audit rules, augenrules --load           │
 │  │   • MAC: setenforce, aa-enforce                           │
+│  │   • Updates: nothing, patch latency is report only        │
 │  ├─ Log each change to audit trail                           │
 │  └─ Return ApplyResult with changes list                     │
 └────────┬─────────────────────────────────────────────────────┘
@@ -405,7 +414,7 @@ a checkpoint or a skip is never counted as a hardening change.
          ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  commands/checkpoint.rs::rollback()                          │
-│  └─ CheckpointManager::rollback(checkpoint_id)               │
+│  └─ CheckpointManager::rollback(executor, &id)               │
 └────────┬─────────────────────────────────────────────────────┘
          │
          ▼
@@ -479,12 +488,21 @@ a checkpoint or a skip is never counted as a hardening change.
          │
          ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  Restart Affected Services                                   │
-│  ├─ SSH: systemctl restart sshd                              │
-│  ├─ Kernel: sysctl --system                                  │
-│  ├─ Firewall: firewall-cmd --reload / nft -f / ufw reload    │
-│  ├─ Audit: augenrules --load (fallback: systemctl restart)   │
-│  └─ Others as needed                                         │
+│  Reload Affected Plugins (reload_restored_paths)             │
+│  ├─ Skipped when result.restored_paths() is empty            │
+│  ├─ reconcile_plugins_after_rollback(ctx, registry,          │
+│  │   restored_paths, removed_paths)                          │
+│  ├─ Each plugin whose reloads_for_path matches a restored    │
+│  │   path: reload_after_rollback(ctx, removed)               │
+│  │   ├─ SSH: systemctl restart sshd                          │
+│  │   ├─ Kernel: sysctl --system                              │
+│  │   ├─ Firewall: the detected backend's reload()            │
+│  │   ├─ Audit: augenrules --load                             │
+│  │   ├─ Services: systemctl daemon-reload                    │
+│  │   └─ MAC: setenforce, or the AppArmor reload              │
+│  ├─ Every plugin: divergences_after_rollback(ctx, restored)  │
+│  └─ Fills rollback_reloads and rollback_divergences, before  │
+│      the audit entry below is written                        │
 └────────┬─────────────────────────────────────────────────────┘
          │
          ▼
@@ -530,10 +548,13 @@ a checkpoint or a skip is never counted as a hardening change.
          │
          ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  ReportGenerator::new(config, coverage)                      │
-│    .generate(findings, unchecked)                            │
-│  coverage = hardener_plugins::compliance_coverage()          │
-│   (union of every plugin's coverage() - the assessed set)    │
+│  ReportGenerator::new(config, inventory, exclusions)         │
+│    .generate(&results, &skipped)                             │
+│  inventory = hardener_plugins::plugin_inventory()            │
+│   (every registered plugin with the coverage it declares)    │
+│  exclusions = the [compliance] not-applicable set            │
+│  generate() flattens results into findings and unchecked     │
+│   checks (scan_evidence::flatten), then scores them          │
 │  ├─ Profile translation (config.profile, default generic):   │
 │  │   findings' mappings, coverage, and curated catalogue all │
 │  │   pass through profiles::translate - rhel10 renders DISA  │
@@ -570,12 +591,12 @@ a checkpoint or a skip is never counted as a hardening change.
 ┌──────────────────────────────────────────────────────────────┐
 │  Calculate Summary                                           │
 │  {                                                           │
-│    total_controls: 35,                                       │
-│    passing: 28,                                              │
-│    failing: 5,                                               │
-│    manual_review: 2,                                         │
-│    not_applicable: 0,                                        │
-│    score_percentage: 80.0                                    │
+│    summary_total_controls: 35,                               │
+│    summary_passing: 28,                                      │
+│    summary_failing: 5,                                       │
+│    summary_manual_review: 2,                                 │
+│    summary_not_applicable: 0,                                │
+│    summary_score_percentage: 80.0                            │
 │  }                                                           │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -583,10 +604,12 @@ a checkpoint or a skip is never counted as a hardening change.
 ┌──────────────────────────────────────────────────────────────┐
 │  ComplianceReport                                            │
 │  {                                                           │
-│    framework: CIS,                                           │
-│    generated_at: "2024-11-26T12:00:00Z",                     │
-│    controls: [ControlResult, ...],                           │
-│    summary: ComplianceSummary                                │
+│    report_framework: CIS,                                    │
+│    report_profile: Generic,                                  │
+│    report_generated_at: "2024-11-26T12:00:00Z",              │
+│    report_controls: [ControlResult, ...],                    │
+│    report_summary: ComplianceSummary,                        │
+│    report_coverage_note: None                                │
 │  }                                                           │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -629,7 +652,7 @@ a checkpoint or a skip is never counted as a hardening change.
          │ IPC via Tauri
          ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  Tauri Backend (src-tauri/src/commands.rs)                   │
+│  Tauri Backend (src-tauri/src/commands/scan.rs)              │
 │  ├─ #[tauri::command] fn run_scan()                          │
 │  ├─ Create PluginRegistry (same as CLI)                      │
 │  ├─ Create Context                                           │
@@ -673,7 +696,7 @@ and an absence the payload does not explain names an investigation.
 checks, `SecurityScore` (components/security_score.rs) renders an inline
 honesty line beneath the score bar on the Dashboard, naming the count. Its
 "Run with sudo" button calls `invoke_deep_scan`, which invokes
-`run_deep_scan` (src-tauri/src/commands.rs) - a pkexec-elevated sibling of
+`run_deep_scan` (src-tauri/src/commands/scan.rs) - a pkexec-elevated sibling of
 `run_scan` that shells out to `hardener scan --format json` as root exactly
 like `run_apply` does for applies, so results match `sudo hardener scan`.
 The returned `Vec<ScanResult>` replaces `AppState.scan_results` and a
@@ -681,7 +704,7 @@ follow-up `invoke_generate_report` call regenerates compliance reports.
 Report generation (`generate_compliance_report` and
 `export_compliance_report`) sources findings and unchecked checks from the
 latest persisted completed scan session (`latest_or_fresh_findings` in
-src-tauri/src/commands.rs); both `run_scan` and `run_deep_scan` persist
+src-tauri/src/commands/compliance.rs); both `run_scan` and `run_deep_scan` persist
 their session before returning, so the regenerated report - and the score
 derived from it - reflects the deep scan's privileged results, resolving
 covered-but-unchecked controls to Pass or Fail instead of ManualReview.
@@ -861,6 +884,14 @@ where the user the entries describe can rewrite the chain from genesis. The
 ceiling is recorded in
 [evidence-ledger.md](evidence-ledger.md).
 
+**`hardener audit verify` walks the chain.** It calls
+`AuditLogger::verify_chain` on the caller's own log, or on the file `--path`
+names, and prints how many entries link back to the genesis. At the first entry
+that does not, it names the line and the reason, a `ChainBreakReason`, and exits
+non-zero so a script can act on it. On a host that never wrote a log it reports
+the missing file and creates nothing. It shares the ceiling above: a log cut
+short at the end still verifies, and the entry count is the only hint.
+
 ---
 
 ## File Locations Summary
@@ -1029,7 +1060,8 @@ elevates, and it elevates exactly when the executor's own `write_file` does.
 ┌──────────────────────────────────────────────────────────────┐
 │  ScanRunner::run(plugin_manager, ctx, trigger_type)          │
 │  ├─ Determine plugins to scan (from config or all)           │
-│  ├─ Get hostname for session identification                  │
+│  ├─ Tag the session with the hostname ScanRunner::new        │
+│  │   read once from /etc/hostname                            │
 │  └─ Apply minimum severity filter from config                │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -1389,7 +1421,7 @@ two name the same hour only on a host whose time zone is UTC.
          │ IPC via Tauri (camelCase: hostNames, adhoc, pluginIds)
          ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  src-tauri/src/commands.rs::run_fleet_scan()                 │
+│  src-tauri/src/commands/fleet.rs::run_fleet_scan()           │
 │  ├─ #[tauri::command] - registered in main.rs                │
 │  ├─ Validates plugin_ids via validate_plugin_ids()           │
 │  ├─ Validates host_names + ad-hoc via validate_ipc_string()  │
@@ -1409,7 +1441,8 @@ two name the same hour only on a host whose time zone is UTC.
          ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  Inventory lookup                                            │
-│  ├─ load_hosts() reads ~/.config/linux-hardener/hosts.toml   │
+│  ├─ load_hosts_config() -> hardener_core::inventory::load()  │
+│  │   reads ~/.config/linux-hardener/hosts.toml               │
 │  └─ SSH params (host, port, user, key) from stored profile   │
 │                                                              │
 │  SshExecutor::connect(ssh_config)                            │
@@ -1545,7 +1578,9 @@ pub struct RollbackOutcome {
 #[serde(tag = "state", rename_all = "lowercase")]
 pub enum RollbackStatus {
     Previewed   { checkpoints: usize },
-    RolledBack  { restored: usize, failed: usize },
+    RolledBack  { restored: usize, failed: usize, reload_failed: usize,
+                  diverged: usize, unverifiable: usize,
+                  divergences: Vec<RollbackDivergence> },
     NothingToDo,
     Failed      { error: String },
 }

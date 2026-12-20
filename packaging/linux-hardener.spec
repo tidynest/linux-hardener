@@ -31,8 +31,8 @@ Provides:       linux-system-hardener = %{version}-%{release}
 
 %description
 Linux Hardener automates security through scanning, hardening, and
-safe rollback across 8 security domains (kernel, SSH, firewall, PAM, audit,
-MAC, permissions, services) with multi-distribution support.
+safe rollback across 9 security domains (kernel, SSH, firewall, PAM, audit,
+MAC, permissions, services, updates) with multi-distribution support.
 
 %prep
 %setup -q
@@ -56,7 +56,7 @@ install -Dm755 target/x86_64-unknown-linux-musl/release/hardener \
     %{buildroot}%{_bindir}/hardener
 
 # Desktop binary + wrapper (WebKit Wayland workaround)
-install -Dm755 src-tauri/target/release/linux-hardener-desktop \
+install -Dm755 target/release/linux-hardener-desktop \
     %{buildroot}%{_libdir}/linux-hardener/linux-hardener-desktop
 cat > %{buildroot}%{_bindir}/linux-hardener-desktop << 'WRAPPER'
 #!/bin/sh

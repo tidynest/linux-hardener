@@ -32,7 +32,7 @@
 #                                      release-readiness-root.sh's second,
 #                                      booted invocation so it does not repeat
 #                                      the TESTs 1-9 the unbooted pass already
-#                                      covered; TEST 10-12 need systemd as
+#                                      covered; TEST 10-11 need systemd as
 #                                      PID 1, which only that booted pass has.
 #
 # Tests:
@@ -91,7 +91,7 @@ fi
 # invocation before this existed: that is the default this had to preserve
 # exactly. Set to any non-empty value, only the divergence-measurement arms
 # (TEST 10 onward) run. release-readiness-root.sh sets it for the second,
-# booted pass it adds specifically to give TESTs 10-12 the systemd PID 1 they
+# booted pass it adds specifically to give TESTs 10-11 the systemd PID 1 they
 # need and TESTs 1-9 do not, so that pass does not pay to repeat them.
 #
 # TESTs 10-14 do not depend on state TESTs 1-9 leave behind: each applies its
@@ -1374,7 +1374,7 @@ else
         # disabled-but-running by an earlier apply): that is ordinary,
         # unforced behaviour, not this scenario's measurement, so its count
         # is not asserted either way. A host where bluetooth.service can
-        # actually start (a real VM, not a container: see #18) is what would
+        # actually start (a real VM, not a container: see #242) is what would
         # measure the forced case and earn an assertion here.
         rm -f /tmp/diverge-services.json
     fi

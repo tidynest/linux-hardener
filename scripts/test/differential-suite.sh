@@ -2992,7 +2992,7 @@ run_audit_checks() {
 # oracle. It cannot see whether the tool does the RIGHT thing where a MAC system
 # EXISTS, which is the whole of the plugin's enforcing behaviour. That needs a
 # kernel carrying selinux or apparmor and this machine's carries neither, so it
-# is #18 rather than something a fixture can arrange. Where the registry DOES
+# is #242 rather than something a fixture can arrange. Where the registry DOES
 # name one, every row here is declared unaskable rather than passed: a no-op
 # oracle asserted against a host that should not be a no-op would be a row
 # asserting the opposite of the requirement.
@@ -3161,7 +3161,7 @@ detect_mac_askable() {
     MAC_LSM_READING="$reading"
     if named="$(mac_lsm_names_system "$reading")"; then
         MAC_ASKABLE=0
-        MAC_UNASKABLE_REASON="the kernel's LSM registry names $named, so this is a host the plugin is expected to ACT on and a no-op oracle would assert the opposite of the requirement (issue #18)"
+        MAC_UNASKABLE_REASON="the kernel's LSM registry names $named, so this is a host the plugin is expected to ACT on and a no-op oracle would assert the opposite of the requirement (issue #242)"
         return 0
     fi
     MAC_ASKABLE=1
@@ -8535,8 +8535,8 @@ $AUDIT_PROBE_RULE"
     detect_mac_askable
     check_eq "$MAC_ASKABLE" "0" \
         "a kernel that DOES carry a MAC system is unaskable, because a no-op oracle asserted there would assert the opposite of what that host requires"
-    check_status 0 "and names issue #18, which is what covering that host actually needs" \
-        grep -q "issue #18" <<<"$MAC_UNASKABLE_REASON"
+    check_status 0 "and names issue #242, which is what covering that host actually needs" \
+        grep -q "issue #242" <<<"$MAC_UNASKABLE_REASON"
 
     # The condition that used to be here and was wrong. An absent tree is still
     # asked, because a tree that must STAY absent is an assertion a creation

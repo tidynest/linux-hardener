@@ -57,7 +57,7 @@ async fn a_readable_rule_set_names_the_count_and_defers_the_comparison() {
         rows[0].divergence_detail
     );
     assert!(
-        rows[0].divergence_detail.contains("#18"),
+        rows[0].divergence_detail.contains("#242"),
         "the sentence points at the issue that can answer it: {}",
         rows[0].divergence_detail
     );
@@ -92,7 +92,7 @@ async fn a_successful_rule_read_carries_the_comparison_ceiling_reason() {
         .as_ref()
         .expect("the successful read arm carries an expected reason, not None");
     assert!(
-        reason.contains("#18"),
+        reason.contains("#242"),
         "the reason must name the issue: {reason}"
     );
     assert!(
@@ -133,7 +133,7 @@ async fn a_privilege_refusal_names_privilege_not_a_missing_binary() {
         rows[0].divergence_detail
     );
     assert!(
-        rows[0].divergence_detail.contains("#18"),
+        rows[0].divergence_detail.contains("#242"),
         "the sentence points at the issue that can answer it: {}",
         rows[0].divergence_detail
     );
@@ -168,7 +168,7 @@ async fn an_unrunnable_probe_carries_its_own_cause_into_the_detail() {
         rows[0].divergence_detail
     );
     assert!(
-        rows[0].divergence_detail.contains("#18"),
+        rows[0].divergence_detail.contains("#242"),
         "the sentence points at the issue that can answer it: {}",
         rows[0].divergence_detail
     );
@@ -192,7 +192,7 @@ async fn the_ceiling_row_is_expected_and_names_the_issue() {
         .as_ref()
         .expect("a stated ceiling, not a probe that failed");
     assert!(
-        reason.contains("#18"),
+        reason.contains("#242"),
         "the demotion is only safe while it names the issue that ends it: {reason}"
     );
 }
@@ -266,7 +266,7 @@ async fn an_unrecognised_failure_does_not_claim_zero_loaded_rules() {
         rows[0].divergence_detail
     );
     assert!(
-        rows[0].divergence_detail.contains("#18"),
+        rows[0].divergence_detail.contains("#242"),
         "the sentence points at the issue that can answer it: {}",
         rows[0].divergence_detail
     );

@@ -1215,7 +1215,7 @@ pub struct RollbackDivergence {
     ///
     /// Orthogonal to `divergence_state`. An `Unverifiable` row can be
     /// expected: `audit-hardening` emits one on every rollback on every
-    /// host this project can build, and names #18. `mac-hardening` does the
+    /// host this project can build, and names #242. `mac-hardening` does the
     /// same only where a MAC system is detected at all; on a host with none,
     /// which is every container this project builds, it emits no row rather
     /// than an unverifiable one.

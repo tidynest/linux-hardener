@@ -125,7 +125,7 @@ symbols to silence them. Keep the error count at zero.
   `if let Some(a) = x && let Some(b) = a.y()` rather than one `if let` inside
   another. The workspace is on edition 2024 and the codebase uses this
   throughout
-- Maintain >90% test coverage for new code
+- New code ships with tests that fail when it is broken
 
 ### Naming Conventions
 
@@ -205,8 +205,9 @@ from a body mentioning security.
 **Scope** names the area you touched and is not drawn from a fixed list.
 The ones the history uses most are `ui`, `suite`, `cli`, `core`, `common`,
 `state`, `config`, `compliance`, `scheduler`, `desktop`, `release`, `packaging`,
-`containers`, a plugin name (`ssh`, `pam`, `kernel`, `firewall`, `permissions`,
-`services`, `audit`, `mac`), or a document (`readme`, `changelog`, `guide`).
+`containers`, `rollback`, a plugin name (`ssh`, `pam`, `kernel`, `firewall`,
+`permissions`, `services`, `audit`, `mac`, `updates`), or a document (`readme`,
+`changelog`, `guide`).
 Pick the narrowest one that is true.
 
 Examples:
@@ -272,8 +273,8 @@ open an issue with the **Propose a baseline change** form. It asks for:
 
 A stricter value for a setting already in the kernel, SSH, PAM, file-permission
 or firewall tables needs no proposal: `directives` sets it today. Switching a
-check off is not stricter, although for faillock `deny`, `PASS_MAX_DAYS` and
-`ClientAliveCountMax` the code ranks it so; the page lists those as a defect.
+check off is not stricter, although for `ClientAliveCountMax` the code still
+ranks it so; the page lists that as a defect.
 The SSH algorithm lists, the services list, the audit rules and any setting not
 in the tables can only change in the code. There is no written rule yet for choosing
 between guides that disagree, so a proposal should say why its value is better
@@ -340,8 +341,10 @@ sudo cargo test --workspace -- --ignored
 
 Most ignored tests want `SSH_TEST_HOST` pointing at a booted container
 (`scripts/containers/boot-ssh-test-container.sh`); the rest need root because
-they modify real system configuration. Without the fixture they are skipped, not
-failed.
+they modify real system configuration. Without the fixture the SSH ones fail
+with `SSH_TEST_HOST not set` rather than passing on nothing. Run as root,
+`cargo test` leaves root-owned files in the target directory, which is why CI's
+root job gives it a `CARGO_TARGET_DIR` of its own.
 
 `hardener-cli` is a binary crate, so use `cargo test -p hardener-cli` rather
 than `--lib`, which selects nothing there.
@@ -355,7 +358,7 @@ different name. The full suite is the only complete answer.
 - Unit tests go in the same file as the code
 - Integration tests go in `tests/` directories
 - Use descriptive test names: `test_kernel_plugin_scan_detects_insecure_aslr`
-- Use `#[tokio::test]` for async tests; the plugin `scan`/`apply`/`rollback`/`validate` methods are async, while pure helper tests stay synchronous `#[test]`
+- Use `#[tokio::test]` for async tests; the plugin `scan`, `apply`, `reload_after_rollback`, `divergences_after_rollback` and `validate` methods are async, while pure helper tests stay synchronous `#[test]`
 
 ## Project Structure
 

@@ -3,7 +3,7 @@
 # TAURI DESKTOP GUI TEST INNER SCRIPT: Runs INSIDE Arch nspawn container
 # =============================================================================
 # Tests the actual Tauri binary with Xvfb + xdotool. Real IPC, real backend.
-# Only commands that don't need pkexec are tested (5 of 7).
+# Only actions that don't need pkexec are driven: T-TAURI-01..13.
 #
 # Usage (called by run-tauri-gui-tests.sh):
 #   /bin/bash /project/scripts/test/gui/tauri-gui-test-inner.sh

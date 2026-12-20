@@ -21,9 +21,13 @@ reads the baseline tables in the plugins, and `validate_all.py`, which the pull
 request checklist in CONTRIBUTING.md asks for, fails when a default, a
 comparison or a severity changes without its row here, when a check is added
 or removed without one, and when a plugin gains a table of values the script
-does not read yet. CI does not run it. What the guides say cannot be checked
-that way, so every guide is quoted with its version and the date it was read,
-listed under [Sources](#sources).
+does not read yet. CI does not run it. Two tables are outside it, so a change
+to either needs its rows checked by hand: the [pam_passwdqc](#pam_passwdqc)
+rows, which `rows()` in `pam/passwdqc.rs` builds inside a function, and the
+[patch latency](#patch-latency) limits, which are single constants rather than
+a table. What the guides say cannot be checked that way, so every guide is
+quoted with its version and the date it was read, listed under
+[Sources](#sources).
 
 ---
 
@@ -156,12 +160,14 @@ than which value is chosen:
 
 ## How the baseline fits with the rest of the tool
 
-**The values are the same on every distribution.** The plugins do not depend on
-the distribution-detection crate, so nothing on this page changes with the
+**The values are the same on every distribution.** Only the patch latency
+plugin uses the distribution-detection crate, and it uses it to choose where it
+looks rather than what it requires, so nothing on this page changes with the
 distribution. What does change is where a value is written and whether it can
 be: openSUSE keeps its vendor files under `/usr/etc`, Arch builds shadow without
-a minimum password age, and the cracklib dictionary sits in a different place on
-Debian. The tables note these where they matter.
+a minimum password age, Gentoo's PAM stack loads pam_passwdqc in place of
+pam_pwquality by default, and the cracklib dictionary sits in a different place
+on Debian. The tables note these where they matter.
 
 **A compliance profile changes identifiers, never values.** `--profile`, and the
 RHEL 10 profile chosen automatically on RHEL 10 family hosts, translate the
@@ -515,8 +521,11 @@ its own table under [Password hashing](#password-hashing).
 The `pwquality.conf` values take effect only when `pam_pwquality` is in the PAM
 stack, and the `faillock.conf` and `pwhistory.conf` values only when their
 modules are. Where a module is missing, the plugin reports the setting as not
-enforced rather than writing a value nothing reads. The same goes for
-`PASS_MIN_DAYS` on Arch, whose shadow build has no minimum password age. The
+enforced. `apply` still writes the file and fails the run, unless a `not
+enforced` exception accepts the absence (see
+[configuration.md](configuration.md#pam-password-policy)). `PASS_MIN_DAYS` on
+Arch, whose shadow build has no minimum password age, is reported as not
+enforced too. The
 table in the code is `PAM_DIRECTIVES` in
 `crates/hardener-plugins/src/pam/mod.rs`.
 
@@ -851,7 +860,7 @@ issue, and include:
    for your value, with a link. A primary source (the benchmark, the standard,
    the upstream project) carries more weight than an article about it.
 3. **What it changes on each validated distribution:** Arch, Debian, Ubuntu,
-   Fedora, RHEL or Rocky, and openSUSE. Whether each one ships the setting,
+   Fedora, RHEL or Rocky, openSUSE and Gentoo. Whether each one ships the setting,
    where it lives, and whether a vendor layer gets in the way.
 4. **What could break.** Who could be locked out, what could stop working, and
    whether `hardener rollback` puts it right.

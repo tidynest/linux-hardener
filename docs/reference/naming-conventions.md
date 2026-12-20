@@ -339,7 +339,7 @@ tests/kernel-tests.rs      # Wrong separator
 hardener-types          # WASM-compatible shared type definitions
 hardener-core           # Core engine and traits
 hardener-common         # Shared utilities and error types
-hardener-distro         # Distribution detection and adaptation
+hardener-distro         # Distribution detection and family mapping
 hardener-plugins        # Security plugin implementations
 hardener-state          # State management (checkpoints, audit)
 hardener-compliance     # Compliance framework mapping (pdf feature)
@@ -448,7 +448,7 @@ pub struct ServicesPlugin { }    // Missing "Hardening" (inconsistent)
 ```rust
 // Pattern: "<domain>-hardening" or "<domain>-<function>" (kebab-case)
 
-// ✅ GOOD (All 8 implemented plugin IDs):
+// ✅ GOOD (All 9 implemented plugin IDs):
 PluginId::new("kernel-hardening")
 PluginId::new("ssh-hardening")
 PluginId::new("firewall-hardening")
@@ -457,6 +457,7 @@ PluginId::new("service-minimisation")  // British spelling, descriptive function
 PluginId::new("audit-hardening")
 PluginId::new("permissions-hardening")
 PluginId::new("mac-hardening")
+PluginId::new("updates-latency")       // Names the function, like service-minimisation
 
 // ❌ BAD:
 PluginId::new("kernel")           // Too generic, missing suffix
@@ -471,7 +472,7 @@ PluginId::new("service_hardening") // Wrong case (use kebab-case, not snake_case
 - `"audit"` alone could mean audit logging or audit rule hardening
 - `"mac"` alone could refer to MAC addresses (network) or Mandatory Access Control (security)
 - Hyphenated suffixes follow kebab-case convention for identifiers
-- All 8 plugin IDs use the `-hardening` suffix except `service-minimisation`, which is the sole exception: it uses British spelling and describes the specific function rather than appending `-hardening`
+- All 9 plugin IDs use the `-hardening` suffix except two that name their function rather than appending `-hardening`: `service-minimisation`, in British spelling, and `updates-latency`
 
 **Backend/Adapter Structs**:
 ```rust
@@ -765,7 +766,7 @@ fn get_rules() { }                 // Too generic (which rules? where from?)
 **Local Variables**:
 ```rust
 // ✅ GOOD:
-let plugin_id = PluginId::new("kernel");
+let plugin_id = PluginId::new("kernel-hardening");
 let checkpoint_manager = CheckpointManager::new(pool);
 let scan_result = plugin.scan(&context)?;
 let distro_name = distribution.distro_name.clone();
@@ -1004,6 +1005,7 @@ pub struct ScanResult {
     pub scan_unchecked: Vec<UncheckedCheck>,
     pub scan_duration_us: u64,
     pub scan_error: Option<String>,
+    pub scan_skipped: Option<SkipReason>,
 }
 
 // ❌ BAD: Ambiguous field names without prefixes
@@ -1268,6 +1270,7 @@ pub struct ScanResult {
     pub scan_unchecked: Vec<UncheckedCheck>,
     pub scan_duration_us: u64,
     pub scan_error: Option<String>,
+    pub scan_skipped: Option<SkipReason>,
 }
 
 // Methods:
@@ -1278,6 +1281,7 @@ impl HardeningPlugin for KernelHardeningPlugin {
     async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult> { }
     fn reloads_for_path(&self, path: &Path) -> bool { }
     async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { }
+    async fn divergences_after_rollback(&self, ctx: &Context, restored: &[PathBuf]) -> Vec<RollbackDivergence> { }
     async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport> { }
 }
 
@@ -1391,6 +1395,7 @@ impl AuditLogger {
     pub async fn log_action(&self, action_type: ActionType, user: &str, target: &str) -> Result<()> { }
     pub async fn log_failure(&self, action_type: ActionType, user: &str, target: &str, error: &str) -> Result<()> { }
     pub async fn verify_integrity(log_path: &str) -> Result<bool> { }
+    pub async fn verify_chain(log_path: &str) -> Result<ChainReport> { }
     pub async fn query(log_path: &str, filter: QueryFilter) -> Result<Vec<AuditEntry>> { }
 }
 
@@ -1427,9 +1432,11 @@ pub struct Rule {
 impl FirewallBackend for FirewalldBackend {
     fn backend_name(&self) -> &str { }
     fn systemd_unit(&self) -> &'static str { }
+    async fn checkpoint_paths(&self, ctx: &Context) -> Result<Vec<String>> { }
     async fn detect(&self, ctx: &Context) -> Result<bool> { }
     async fn is_enabled(&self, ctx: &Context) -> Result<()> { }
     async fn enable(&self, ctx: &Context) -> Result<()> { }
+    async fn reload(&self, ctx: &Context) -> Result<()> { }
     async fn apply_rules(&self, ctx: &Context, rules: &[Rule]) -> Result<Vec<Change>> { }
     fn get_default_rules(&self) -> Vec<Rule> { }
 }
@@ -1525,6 +1532,8 @@ pub struct HardenerConfig {
     pub mac: PluginConfig,
     pub permissions: PluginConfig,
     pub services: PluginConfig,
+    pub updates: PluginConfig,
+    pub compliance: ComplianceConfig,
 }
 
 // Global Config (non-plugin settings):
@@ -1683,7 +1692,7 @@ impl Daemon {
     async fn signal_handler(shutdown_tx: broadcast::Sender<()>) { }
     async fn execute_scan(runner: Arc<ScanRunner>, plugin_manager: Arc<PluginManager>,
                           ctx: Arc<Context>, scan_in_progress: Arc<AtomicBool>) { }
-    async fn shutdown_scheduler(&mut self) -> Result<()> { }
+    async fn shutdown_scheduler(&mut self, joined: Result<(), JoinError>) -> Result<()> { }
 }
 
 impl ScanRunner {
@@ -1837,7 +1846,7 @@ When naming any identifier in this project, verify:
 
 ---
 
-## Recent Additions
+## Additions, November and December 2025
 
 ### 2025-12-05 (GUI Styling)
 
