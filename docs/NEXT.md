@@ -503,7 +503,7 @@ See `docs/plans/archive/2026-02-24-gui-cli-parity.md`: all 6 phases complete.
 - **Multi-Distribution Support**: Debian, Red Hat, Arch, SUSE and Gentoo
   families, seven distributions tested
 - **Current Version**: 1.11.1 (code, tag and packaging; the AUR package
-  still carries 1.11.0). **No count here**,
+  followed on 2026-12-20). **No count here**,
   per this file's own opening rule: the pair read "189 commits, 178 excluding
   merges" from 2026-08-02 and measured 819 and 778 on 2026-08-18. Read whatever
   has accumulated since the tag with
