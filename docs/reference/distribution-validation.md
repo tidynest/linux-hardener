@@ -246,7 +246,7 @@ gap on the other three; both are recorded on issue #48.
 > refusal through the failure count so a short run cannot read as a pass in
 > `test-results/summary.txt`.
 
-> **Why passed plus failed does not reach the recorded total.** Two of the 149
+> **Why passed plus failed does not reach the recorded total.** Two of the 159
 > recorded checks are section 23 rows that are recorded and then skipped: the ssh
 > plugin's apply has nothing to do on a host sections 13 to 15 have already
 > hardened, so it takes no checkpoint, and with no checkpoint of its own there is
@@ -644,11 +644,11 @@ incomparable with the other's.
 
 ---
 
-## Test Categories (28 Sections, 149 Checks)
+## Test Categories (29 Sections, 159 Checks)
 
 Counts are what each section declares for an `--apply --booted` run inside a
 container, from `suite_section_sizes` in `scripts/test/full-test-suite.sh`. They
-sum to 149. Sections run in the order listed, which is not numeric order:
+sum to 159. Sections run in the order listed, which is not numeric order:
 19 runs last, and 12A and 12B run first inside the apply block.
 
 | Section | Name | Checks | Description |
