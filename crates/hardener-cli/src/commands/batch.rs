@@ -1630,6 +1630,7 @@ async fn apply_one(
                     status: ApplyStatus::Failed {
                         error: e.to_string(),
                     },
+                    login_check: None,
                 };
             }
         };
@@ -1639,6 +1640,7 @@ async fn apply_one(
             name: profile.name,
             target,
             status: ApplyStatus::Failed { error },
+            login_check: None,
         };
     }
     let result = super::apply::apply_host(
@@ -1656,6 +1658,7 @@ async fn apply_one(
         name: profile.name,
         target,
         status: status_from_result(execute, &result),
+        login_check: None,
     }
 }
 
@@ -1936,6 +1939,7 @@ pub async fn run_apply(opts: BatchApplyOptions) -> anyhow::Result<()> {
             status: ApplyStatus::Failed {
                 error: "apply task did not complete".to_string(),
             },
+            login_check: None,
         },
         move |profile| {
             let plugin_ids = plugin_ids.clone();

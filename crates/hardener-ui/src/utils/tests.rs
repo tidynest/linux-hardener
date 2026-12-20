@@ -1059,6 +1059,7 @@ fn apply_out(status: ApplyStatus) -> FleetApplyOutcome {
         name: "web-01".to_string(),
         target: "root@web-01:22".to_string(),
         status,
+        login_check: None,
     }
 }
 fn rollback_out(status: RollbackStatus) -> FleetRollbackOutcome {

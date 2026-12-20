@@ -1230,6 +1230,7 @@
               : execute
                 ? { state: 'applied', ok: 2, failed: 1 }
                 : { state: 'validated', plugins: 2, would_change: 5, compliant: 3, failed: 0 },
+          login_check: execute && name !== 'db-01' ? { state: 'verified' } : undefined,
         }));
       }
 

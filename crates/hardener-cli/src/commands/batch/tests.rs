@@ -367,6 +367,7 @@ fn eyeball_render_all_verbs() {
         name: name.into(),
         target: format!("root@{name}:22"),
         status,
+        login_check: None,
     };
     let apply = render_apply_text(&[
         mk(
@@ -1885,6 +1886,7 @@ fn apply_exit_code_precedence() {
         name: "h".into(),
         target: "h".into(),
         status,
+        login_check: None,
     };
     assert_eq!(
         apply_exit_code(&[mk(ApplyStatus::Applied {
@@ -1942,6 +1944,7 @@ fn render_apply_text_sections_and_summary() {
         name: name.into(),
         target: format!("root@{name}:22"),
         status,
+        login_check: None,
     };
     let text = render_apply_text(&[
         mk(
@@ -1998,6 +2001,7 @@ fn render_apply_text_validation_states() {
         name: name.into(),
         target: format!("root@{name}:22"),
         status,
+        login_check: None,
     };
     let text = render_apply_text(&[
         mk(
@@ -2054,6 +2058,7 @@ fn the_apply_text_names_failing_plugins_and_stays_quiet_otherwise() {
         name: name.into(),
         target: format!("root@{name}:22"),
         status,
+        login_check: None,
     };
     let row = |plugin: &str, success: bool, error: Option<&str>| PluginOutcome {
         plugin: PluginId::new(plugin),
@@ -2126,6 +2131,7 @@ fn render_apply_json_has_state_tags() {
                 error: None,
             }],
         },
+        login_check: None,
     }]);
     assert!(
         out.contains("\"state\": \"applied\""),

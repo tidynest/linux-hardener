@@ -1654,6 +1654,36 @@ pub struct ApplyOutcome {
     pub name: String,
     pub target: String,
     pub status: ApplyStatus,
+    /// Whether a fresh SSH login to this host worked after the apply. `None`
+    /// where the check had no reason to run: A dry run, or an apply that
+    /// touched neither SSH nor the firewall. Absent from payloads written
+    /// before the check existed, which still read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_check: Option<LoginCheck>,
+}
+
+/// What a fresh SSH login, made after an apply, says about the next login.
+///
+/// The session that ran the apply survives it, because sshd keeps existing
+/// connections across a restart and the firewall keeps established traffic.
+/// This records whether a new one gets in.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LoginCheck {
+    /// A new login ran a command.
+    Verified,
+    /// ssh's own log shows the key accepted with a password or second factor
+    /// still to come, which a login that cannot answer prompts cannot test.
+    KeyStepOnly,
+    /// The check could not decide, for example because the host offers this
+    /// account no key login, or because a login made before the apply failed
+    /// too. A warning, never a pass.
+    NotVerified { reason: String },
+    /// A login that worked before the apply no longer does.
+    Failed { reason: String },
+    /// A local apply changed SSH or the firewall, and there is no target to
+    /// log in to.
+    NotVerifiedLocal,
 }
 
 /// Result of applying (or validating) one host.
