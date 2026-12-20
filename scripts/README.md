@@ -1294,8 +1294,8 @@ sudo ./scripts/test/full-test-suite.sh
 sudo ./scripts/test/full-test-suite.sh --apply
 ```
 
-**What It Tests** (28 test sections, 149 individual tests on a booted container
-under `--apply`, 143 unbooted, 109 without `--apply`):
+**What It Tests** (29 test sections, 159 individual tests on a booted container
+under `--apply`, 153 unbooted, 117 without `--apply`):
 
 | Section | Tests |
 |---------|-------|
@@ -1303,7 +1303,8 @@ under `--apply`, 143 unbooted, 109 without `--apply`):
 | 2. Scan All Plugins | Individual scan for the 8 plugins in the suite's table. `updates-latency` is not in it yet and is reached only by the full scan |
 | 3. Scan Filters | All 5 severity levels, --audit, --exit-code |
 | 4. Scan Output Formats | text and json rendered; csv and html refused at the parse |
-| 5. Reports All Frameworks | cis, stig, nist, pcidss, hipaa, gdpr, iso27001 |
+| 5. Reports All Frameworks | cis, stig, nist, pcidss, hipaa, gdpr, iso27001, soc2, 800-171, fedramp |
+| 5A. Report Profile Labels | The STIG and CIS headings name the identifier scheme the host is scored against: Rocky 10's own profiles on `rhel`, the RHEL 8 baseline IDs on the others |
 | 6. Reports All Scenarios | server, workstation, government, healthcare, financial, gdpr, all |
 | 7. Report Output Formats | text, json, csv, html, pdf (generates PDFs for all frameworks) |
 | 8. Dry-Run All Plugins | --dry-run for the 8 plugins in the suite's table |
@@ -1335,7 +1336,7 @@ under `--apply`, 143 unbooted, 109 without `--apply`):
 
 **Test Modes**:
 
-The `--apply` flag gates destructive tests (sections 12A, 12B, 13-16 and 23). Without it, those sections are skipped. **Section 19 is not gated**: `test_post_scan_verify` is called after both `DO_APPLY` blocks close, so it runs last on every run. Container-mode auto-detection skips 6 environment-dependent tests inside `systemd-nspawn`, and an unbooted container skips section 12B as well. A booted `--apply` run skips 8 in total: the other two are section 23's rollback rows for a plugin whose apply took no checkpoint, and unlike the first six those two are counted as checks before being skipped, which is why 147 passed and 0 failed does not add up to the declared 149. The row establishing that the plugin took no checkpoint is a pass rather than a third skip: `apply_real_change_count` reads the apply's own change list, so a no-op is confirmed rather than assumed, and an apply that changed the host while recording no checkpoint fails there instead of being reported as having nothing to do.
+The `--apply` flag gates destructive tests (sections 12A, 12B, 13-16 and 23). Without it, those sections are skipped. **Section 19 is not gated**: `test_post_scan_verify` is called after both `DO_APPLY` blocks close, so it runs last on every run. Container-mode auto-detection skips 6 environment-dependent tests inside `systemd-nspawn`, and an unbooted container skips section 12B as well. A booted `--apply` run skips 8 in total: the other two are section 23's rollback rows for a plugin whose apply took no checkpoint, and unlike the first six those two are counted as checks before being skipped, which is why 157 passed and 0 failed does not add up to the declared 159. The row establishing that the plugin took no checkpoint is a pass rather than a third skip: `apply_real_change_count` reads the apply's own change list, so a no-op is confirmed rather than assumed, and an apply that changed the host while recording no checkpoint fails there instead of being reported as having nothing to do.
 
 `--apply` hardens every container it touches, and nothing in the suite undoes the audit apply section 15 performs. Recreate the container before each `--apply` run (`sudo ./scripts/containers/create-container.sh <distro>`), or sections 12A and 12B will report their precondition broken and the run will end red.
 

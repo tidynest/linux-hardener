@@ -268,7 +268,7 @@ That was the last failing test in the container suites.
 
 Those totals are a record of that run and not the size of a run today: sections
 12A and 12B did not exist on 2026-07-30 and section 23 has since grown. A booted
-`--apply` run now declares 149 checks, and the suite refuses a run that records
+`--apply` run now declares 159 checks, and the suite refuses a run that records
 any other number. See "The size of a run is declared" below.
 
 ---

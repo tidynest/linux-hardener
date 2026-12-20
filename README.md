@@ -215,7 +215,7 @@ passwords are hashed is part of the baseline too
 | Gentoo, systemd profile | Portage | systemd | validated on the 2.18 stage3; OpenRC is not supported yet |
 
 **Validated** means a dated end-to-end run against a container of that
-distribution, 149 checks, recorded in
+distribution, 159 checks as of 2026-12-20, recorded in
 [distribution-validation.md](docs/reference/distribution-validation.md). Ubuntu
 joined that list on 2026-08-07, when its container ran the cross-distro suite
 under `--apply --booted` and the differential suite, both passing. Its
