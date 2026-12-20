@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-common"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-core"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -531,7 +531,6 @@ dependencies = [
  "hardener-common",
  "hardener-state",
  "hardener-types",
- "hostname",
  "nix",
  "openssh",
  "petgraph",
@@ -540,6 +539,14 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
+]
+
+[[package]]
+name = "hardener-distro"
+version = "1.11.0"
+dependencies = [
+ "hardener-common",
+ "serde",
 ]
 
 [[package]]
@@ -554,11 +561,12 @@ dependencies = [
 
 [[package]]
 name = "hardener-plugins"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "async-trait",
  "hardener-common",
  "hardener-core",
+ "hardener-distro",
  "hardener-types",
  "nix",
  "tokio",
@@ -567,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-state"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "ed25519-dalek",
  "hardener-common",
@@ -585,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-types"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "jiff",
  "serde",
@@ -654,17 +662,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest",
-]
-
-[[package]]
-name = "hostname"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "617aaa3557aef3810a6369d0a99fac8a080891b68bd9f9812a1eeda0c0730cbd"
-dependencies = [
- "cfg-if",
- "libc",
- "windows-link 0.2.1",
 ]
 
 [[package]]
