@@ -462,7 +462,7 @@ container, as root, by hand.
 | `ssh-hardening` | Yes. `sshd -T` answers for it, which this project's parser cannot satisfy by agreeing with this project's writer. The best-evidenced plugin in the tree, with one thing about it that no test pins: the crypto allow-lists are intersected with `ssh -Q` at runtime, so which ciphers, key exchanges and MACs your host ends up offering follows its own OpenSSH build and is fixed by nothing here. |
 | `permissions-hardening` | Yes, for modes. `stat` is asked about nine paths. Ownership and ACLs are read back by nothing. |
 | `firewall-hardening` | Yes, for nftables only. Three rows against `nft list ruleset` in the fixture container from `scripts/containers/nftables-fixture.sh`. The firewalld and ufw backends have mock evidence only. |
-| `pam-hardening` | Partly. `chage` and `passwd -S` answer for password ageing, and libpwquality's own `pwscore` answers for password strength. **No probe password ever reaches the live PAM stack**, so the path from a real authentication attempt through PAM to a refusal is tested nowhere. The apply is also narrower than the name suggests: it writes `/etc/security/*.conf` and `/etc/login.defs`, and it refuses by design to edit `/etc/pam.d/*`, because a malformed edit to the authentication stack can lock every user out. Where a directive is set inline in that stack it overrides the file the apply may write, so the plugin reports the manual edit you must make and marks the run unsuccessful rather than making it for you. The password hashing check (#191) has less behind it than ageing does. The differential suite compares no hashing verdict of the tool's with anything: its only hashing assertion is that the scheme `crypt` writes for a probe account is not weaker after an apply than before, which shows the apply did not weaken the algorithm, not that the scan judged it correctly. Nothing reads the cost back either, although a yescrypt hash carries its cost in its setting string; the cost the tool reports is worked out from configuration and from the host probe. The probe's binary checks were measured on Ubuntu 24.04's real PAM 1.5.3 and libcrypt.so.1 and on Ubuntu 26.04's PAM 1.7.0 binary; the libcrypt.so.2 layout of Fedora, RHEL and Arch is exercised only against fixture trees shaped on their package specifications. RHEL 9's shadow is known to lack yescrypt from its package build flags rather than from a run, and FIPS mode has not been tried on a host booted into it. The order the stack files are looked for in (`/etc/pam.d`, then `/usr/lib/pam.d`, then `/usr/etc/pam.d`) follows Linux-PAM 1.7.3's source and is exercised by mocks only, and the `newusers` service is read because shadow's source sets passwords through it, not because a run showed it. |
+| `pam-hardening` | Partly. `chage` and `passwd -S` answer for password ageing, and libpwquality's own `pwscore` answers for password strength. **On a pwquality host no probe password reaches the live PAM stack.** On a host that loads pam_passwdqc instead, as Gentoo does, one does: the differential suite changes a probe account's password with `chpasswd`, which runs the stack's password-change path, and requires a weak password refused and a strong one accepted. That ran on Gentoo on 2026-12-20. A login attempt through PAM to a refusal is still tested nowhere. The apply is also narrower than the name suggests: it writes `/etc/security/*.conf` and `/etc/login.defs`, and it refuses by design to edit `/etc/pam.d/*`, because a malformed edit to the authentication stack can lock every user out. Where a directive is set inline in that stack it overrides the file the apply may write, so the plugin reports the manual edit you must make and marks the run unsuccessful rather than making it for you. The password hashing check (#191) has less behind it than ageing does. The differential suite compares no hashing verdict of the tool's with anything: its only hashing assertion is that the scheme `crypt` writes for a probe account is not weaker after an apply than before, which shows the apply did not weaken the algorithm, not that the scan judged it correctly. Nothing reads the cost back either, although a yescrypt hash carries its cost in its setting string; the cost the tool reports is worked out from configuration and from the host probe. The probe's binary checks were measured on Ubuntu 24.04's real PAM 1.5.3 and libcrypt.so.1 and on Ubuntu 26.04's PAM 1.7.0 binary; the libcrypt.so.2 layout of Fedora, RHEL and Arch is exercised only against fixture trees shaped on their package specifications. RHEL 9's shadow is known to lack yescrypt from its package build flags rather than from a run, and FIPS mode has not been tried on a host booted into it. The order the stack files are looked for in (`/etc/pam.d`, then `/usr/lib/pam.d`, then `/usr/etc/pam.d`) follows Linux-PAM 1.7.3's source and is exercised by mocks only, and the `newusers` service is read because shadow's source sets passwords through it, not because a run showed it. |
 | `kernel-hardening` | Only in a container holding its own network namespace, and only for 11 of the 18 parameters the plugin manages. A boot is not part of the requirement: this cell said "a booted container" until 2026-08-09, and `--private-network` under `--pipe` was measured sufficient (#137). |
 | `service-minimisation` | Only in a booted container, because `systemctl` needs systemd as PID 1. |
 | `audit-hardening` | **No.** See below. |
@@ -624,10 +624,12 @@ result and every per-distribution difference is in
 [distribution-validation.md](distribution-validation.md). Four families, not
 five: Fedora and Rocky are both RedHat. `DistroFamily` in
 `crates/hardener-distro/src/lib.rs` has a fifth variant, Gentoo, added on
-2026-12-20 for the updates plugin. On Gentoo only the cross-distribution
-suite has run, on 2026-12-20: read-only, 117 passed, and under `--apply
---booted`, 159 declared, 157 passed, 0 failed and the same 8 skips as the
-other six. The differential, GUI and package suites have not.
+2026-12-20 for the updates plugin. Two suites have run on Gentoo, on
+2026-12-20. The cross-distribution suite passed read-only, 117 of 117, and
+under `--apply --booted`, 159 declared, 157 passed, 0 failed and the same 8
+skips as the other six. The differential suite, booted, passed 98 of 98 with
+10 rows unaskable, the same ten Arch declares. The GUI and package suites have
+not run there.
 
 **Twenty distribution identifiers are accepted, and six distributions have
 been run.** `Distribution::map_to_family` in
@@ -649,7 +651,8 @@ Mint, Pop!\_OS, elementary, RHEL proper, CentOS, AlmaLinux, Oracle Linux,
 Manjaro, EndeavourOS, Garuda, openSUSE Tumbleweed and SLES are still accepted on
 family routing alone, and so is whichever of `opensuse` and `opensuse-leap` the
 Leap container does not present, both being in the allowlist, and so is
-`gentoo`, which has run the cross-distribution suite and no other. That is
+`gentoo`, which has run the cross-distribution and differential suites and
+not the GUI or package ones. That is
 thirteen identifiers no suite has ever run, the six every suite has, and
 Gentoo between them.
 
