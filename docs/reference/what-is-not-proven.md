@@ -631,26 +631,31 @@ eight in a booted run.
 
 ## Will it behave the same on my distribution, my hardware and my kernel?
 
-**Six distributions have been run end to end, across four families.** They are
-Arch rolling, Debian 13 "Trixie", Ubuntu 24.04 LTS "Noble", Fedora 44, Rocky
-Linux 10 and openSUSE Leap 16.0, all built by
-`scripts/containers/create-container.sh`, and the last full cross-distribution
-run was 2026-08-14 with the containers recreated first, all six VALIDATED at
-149 declared, 147 passed, 0 failed and 8 skipped. Every
+**Seven distributions have been run end to end, across five families.** They
+are Arch rolling, Debian 13 "Trixie", Ubuntu 24.04 LTS "Noble", Fedora 44,
+Rocky Linux 10, openSUSE Leap 16.0 and Gentoo 2.18 on its systemd stage3, all
+built by `scripts/containers/create-container.sh`. The last full
+cross-distribution run was 2026-12-20 with the containers recreated first: 159
+declared, 157 passed, 0 failed and 8 skipped on six of them. On Rocky two audit
+rollback rows failed once and passed in three reruns, a race whose cause is
+not shown. Every
 result and every per-distribution difference is in
-[distribution-validation.md](distribution-validation.md). Four families, not
-five: Fedora and Rocky are both RedHat. `DistroFamily` in
-`crates/hardener-distro/src/lib.rs` has a fifth variant, Gentoo, added on
-2026-12-20 for the updates plugin. Every suite has run on Gentoo, on
-2026-12-20. The cross-distribution suite passed read-only, 117 of 117, and
-under `--apply --booted`, 159 declared, 157 passed, 0 failed and the same 8
-skips as the other six. The differential suite, booted, passed 98 of 98 with
+[distribution-validation.md](distribution-validation.md). Five families, not
+seven: Ubuntu takes the Debian family, and Fedora and Rocky are both RedHat.
+Gentoo is the fifth `DistroFamily` variant in
+`crates/hardener-distro/src/lib.rs`, added on 2026-12-20 for the updates
+plugin, and it joined `DISTRO_ORDER` the same day, after every suite had
+passed on it alone. The cross-distribution suite passed read-only, 117 of 117,
+and under `--apply --booted`, 159 declared, 157 passed, 0 failed and the same 8
+skips as the others. The differential suite, booted, passed 98 of 98 with
 10 rows unaskable, the same ten Arch declares. The GUI suite passed 187 of 187
 on Playwright's own Chromium, since Gentoo has no prebuilt one. The package
-suite passed 30 of 31 under `--apply`, the skip being the desktop binary, which
-was not built, as in the last run on the other six.
+suite passed 30 of 31 under `--apply`, where the other six pass 29. All seven
+skip the desktop binary, which was not built, and the other six also skip the
+man page check, their images shipping no `man`. This paragraph said Gentoo's
+one skip was the same as theirs until 2026-12-20.
 
-**Twenty distribution identifiers are accepted, and six distributions have
+**Twenty distribution identifiers are accepted, and seven distributions have
 been run.** `Distribution::map_to_family` in
 `crates/hardener-distro/src/lib.rs` matches an allowlist of twenty
 `/etc/os-release` `ID` values and returns `UnsupportedDistro` for anything else.
@@ -669,10 +674,9 @@ dated result in [distribution-validation.md](distribution-validation.md). Linux
 Mint, Pop!\_OS, elementary, RHEL proper, CentOS, AlmaLinux, Oracle Linux,
 Manjaro, EndeavourOS, Garuda, openSUSE Tumbleweed and SLES are still accepted on
 family routing alone, and so is whichever of `opensuse` and `opensuse-leap` the
-Leap container does not present, both being in the allowlist. `gentoo` is
-not among them: every suite has run on it with `--distro gentoo`, though it is
-not yet in their default run. That is thirteen identifiers no suite has ever
-run, the six every default run covers, and Gentoo.
+Leap container does not present, both being in the allowlist. That is
+thirteen identifiers no suite has ever run, and the seven every default run
+covers.
 
 **No hardware variation is covered and no kernel variation is covered.** Every
 container is `systemd-nspawn`, which shares the host's kernel, so six

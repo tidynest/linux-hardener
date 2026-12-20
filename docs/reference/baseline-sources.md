@@ -607,7 +607,8 @@ the same two policies in passwdqc's settings; no benchmark names passwdqc.
 finding that fails the CIS, DISA STIG and PCI DSS controls of the four
 credits, as on a pwquality host. `maxrepeat` is reported unchecked, since
 passwdqc has no such setting. Measured with `pwqcheck` from passwdqc 2.1.0 in
-`gentoo/stage3` on 2026-12-19; Gentoo is not a tested distribution.
+`gentoo/stage3` on 2026-12-19. Gentoo has been a tested distribution since
+2026-12-20.
 
 ### Password hashing
 

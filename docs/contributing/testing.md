@@ -114,7 +114,7 @@ table reconciled with one test in the wrong bucket.
 
 All root-level and destructive tests run inside `systemd-nspawn` containers, never on the host. Each script creates a minimal container under `/var/lib/machines/`.
 
-All six containers are created by one script, `create-container.sh`, which takes the distro as its first argument:
+All seven test containers, and the `arch-nftables` fixture, are created by one script, `create-container.sh`, which takes the distro as its first argument:
 
 ```bash
 sudo ./scripts/containers/create-container.sh arch              # Create container
@@ -130,10 +130,10 @@ sudo ./scripts/containers/create-container.sh arch clean         # Remove contai
 | `fedora` | `hardener-test-fedora` |
 | `rhel` (Rocky Linux, RHEL-compatible) | `hardener-test-rhel` |
 | `opensuse` | `hardener-test-opensuse` |
+| `gentoo` (Gentoo 2.18, the systemd stage3) | `hardener-test-gentoo` |
 | `arch-nftables` (fixture variant, not in `DISTRO_ORDER`) | `hardener-test-nftables` |
-| `gentoo` (systemd stage3, not in `DISTRO_ORDER`; every suite and the cli walk have run on it, with `--distro gentoo`) | `hardener-test-gentoo` |
 
-**The Ubuntu container is the newest entry and is now validated like the rest.**
+**The Ubuntu container was the newest entry until Gentoo joined, and is validated like the rest.**
 It takes the Debian family's code path and the same `debootstrap` bootstrap,
 with `universe` enabled because Ubuntu splits its archive where Debian does not.
 [distribution-validation.md](../reference/distribution-validation.md) records it
@@ -146,6 +146,12 @@ named its own falsification condition in the next sentence: "until a dated
 result appears in distribution-validation.md". The result appeared on 2026-08-07
 and again on 2026-08-14. **A claim that states how to falsify it is only worth
 anything if someone runs the test**, and for nine days nobody did.
+
+**The Gentoo container is the newest.** It is the systemd stage3, exported
+through podman like the dnf images, with its test packages from Gentoo's
+binary host. It joined `DISTRO_ORDER` on 2026-12-20, after each suite had
+passed on it alone, and the readiness run that day passed it in every suite.
+OpenRC, Gentoo's other init, is not tested.
 
 Enabling `sshd`, `auditd` and `bluetooth` is a required step, not a best-effort
 one: if it fails the script reports what the service manager said and refuses to
@@ -370,7 +376,7 @@ expected size of the section, so the two cannot come to disagree about what a
 booted host is.
 
 The fixture it rests on is `bluez`, which `scripts/containers/create-container.sh`
-installs and enables on all six images.
+installs and enables on all seven images.
 
 Seven checks booted, in the same shape as 12A: the precondition, the apply having
 masked the unit, exactly one checkpoint carrying the apply's name, the rollback
@@ -483,7 +489,7 @@ recreate command, so a second `--apply` run in the same container ends red
 instead of quietly proving less:
 
 ```bash
-for d in arch debian ubuntu fedora rhel opensuse; do
+for d in arch debian ubuntu fedora rhel opensuse gentoo; do
     sudo ./scripts/containers/create-container.sh "$d" clean --no-confirm
     sudo ./scripts/containers/create-container.sh "$d" || { echo "CREATE FAILED: $d"; break; }
 done
@@ -1414,7 +1420,7 @@ safe: `apply` on the development host is the one genuinely unrecoverable action
 available here, and a filter that depends on data staying correct is not a
 guard. Read `test-results/cli-walk/host/index.md` first.
 
-### Container walk (all six distributions)
+### Container walk (every distribution in `DISTRO_ORDER`)
 
 ```bash
 sudo --preserve-env=SSH_AUTH_SOCK ./scripts/test/cli-walk/cli-walk-container.sh
@@ -1468,7 +1474,7 @@ cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
 
 ### Reading a walk
 
-Read `test-results/cli-walk/arch/index.md`. The other five captures exist for
+Read `test-results/cli-walk/arch/index.md`. The other six captures exist for
 `diff-pointer.md`, which names every invocation whose output differs from arch
 after paths and timestamps are normalised away. That pointer is a pointer:
 distributions legitimately differ, so a difference is never a failure and it
@@ -1566,11 +1572,11 @@ sudo ./scripts/test/run-cross-distro-tests.sh              # Read-only, all dist
 sudo ./scripts/test/run-cross-distro-tests.sh --apply       # Destructive, all distros
 ```
 
-Iterates through all 6 container types (Arch, Debian, Ubuntu, Fedora, Rocky,
-openSUSE), copies the musl binary into each, and runs the full test suite.
-All six have dated runs, Ubuntu included: 2026-08-07 first, then 2026-08-14 with
-every container recreated beforehand. A result from any of them is a comparison
-rather than a first reading.
+Iterates through all 7 container types (Arch, Debian, Ubuntu, Fedora, Rocky,
+openSUSE, Gentoo), copies the musl binary into each, and runs the full test
+suite. All seven have dated runs. Ubuntu's first was 2026-08-07 and Gentoo's
+2026-12-20, and the latest, 2026-12-20, recreated every container beforehand.
+A result from any of them is a comparison rather than a first reading.
 
 ### Single distribution
 
@@ -1581,6 +1587,7 @@ sudo ./scripts/test/run-cross-distro-tests.sh --distro ubuntu
 sudo ./scripts/test/run-cross-distro-tests.sh --distro fedora
 sudo ./scripts/test/run-cross-distro-tests.sh --distro rhel
 sudo ./scripts/test/run-cross-distro-tests.sh --distro opensuse
+sudo ./scripts/test/run-cross-distro-tests.sh --distro gentoo
 ```
 
 ### Differential suite instead of the full suite

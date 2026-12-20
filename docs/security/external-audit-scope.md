@@ -5,7 +5,7 @@
 `docs/security/archive/2026-02-25-internal-audit/REMEDIATION_TRACKER.md`), which is precisely the right time to buy outside
 eyes.
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 
 ---
 
@@ -140,7 +140,7 @@ security-relevant OSS, a credible funding route given the tool's nature.
 - Verification harnesses: `scripts/test/full-test-suite.sh` and
   `scripts/test/differential-suite.sh`, the latter judging every checked setting
   by asking its real consumer (`sshd -T`, `chage -l`, `stat -c %a`) rather than
-  this project's own parser, driven across the six container distributions by
+  this project's own parser, driven across the seven container distributions by
   `scripts/test/run-cross-distro-tests.sh --differential`
 
 ## Logistics decisions (owner: maintainer)

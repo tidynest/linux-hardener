@@ -50,7 +50,7 @@ body:
     attributes:
       label: Effect on each distribution
       description: >-
-        Arch, Debian, Ubuntu, Fedora, RHEL or Rocky, and openSUSE. Does each one
+        Arch, Debian, Ubuntu, Fedora, RHEL or Rocky, openSUSE and Gentoo. Does each one
         ship the setting, where does it live, and does a vendor layer such as
         openSUSE's /usr/etc get in the way? Say which ones you could not check.
   - type: textarea

@@ -15,7 +15,7 @@
 #   --booted          Boot under systemd rather than --pipe (services, audit,
 #                     firewall need PID 1 to be a service manager)
 #   --differential    Run differential-suite.sh instead of full-test-suite.sh
-#   --distro NAME     Run only one distro (arch|debian|ubuntu|fedora|rhel|opensuse)
+#   --distro NAME     Run only one distro: any key of CONTAINERS in common.sh
 #   --gui             Run GUI tests (Playwright Web UI) after CLI tests
 #   --parallel        Run distros in parallel instead of serially
 #   --jobs N          Max parallel jobs (with --parallel; default: 3)
@@ -113,7 +113,7 @@ Options:
                     Leaves a machine running if interrupted: clear it with
                     'machinectl terminate <container-name>'
   --differential    Run differential-suite.sh instead of full-test-suite.sh
-  --distro NAME     Run only one distro (arch|debian|ubuntu|fedora|rhel|opensuse)
+  --distro NAME     Run only one distro: any key of CONTAINERS in common.sh
   --gui             Run GUI tests (Playwright Web UI) after CLI tests
   --parallel        Run distros in parallel instead of serially, up to --jobs
                     of them at a time

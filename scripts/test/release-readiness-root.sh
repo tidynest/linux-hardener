@@ -95,8 +95,8 @@ Options:
   --only NAME   Run one suite. Valid: ${SUITE_ORDER[*]}
   --help        Show usage
 
-Every suite that runs inside a container destroys and rebuilds all six
-containers first, so --only is safe to use on its own.
+Every suite that runs inside a container destroys and rebuilds every
+container in DISTRO_ORDER first, so --only is safe to use on its own.
 
 Results are written under test-results/release-readiness/. The exit code is
 zero only when every selected suite passed; a suite that could not run is
@@ -223,7 +223,7 @@ preflight_fail() {
 
 check_host_commands() {
     local missing=() command_name
-    for command_name in systemd-nspawn machinectl systemd-run git find stat awk; do
+    for command_name in systemd-nspawn machinectl systemd-run podman git find stat awk; do
         command -v "$command_name" &> /dev/null || missing+=("$command_name")
     done
     if [[ ${#missing[@]} -gt 0 ]]; then
