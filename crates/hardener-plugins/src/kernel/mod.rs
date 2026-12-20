@@ -24,7 +24,10 @@ use hardener_core::{
         UncheckedCheck,
     },
 };
-use std::{path::Path, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 use tracing::{info, warn};
 
 mod divergence;
@@ -1290,7 +1293,11 @@ impl HardeningPlugin for KernelHardeningPlugin {
         path == Path::new("/etc/sysctl.conf") || path.starts_with(SYSCTL_DROPIN_DIR)
     }
 
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         let reload_result = ctx
             .executor()
             .execute_command("sysctl", &["--system"])

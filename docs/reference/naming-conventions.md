@@ -707,7 +707,7 @@ pub fn sysctl(&self, p: &str, v: &str) { }        // Unclear action, abbreviatio
 // ✅ GOOD (Plugin trait methods):
 async fn scan(&self, ctx: &Context, config: &PluginConfig) -> Result<ScanResult> { }
 async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult> { }
-async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> { }
+async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { }
 async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport> { }
 
 // ✅ GOOD (Supporting methods):
@@ -1277,7 +1277,7 @@ impl HardeningPlugin for KernelHardeningPlugin {
     async fn scan(&self, ctx: &Context, config: &PluginConfig) -> Result<ScanResult> { }
     async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult> { }
     fn reloads_for_path(&self, path: &Path) -> bool { }
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> { }
+    async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { }
     async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport> { }
 }
 

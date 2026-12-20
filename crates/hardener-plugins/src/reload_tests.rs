@@ -63,7 +63,11 @@ impl HardeningPlugin for AlphaPlugin {
         path.starts_with("/etc/alpha")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Ok(Some("alpha reloaded".to_string()))
     }
 
@@ -109,7 +113,11 @@ impl HardeningPlugin for BetaPlugin {
         path.starts_with("/etc/beta")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         unimplemented!("beta owns nothing restored in these tests, so this must never run")
     }
 
@@ -153,7 +161,11 @@ impl HardeningPlugin for FailingPlugin {
         path.starts_with("/etc/failing")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Err(HardeningError::Plugin("reload refused".to_string()))
     }
 
@@ -197,7 +209,11 @@ impl HardeningPlugin for SilentPlugin {
         path.starts_with("/etc/silent")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Ok(None)
     }
 
@@ -256,7 +272,11 @@ impl HardeningPlugin for SilentButDivergedPlugin {
         path == Path::new("/etc/diverged.conf")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Ok(None)
     }
 
@@ -322,7 +342,11 @@ impl HardeningPlugin for OrderSensitivePlugin {
         path == Path::new("/etc/order.conf")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         self.reloaded
             .store(true, std::sync::atomic::Ordering::SeqCst);
         Ok(Some("order-sensitive reloaded".to_string()))
@@ -388,7 +412,11 @@ impl HardeningPlugin for SelfScopingPlugin {
         path == Path::new("/etc/scoped.conf")
     }
 
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Ok(None)
     }
 
@@ -428,7 +456,7 @@ async fn the_reload_runs_before_the_divergence_probe() {
     let ctx = Context::with_executor(Arc::new(MockExecutor::new()));
 
     let outcome =
-        reconcile_plugins_after_rollback(&ctx, &registry, &[PathBuf::from("/etc/order.conf")])
+        reconcile_plugins_after_rollback(&ctx, &registry, &[PathBuf::from("/etc/order.conf")], &[])
             .await;
 
     assert_eq!(
@@ -447,9 +475,13 @@ async fn a_plugin_with_nothing_to_reload_is_still_asked_what_diverged() {
     let registry = registry_with_diverged();
     let ctx = Context::with_executor(Arc::new(MockExecutor::new()));
 
-    let outcome =
-        reconcile_plugins_after_rollback(&ctx, &registry, &[PathBuf::from("/etc/diverged.conf")])
-            .await;
+    let outcome = reconcile_plugins_after_rollback(
+        &ctx,
+        &registry,
+        &[PathBuf::from("/etc/diverged.conf")],
+        &[],
+    )
+    .await;
 
     assert!(
         outcome.reloads.is_empty(),
@@ -477,7 +509,7 @@ async fn an_unmatched_plugin_is_still_asked_what_diverged() {
     let ctx = Context::with_executor(Arc::new(MockExecutor::new()));
 
     let outcome =
-        reconcile_plugins_after_rollback(&ctx, &registry, &[PathBuf::from("/etc/other.conf")])
+        reconcile_plugins_after_rollback(&ctx, &registry, &[PathBuf::from("/etc/other.conf")], &[])
             .await;
 
     assert!(
@@ -502,6 +534,7 @@ async fn a_self_scoping_probe_declines_paths_that_are_not_its_own() {
         &ctx,
         &registry_with_self_scoping(),
         &[PathBuf::from("/etc/other.conf")],
+        &[],
     )
     .await;
     assert!(
@@ -513,6 +546,7 @@ async fn a_self_scoping_probe_declines_paths_that_are_not_its_own() {
         &ctx,
         &registry_with_self_scoping(),
         &[PathBuf::from("/etc/scoped.conf")],
+        &[],
     )
     .await;
     assert_eq!(
@@ -528,7 +562,7 @@ async fn the_plugin_owning_a_restored_path_is_reloaded() {
     let registry = registry_with_alpha_and_beta();
     let restored = vec![PathBuf::from("/etc/alpha/config")];
 
-    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored)
+    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored, &[])
         .await
         .reloads;
 
@@ -544,7 +578,7 @@ async fn a_plugin_owning_no_restored_path_is_not_reloaded() {
     let registry = registry_with_alpha_and_beta();
     let restored = vec![PathBuf::from("/etc/alpha/config")];
 
-    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored)
+    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored, &[])
         .await
         .reloads;
 
@@ -568,7 +602,7 @@ async fn a_plugin_matching_three_restored_paths_reloads_once() {
         PathBuf::from("/etc/alpha/three"),
     ];
 
-    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored)
+    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored, &[])
         .await
         .reloads;
 
@@ -584,7 +618,7 @@ async fn a_failing_reload_is_recorded_rather_than_dropped() {
         .expect("failing registers cleanly into an empty registry");
     let restored = vec![PathBuf::from("/etc/failing/config")];
 
-    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored)
+    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored, &[])
         .await
         .reloads;
 
@@ -612,7 +646,7 @@ async fn a_plugin_with_nothing_to_reload_produces_no_row() {
         .expect("silent registers cleanly into an empty registry");
     let restored = vec![PathBuf::from("/etc/silent/config")];
 
-    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored)
+    let results = reconcile_plugins_after_rollback(&ctx, &registry, &restored, &[])
         .await
         .reloads;
 

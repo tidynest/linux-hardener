@@ -955,7 +955,11 @@ impl HardeningPlugin for ServicesHardeningPlugin {
         path.starts_with(ADMIN_UNIT_DIR)
     }
 
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         let output = ctx
             .executor()
             .execute_command("systemctl", &["daemon-reload"])

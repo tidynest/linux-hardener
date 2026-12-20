@@ -438,6 +438,11 @@ pub struct RollbackReconciliation {
 /// **Order is fixed: reload first, probe second.** Probing before the reload
 /// would report every restored setting as diverged.
 ///
+/// `restored` is every path the rollback restored or removed, and decides who
+/// reloads. `removed` is the subset it removed, which each reload is handed so
+/// it can remove again what it, or anything else writing there during the
+/// restore, put back.
+///
 /// Failures are recorded rather than propagated: one subsystem refusing to
 /// come back must not hide what the others did. The same rule covers the
 /// registry itself: a listing that cannot be produced, or a plugin the
@@ -448,6 +453,7 @@ pub async fn reconcile_plugins_after_rollback(
     ctx: &hardener_core::Context,
     registry: &hardener_core::PluginRegistry,
     restored: &[std::path::PathBuf],
+    removed: &[std::path::PathBuf],
 ) -> RollbackReconciliation {
     let metadata = match plugins_or_reload_failure(registry.list()) {
         Ok(metadata) => metadata,
@@ -479,7 +485,7 @@ pub async fn reconcile_plugins_after_rollback(
         // never ask them and their answer could never be measured (#142).
         // Scoping belongs to the probe, which receives `restored` for it.
         if restored.iter().any(|path| plugin.reloads_for_path(path)) {
-            match plugin.reload_after_rollback(ctx).await {
+            match plugin.reload_after_rollback(ctx, removed).await {
                 Ok(None) => {}
                 Ok(Some(action)) => reloads.push(hardener_types::ReloadResult {
                     reload_plugin_id: meta.plugin_id.as_str().to_string(),

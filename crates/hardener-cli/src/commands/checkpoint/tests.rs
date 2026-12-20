@@ -103,6 +103,7 @@ mod fleet_partial_restore {
         async fn reload_after_rollback(
             &self,
             _ctx: &Context,
+            _removed: &[std::path::PathBuf],
         ) -> hardener_common::error::Result<Option<String>> {
             Ok(Some("stub reloaded".to_string()))
         }

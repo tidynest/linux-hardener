@@ -1,6 +1,5 @@
 //! Checkpoint commands: create, list, show, delete, and rollback operations.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -301,17 +300,17 @@ pub(crate) async fn reload_restored_paths(
     registry: &hardener_core::PluginRegistry,
     result: &mut RollbackResult,
 ) {
-    let restored: Vec<PathBuf> = result
-        .rollback_files
-        .iter()
-        .filter(|f| f.restore_success)
-        .map(|f| PathBuf::from(&f.restore_path))
-        .collect();
+    let restored = result.restored_paths();
     if restored.is_empty() {
         return;
     }
-    let reconciled =
-        hardener_plugins::reconcile_plugins_after_rollback(ctx, registry, &restored).await;
+    let reconciled = hardener_plugins::reconcile_plugins_after_rollback(
+        ctx,
+        registry,
+        &restored,
+        &result.removed_paths(),
+    )
+    .await;
     result.rollback_reloads = reconciled.reloads;
     result.rollback_divergences = reconciled.divergences;
 }

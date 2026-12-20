@@ -1,6 +1,6 @@
 # Plugin authoring guide
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 
 How to write a new hardening plugin. The 9 existing plugins in
 `crates/hardener-plugins/src/` are the best worked examples; this page
@@ -24,7 +24,7 @@ pub trait HardeningPlugin: Send + Sync {
     async fn scan(&self, ctx: &Context, config: &PluginConfig) -> Result<ScanResult>;
     async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult>;
     fn reloads_for_path(&self, path: &Path) -> bool { false }
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> { Ok(None) }
+    async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { Ok(None) }
     async fn divergences_after_rollback(&self, ctx: &Context, restored: &[PathBuf]) -> Vec<RollbackDivergence>;
     async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport>;
 }
@@ -101,12 +101,18 @@ Per-method contract:
 - **`reload_after_rollback()`**: re-reads configuration this plugin owns,
   after a rollback restored it, and returns what was done for the operator
   (`Some("sshd restarted")`); `None` means there was nothing to reload.
-  Defaults to `Ok(None)`. Six plugins implement both methods (kernel, ssh,
+  `removed` lists the paths the restore deleted because the checkpoint
+  recorded them absent. A reload that writes files can put one of those
+  back, and so can anything else writing there while the restore ran, so a
+  plugin whose reload writes such a path removes it again afterwards. The
+  audit plugin does this for the two compiled rule files `augenrules`
+  writes. Defaults to `Ok(None)`. Six plugins implement both methods (kernel, ssh,
   firewall, audit, services, mac); pam and permissions take the defaults,
   because their changes take effect immediately and there is nothing left to
   reload. `hardener_plugins::reconcile_plugins_after_rollback` is the caller:
   it maps a rollback's successfully restored paths onto plugins via
-  `reloads_for_path()`, reloads each matching plugin once, and returns a
+  `reloads_for_path()`, reloads each matching plugin once with the removed
+  subset, and returns a
   `RollbackReconciliation` (`reloads`, `divergences`) the caller writes onto
   `RollbackResult`.
 - **`divergences_after_rollback()`**: asks this plugin's own subsystem, after

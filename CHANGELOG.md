@@ -214,6 +214,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A rollback no longer leaves `/etc/audit/audit.rules.prev` behind when
+  something else compiles the audit rules during it.** The audit plugin
+  removed that backup only if it appeared during its own reload after the
+  restore. Where auditd fails to start, systemd keeps retrying it, and on
+  Fedora and RHEL each retry runs `augenrules` through
+  `audit-rules.service`. A compile that landed while the restore was still
+  working wrote a `.prev` before the reload began, so the rollback kept it.
+  Each reload is now told which paths the restore removed, and the audit
+  plugin removes any of those it finds afterwards. This failed the
+  cross-distribution suite on the Rocky container on 2026-08-19 and again
+  on 2026-12-20. The suite also waits for systemd to stop retrying auditd
+  before section 12A rolls back, so that section measures the rollback
+  and not the container.
 - **A single-quoted `/etc/os-release` is read correctly.** os-release(5)
   allows single quotes, and Gentoo writes every value in them, but only
   double quotes were removed, so Gentoo's ID was read as `'gentoo'` with the

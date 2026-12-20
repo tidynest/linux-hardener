@@ -368,8 +368,8 @@ succeed. Account databases are captured metadata-only by design, which is a
 deliberate choice rather than an oversight, and the distinct `ContentAbsence`
 discriminant keeps that apart from a read that failed.
 
-**On RHEL, a rollback of the audit apply ends with a file the host never had,
-and why is not yet known.** The release-readiness run of 2026-08-19 failed one
+**On RHEL, a rollback of the audit apply could end with a file the host never
+had. The cause was found on 2026-12-20 and is fixed.** The release-readiness run of 2026-08-19 failed one
 check on one distribution: `/etc/audit/audit.rules.prev` was absent before the
 apply and present after the rollback. The content is correct, and the assertion
 immediately after it passed, reading `audit.rules` back at its original six
@@ -414,12 +414,30 @@ records `augenrules` leaving a fresh `.prev` during the apply and the rollback
 removing it. So all six distributions now exercise the removal path through the
 real mechanism, and all six pass it.
 
-**What remains open is narrow and should not be read as closed.** The
-2026-08-18 RHEL failure has been observed once and not reproduced since, under
-conditions the logs cannot distinguish from the runs that pass. The apply's
-row-recording for this path and the audit plugin's post-reload removal are still
-the two unexamined candidates. What has changed is that a recurrence would now
-be named rather than reported as two directory listings differing.
+**The failure came back on 2026-12-20, on Rocky 10, and this time it was
+measured.** auditd cannot start in a container. The apply's own `systemctl start
+auditd` fails, and systemd retries it every 100 ms until its start limit stops
+it. On Rocky and Fedora each retry pulls in `audit-rules.service`, a oneshot
+`augenrules --load`. In a booted Rocky container that came to five compiles in
+the second after the apply returned. The rollback restores in path order, and
+one of those compiles landing after it restored `audit.rules` but before it
+removed `rules.d/hardening.rules` compiles the hardened set and writes a fresh
+`.prev`. The audit plugin's cleanup read which compiled files existed *after*
+the restore and kept anything already there, so it kept that one. Driving
+`augenrules` in a loop during the rollback left a `.prev` five times in five.
+With only systemd's own retries it did not happen once in sixteen tries, since
+the window is a few milliseconds wide. That fits a failure seen twice in four
+months.
+
+Each plugin's rollback reload is now told which paths the restore removed, and
+the audit plugin removes any of those it finds present after its reload,
+whoever wrote them back. The same loop against the fixed binary left nothing in
+eight tries. The suite also waits for systemd to stop retrying auditd before
+section 12A rolls back, so that section reads the rollback rather than the
+container's restart loop. **What this does not prove** is a real host where an
+administrator runs `augenrules` by hand while a rollback is still working:
+anything that writes a path the restore did not remove, and that no reload
+looks at, is still outside what a rollback checks.
 
 Three mechanisms could produce it: the apply recording no checkpoint row for
 the path, the restore declining to act on that row, or the audit plugin's own
@@ -429,11 +447,10 @@ post-reload cleanup missing the copy `augenrules` writes again on the way out.
 exactly that row and reads what it does: it issues `rm -f` and reports
 `Removed`. Both of its assertions were watched failing against mutated code
 before being believed, one with the path added to
-`UNDELETABLE_ROLLBACK_PATHS` and one with `recorded_absent` forced false. So
-the remaining candidates are the apply's row-recording and the plugin's
-post-reload removal, and neither has been read on a host that reproduces it.
-The checkpoint database that would answer it lived in the RHEL container, which
-is destroyed at the end of every run.
+`UNDELETABLE_ROLLBACK_PATHS` and one with `recorded_absent` forced false. That
+left the other two, and the cause turned out to be the third in a form nobody
+had listed: the cleanup was right about its own reload and blind to a compile
+it did not start.
 
 What is proven, and is worth stating beside the above: a rollback takes its own
 checkpoint before it writes anything, so the undo is itself reversible, and a

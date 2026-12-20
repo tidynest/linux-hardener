@@ -356,6 +356,13 @@ async fn rollback_deletes_the_nftables_ruleset_an_apply_created() {
 /// post-reload cleanup missing the copy `augenrules` writes again on the way
 /// out. This asks the middle one on its own.
 ///
+/// The cause, found after the same failure on 2026-12-20, was none of the
+/// three as stated. auditd cannot start in a container, systemd retries it,
+/// and each retry runs `augenrules` through audit-rules.service. One compile
+/// landing mid-restore wrote a .prev the cleanup then took for the restore's
+/// own. The audit plugin's `compiled_paths_to_remove` now asks the
+/// checkpoint, through the paths the restore removed.
+///
 /// It is worth keeping whatever that answer turns out to be. Nothing else pins
 /// this path outside [`UNDELETABLE_ROLLBACK_PATHS`], and its neighbour
 /// `/etc/audit/auditd.conf` IS listed there, so a later edit protecting the

@@ -24,7 +24,7 @@ use hardener_core::{
     },
 };
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{info, warn};
 
@@ -1607,7 +1607,11 @@ impl HardeningPlugin for FirewallHardeningPlugin {
             || path.starts_with("/etc/ufw")
     }
 
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         let backend = self.detect_backend(ctx).await?;
         backend.reload(ctx).await?;
         let name = backend.backend_name();

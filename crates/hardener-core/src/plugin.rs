@@ -89,10 +89,20 @@ pub trait HardeningPlugin: Send + Sync {
 
     /// Re-reads configuration this plugin owns, after a rollback restored it.
     ///
+    /// `removed` is every path this rollback deleted because its checkpoint
+    /// recorded the path absent. Those paths are owed absent when the rollback
+    /// ends, and a reload that writes files can put one back, as can anything
+    /// else writing there while the restore ran. A plugin whose reload writes
+    /// such a path removes it again.
+    ///
     /// Returns what was done, for the operator: `Some("sshd restarted")`.
     /// `None` means there was nothing to reload and produces no row in the
     /// rollback output.
-    async fn reload_after_rollback(&self, _ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        _ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Ok(None)
     }
 

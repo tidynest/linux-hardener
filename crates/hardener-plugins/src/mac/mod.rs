@@ -23,7 +23,7 @@ use hardener_core::{
     },
 };
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{info, warn};
 
@@ -1058,7 +1058,11 @@ impl HardeningPlugin for MacHardeningPlugin {
         divergence::mac_divergences(self, ctx).await
     }
 
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         // A host that carries neither SELinux nor AppArmor has nothing this
         // rollback could have reloaded; reporting a reload there is claiming
         // an action nobody took. An indeterminate probe is left alone -

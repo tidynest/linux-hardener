@@ -1,6 +1,6 @@
 # Linux Hardener - Architecture Documentation
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 **Version:** 1.10.0
 
 ---
@@ -342,7 +342,7 @@ pub trait HardeningPlugin: Send + Sync {
     async fn scan(&self, ctx: &Context, config: &PluginConfig) -> Result<ScanResult>;
     async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult>;
     fn reloads_for_path(&self, path: &Path) -> bool { false }
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> { Ok(None) }
+    async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { Ok(None) }
     async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport>;
 }
 ```

@@ -28,7 +28,11 @@ use hardener_core::{
     },
 };
 use hardener_types::time;
-use std::{collections::HashSet, path::Path, time::Instant};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 use tracing::{info, warn};
 
 /// Audit Hardening Plugin
@@ -821,26 +825,38 @@ async fn compiled_rule_paths_present(ctx: &Context) -> Vec<(&'static str, bool)>
     present
 }
 
-/// Which paths the reload brought into existence that the restore had removed.
+/// Which compiled paths a rollback owes absent and finds present after its
+/// reload.
+///
+/// Two rules, either of which marks a path. The restore `removed` it, because
+/// the checkpoint recorded it absent: that holds however it came back, and a
+/// compile systemd ran on its own while the restore was still working is one
+/// way. Or the path was absent when the reload began and present after it,
+/// which covers a checkpoint taken before these two paths were captured and
+/// so carrying no row for either.
 ///
 /// Separated from the work so the decision can be tested from data. A mock
 /// executor cannot make `augenrules` create a file part-way through a call, so
 /// driving this through the plugin would only ever exercise the case where
 /// nothing changed; both directions matter, and the dangerous one is removing
-/// a compiled rule set the distribution ships.
-fn paths_the_reload_created<'a>(
+/// a compiled rule set the distribution ships, which neither rule can reach:
+/// the restore never removes a path the checkpoint holds content for.
+fn compiled_paths_to_remove<'a>(
     before: &[(&'a str, bool)],
     after: &[(&'a str, bool)],
+    removed: &[PathBuf],
 ) -> Vec<&'a str> {
     before
         .iter()
         .zip(after.iter())
-        .filter(|((_, was_there), (_, is_there))| !*was_there && *is_there)
+        .filter(|((path, was_there), (_, is_there))| {
+            *is_there && (!*was_there || removed.iter().any(|gone| gone == Path::new(path)))
+        })
         .map(|((path, _), _)| *path)
         .collect()
 }
 
-/// Removes what the post-rollback reload created and the restore had not left.
+/// Removes the compiled paths the rollback owes absent, after its reload.
 ///
 /// A rollback is meant to end with the host as it was. `augenrules` does not
 /// know that: it writes a compiled rule set whenever it runs, so on a host
@@ -848,24 +864,32 @@ fn paths_the_reload_created<'a>(
 /// never had. The rules in it carry no hardening, which is why five
 /// distributions showed nothing wrong, and why the sixth is the one that says
 /// what the rule actually is.
-async fn remove_paths_the_reload_created(ctx: &Context, before: &[(&'static str, bool)]) {
+async fn remove_compiled_paths_owed_absent(
+    ctx: &Context,
+    before: &[(&'static str, bool)],
+    removed: &[PathBuf],
+) {
     let after = compiled_rule_paths_present(ctx).await;
-    for path in paths_the_reload_created(before, &after) {
+    for path in compiled_paths_to_remove(before, &after, removed) {
         match ctx
             .executor()
             .execute_command("rm", &["-f", "--", path])
             .await
         {
             Ok(output) if output.success() => {
-                info!("Removed {path}, which the post-rollback reload recreated");
+                info!(
+                    "Removed {path}, which the host did not have before the apply and the rollback found back"
+                );
             }
             Ok(output) => warn!(
-                "Could not remove {path}, recreated by the post-rollback reload: \
+                "Could not remove {path}, which the host did not have before the apply: \
                  rm exited {} ({})",
                 output.exit_code,
                 output.stderr.trim()
             ),
-            Err(e) => warn!("Could not remove {path}, recreated by the post-rollback reload: {e}"),
+            Err(e) => {
+                warn!("Could not remove {path}, which the host did not have before the apply: {e}")
+            }
         }
     }
 }
@@ -880,7 +904,7 @@ async fn remove_paths_the_reload_created(ctx: &Context, before: &[(&'static str,
 ///
 /// Writing [`AUDIT_COMPILED_RULES`] is a side effect of the load rather than
 /// its purpose, and it is why a rollback removes what it recreated; see
-/// [`remove_paths_the_reload_created`].
+/// [`remove_compiled_paths_owed_absent`].
 async fn reload_audit_rules(ctx: &Context) -> Result<()> {
     let mut flushed = false;
 
@@ -2011,10 +2035,17 @@ impl HardeningPlugin for AuditHardeningPlugin {
         path.starts_with("/etc/audit")
     }
 
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> {
-        // What the restore left, read before the reload runs. The restore has
-        // already finished by the time this is called, so this IS the state the
-        // operator asked to return to.
+    async fn reload_after_rollback(
+        &self,
+        ctx: &Context,
+        removed: &[PathBuf],
+    ) -> Result<Option<String>> {
+        // What the restore left, read before the reload runs. It is not
+        // always the state the operator asked to return to: systemd can run
+        // `augenrules` on its own while the restore works, and one compile
+        // landing between two of its steps writes a .prev here before this
+        // reading is taken. `removed` is the checkpoint's answer, and
+        // `compiled_paths_to_remove` holds both.
         //
         // `augenrules` writes AUDIT_COMPILED_RULES every time it compiles, and
         // a fresh AUDIT_COMPILED_RULES_PREV whenever there was a compiled file
@@ -2028,7 +2059,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
         let compiled_before = compiled_rule_paths_present(ctx).await;
 
         let reload = reload_audit_rules(ctx).await;
-        remove_paths_the_reload_created(ctx, &compiled_before).await;
+        remove_compiled_paths_owed_absent(ctx, &compiled_before, removed).await;
 
         let Err(error) = reload else {
             info!("Audit rules reloaded successfully");

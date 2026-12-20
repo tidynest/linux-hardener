@@ -256,7 +256,7 @@ async fn a_host_with_no_mac_system_reports_no_reload() {
     let ctx = Context::with_executor(executor);
 
     let reloaded = MacHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("an absent MAC system is not an error");
 
@@ -498,7 +498,7 @@ async fn a_mac_reload_that_failed_on_both_legs_is_reported_as_an_error() {
     let ctx = Context::with_executor(executor);
 
     let error = MacHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect_err("neither leg reloaded anything, so this is not a success");
 
@@ -527,7 +527,7 @@ async fn a_mac_reload_that_reached_apparmor_reports_what_it_reloaded() {
     let ctx = Context::with_executor(executor);
 
     let reloaded = MacHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("an AppArmor reload that succeeded is not an error");
 
@@ -552,7 +552,7 @@ async fn an_unreadable_selinux_mode_reports_no_reload() {
     let ctx = Context::with_executor(executor);
 
     let reloaded = MacHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("an unreadable mode is a no-op, not a failure");
 
