@@ -312,25 +312,10 @@ the top of the sort:
   covered. **Since this reading:** `systemd/tests.rs` holds 20 tests, 17 of them
   added on 2026-08-23 and 2026-08-24.
 
-**Read as a gap, and was neither a gap nor reachable. Deleted 2026-08-27.**
-`ReportFormatter::format_bytes` sat in the same file as `format_all` and was
-likewise entered by nothing. This paragraph said its call sites were all
-`PdfFormatter::new().format_bytes(...)` at `commands/report.rs:138` and `:151`,
-`commands/report_wizard.rs:591` and `:608`, and `src-tauri/src/commands.rs:1316`,
-taking the override rather than the default.
-
-**Those five sites do not call it and had not since `format_all_bytes` was
-introduced**, which is the change that moved them; this paragraph recorded the
-state before it. Read today, `report.rs:138` and `:151` are `format_all`. So the
-method was not merely defaulted past, it was dead: nothing in the tree called
-either the default or the override outside `pdf/tests.rs`. Emptying the default
-body left the whole workspace green at 2281.
-
-It is gone from the trait, and PDF's override with it. Its shape,
-`format_bytes(&reports[0])`, was the defect `format_all_bytes` exists to
-prevent, and a method whose only remaining job is to be reachable for that
-mistake is worth less than its absence. `format_all_bytes` is now the only byte
-path there is.
+**Since this reading:** `ReportFormatter::format_bytes`, which sat in the same
+file as `format_all` and was entered by nothing, was found to be dead rather
+than defaulted past, and was deleted on 2026-08-27. `format_all_bytes` is now
+the only byte path there is.
 
 ---
 
@@ -440,25 +425,11 @@ Three readings repeat, and are stated once here rather than 40 times below:
   these 58 rows, and had to treat this section as a head start rather than an
   inventory.
 
-  **What is done.** Issue #127 ran that search and deleted both
-  `hardener-distro` entries: the 5 files of `package/` with their test file,
-  and `adapter.rs` with its own, 875 lines in all. The search found nothing
-  else in that crate, and it confirmed the prediction above: the file this
-  method could not see is exactly the one that needed a search to find. No
-  dependency left `crates/hardener-distro/Cargo.toml` with the module: both
-  `hardener-common` and `serde` are still used by `lib.rs`.
-
-  `crates/hardener-ui/src/utils/mock_data.rs` went on 2026-08-11 with its `mod`
-  line, which the row for it in the table above already records. **All 6 files
-  and all 503 lines are gone, so Phase 3's inherited list is closed.**
-
-  This paragraph said the opposite until 2026-08-14, that the file was
-  untouched and 103 of the 503 lines still open, contradicting its own table
-  from four screens away. Measured rather than reasoned:
-  `crates/hardener-ui/src/utils/` holds `mod.rs`, `tests.rs`, `theme.rs` and
-  `theme/`, and `grep -r mock_data` over `crates/` and `src-tauri/` returns
-  nothing. A summary that restates a table is a second place for the same fact
-  to be wrong, and nothing here checks one against the other.
+  **Since this reading:** issue #127 ran that search and deleted both
+  `hardener-distro` entries, 875 lines with their tests, and found nothing else
+  in that crate. `crates/hardener-ui/src/utils/mock_data.rs` went on
+  2026-08-11. **All 6 files and all 503 lines are gone, so Phase 3's inherited
+  list is closed.**
 - **Phase 4** takes the five genuine gaps named above. Two of them,
   `hardener-compliance/src/output/mod.rs` and `hardener-cli/src/output.rs`, are
   rendering paths a user sees on every run, and both are cheap to reach.

@@ -229,13 +229,9 @@ ones (`#34d399`, `#fbbf24`, `#f87171`, and `#2dd4bf` for the accent).
 `.btn-primary` is ink on paper: the theme's `--text-primary` as the fill and
 its `--bg-primary` as the label, so the one pair every theme already
 guarantees at 13:1 or better is the one the primary action wears, and no
-theme needs a correction for it. It used to be a fixed dark green (`#065f46`),
-which two things argued against. A status colour on a button claims a state
-an unpressed button has not earned, and in Guardian `--color-accent` and
-`--color-good` were at the time the same green, so the primary button was
-indistinguishable from a pass. That collision is gone (see the accent rule
-under Theme Overrides), and the button stays ink because ink cannot collide
-with any status in any future theme either. Hover mixes 15% of the page colour back into
+theme needs a correction for it. A status colour on a button claims a state
+an unpressed button has not earned, and ink cannot collide with any status in
+any theme. Hover mixes 15% of the page colour back into
 the fill with `color-mix()`, a step down rather than a colour change.
 `.btn-danger` keeps its own pair, `--danger-fill` and `--danger-on-fill`.
 
@@ -326,7 +322,7 @@ its own. If the theme goes light, check `.severity_medium` against
 needs its own.
 
 ```css
-/* Your Theme Name - Brief description */
+/* Your Theme Name. Brief description */
 [data-theme="your-theme"] {
     /* Backgrounds */
     --bg-primary: #??????;
@@ -358,7 +354,7 @@ needs its own.
     --border: #??????;
     --border-strong: #??????;
 
-    /* Status tints - keep the alpha low so the surface still reads through */
+    /* Status tints. Keep the alpha low so the surface still reads through */
     --color-good-bg: rgba(?, ?, ?, .15);
     --color-warning-bg: rgba(?, ?, ?, .15);
     --color-critical-bg: rgba(?, ?, ?, .15);
@@ -445,15 +441,6 @@ When designing security-focused themes, consider these associations:
 | **Forest/dark green** | Growth, health, natural protection | Guardian |
 | **Warm charcoal** | Vigilance, warmth, alertness | Sentinel |
 
-### Accent Colours
-
-| Colour | Psychology | Usage |
-|--------|------------|-------|
-| **Gold/Amber** | Valuable, protected, premium | Not as an accent here: it is the warning hue (see the accent rule) |
-| **Teal/Cyan** | Modern, clean, technological | Tech-forward brand |
-| **Emerald** | Healthy, secure, growing | Not as an accent here: it is the pass hue (see the accent rule) |
-| **Ice blue** | Precision, clarity, command | Technical precision |
-
 ### Light Themes
 
 Light themes work well for:
@@ -511,13 +498,9 @@ All interactive elements must have visible focus indicators:
 background pair `styles.css` declares *together in one rule*, across all seven
 themes. Where that declared background is translucent, it composites the fill
 over every opaque `--bg-*` surface the theme declares and keeps the best
-resulting ratio, so an alpha background is now checked rather than skipped; that
-lifted the pairs checked from 182 to 322. It deliberately does not test every
-token against every surface, because that pairing was tried, reported five
-themes failing on combinations that may never render, and contradicted the
-screenshots. So a pair the stylesheet never states in one rule is unchecked,
-which is how a High Contrast `.btn-danger` sat at 1.9:1 through eight reviewers
-and is why `--danger-fill` exists. **The remaining items on this list are the
+resulting ratio, so an alpha background is checked rather than skipped. It
+deliberately does not test every token against every surface, so a pair the
+stylesheet never states in one rule is unchecked. **The remaining items on this list are the
 half that check cannot make**, and the screenshot is still the evidence for
 them.
 

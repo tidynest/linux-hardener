@@ -48,15 +48,8 @@ Per-method contract:
   plugins hand-write it, along with `dependencies()`, `scan()`, `apply()`,
   `validate()` and `divergences_after_rollback()`; `reloads_for_path()` and
   `reload_after_rollback()` are the only opt-in overrides with defaults. The
-  `define_plugin!` macro in `crates/hardener-plugins/src/macros.rs`, which
-  used to generate the struct, `metadata()` and `dependencies()` from a
-  declaration block, is `#[cfg(test)]` since #142 and generates this crate's
-  test plugins only: the `divergences_after_rollback` it writes returns an
-  empty vector, which is exactly the unearned "everything checkable came
-  back" that deleting the trait default was meant to stop a plugin claiming
-  by accident. Gating the module is what withdraws it, because
-  `#[macro_export]` would otherwise put the macro at the crate root of every
-  downstream build regardless of the module's visibility.
+  `define_plugin!` macro in `crates/hardener-plugins/src/macros.rs` is
+  `#[cfg(test)]` and generates this crate's test plugins only.
 - **`dependencies()`**: plugin IDs that must run before this one. Most
   plugins return an empty list.
 - **`scan()`**: read-only. Must never modify the system. Returns a
@@ -84,10 +77,7 @@ Per-method contract:
   successes and a no-op plugin reads "no changes needed".
   **A step that fails after the first change is recorded sets
   `change_success: false` on that step and carries on building the result; it
-  does not return `Err`.** This is the same rule `scan()` has above, and it is
-  written here because it was not: the firewall plugin propagated a failed
-  enable with `?` and left no `ApplyResult` at all, so the checkpoint id, the
-  change list and every exception the operator had declared went with it. `Err`
+  does not return `Err`.** This is the same rule `scan()` has above. `Err`
   is for a failure that reaches the caller before any change exists, such as the
   pre-apply checkpoint, where there is nothing to report and nothing to roll
   back to. Where a failure makes the remaining work impossible rather than
@@ -106,11 +96,12 @@ Per-method contract:
   back, and so can anything else writing there while the restore ran, so a
   plugin whose reload writes such a path removes it again afterwards. The
   audit plugin does this for the two compiled rule files `augenrules`
-  writes. Defaults to `Ok(None)`. Six plugins implement both methods (kernel, ssh,
-  firewall, audit, services, mac); pam and permissions take the defaults,
+  writes. Defaults to `Ok(None)`. Six plugins implement both methods (kernel,
+  ssh, firewall, audit, services, mac); pam and permissions take the defaults,
   because their changes take effect immediately and there is nothing left to
-  reload, and so does `updates-latency`, which changes nothing. `hardener_plugins::reconcile_plugins_after_rollback` is the caller:
-  it maps a rollback's successfully restored paths onto plugins via
+  reload, and so does `updates-latency`, which changes nothing.
+  `hardener_plugins::reconcile_plugins_after_rollback` is the caller: it maps
+  a rollback's successfully restored paths onto plugins via
   `reloads_for_path()`, reloads each matching plugin once with the removed
   subset, and returns a
   `RollbackReconciliation` (`reloads`, `divergences`) the caller writes onto
@@ -120,25 +111,19 @@ Per-method contract:
   rollback just restored. Returns a `Vec<RollbackDivergence>`, one row per
   subject examined. **It has no default and every plugin must implement it**
   (#142): a trait default returning `Vec::new()` is indistinguishable at
-  every renderer from a plugin that looked and found everything in order,
-  which is the meaning an empty vector already carries, so six plugins used
-  to report that claim without having made it. Scoping is the
-  implementation's job, not the caller's: `restored` is the list of paths the
+  every renderer from a plugin that looked and found everything in order.
+  Scoping is the implementation's job, not the caller's: `restored` is the list of paths the
   rollback put back, and a plugin returns an empty vector when none of them
   are its business. `updates-latency` applies nothing and returns an empty
-  vector. The eight plugins that apply anything all answer it now: kernel and firewall
-  first (#138, #139), then ssh, pam, audit, mac, services and permissions
-  (#142). Two of those eight answer with a ceiling rather than a clean
-  reading. `mac-hardening` and `audit-hardening` return `Unverifiable` rows
+  vector. `mac-hardening` and `audit-hardening` return `Unverifiable` rows
   because loading an LSM policy and loading a kernel audit rule set are both
   host-global, so no container this project builds can carry either: those
   rows are honestly unmeasured, not measured-and-fine, and #242 is what turns
   them into a measurement on a real VM. The one case where `mac-hardening`
   returns an empty vector instead is a host with no MAC system detected at
   all (`MacDetection::Absent`), where there is no restored configuration and
-  no enforced policy for either to disagree with, which is the same answer
-  `firewall/divergence.rs` gives for a host with no firewall backend
-  installed. Two contract rules bind an implementation:
+  no enforced policy for either to disagree with. Two contract rules bind an
+  implementation:
   - **It must not change system state.** This is reporting, not
     reconciliation: no rollback behaviour, exit code, or `rollback_success`
     value may depend on what this method returns, and it must not restart,
@@ -153,10 +138,7 @@ Per-method contract:
     silence never stands for "nobody looked". Asked of every plugin, and
     asked independently of whether there was anything to reload: a plugin can
     have nothing to reload and diverge anyway (the kernel probe's whole
-    reason to exist, since a rollback never writes `/proc/sys`). The dispatch
-    gated this on `reloads_for_path()` until #142, which meant the two
-    plugins that override that predicate for no path could never be asked at
-    all.
+    reason to exist, since a rollback never writes `/proc/sys`).
   - **Every row also says whether it was expected** (`divergence_expected:
     Option<String>`, #152). `Some(reason)` means the row is the designed
     consequence of this plugin's own `apply()` plus a `reload_after_rollback()`
@@ -167,20 +149,11 @@ Per-method contract:
     inherit an answer nobody gave. The test is direction, not frequency:
     expected means the rollback left the host stronger than the configuration
     it just restored asks for; unexpected means weaker, or means the rollback
-    did not reach what it should have. A row that fires on every rollback of a
-    particular host is not thereby expected, and one that fires rarely is not
-    thereby unexpected. The comparison carries a time dimension as well as a
-    present-tense one: a row correct right now and weaker only from the next
-    boot onward is still unexpected, which is why the kernel plugin's
-    `/etc/sysctl.conf` rows stay unexpected rather than joining the
-    `/proc/sys` rows beside them. **Expected is not a lesser severity.** An
-    expected row can still be `Diverged`; the field says the row was
-    predictable, not that it is unimportant, and no renderer hides or drops
-    it because of this
-    field. The CLI and the desktop rollback modal print the rows nothing in
-    the design produces first, then the rest under an "Expected, by design:"
-    heading carrying the reason; the fleet `batch rollback` summary changes
-    only the order.
+    did not reach what it should have. A row correct right now and weaker
+    only from the next boot onward is still unexpected. **Expected is not a
+    lesser severity.** An expected row can still be `Diverged`; the field
+    says the row was predictable, not that it is unimportant, and no renderer
+    hides or drops it because of this field.
 
 ## Always go through the executor
 

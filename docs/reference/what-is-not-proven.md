@@ -33,6 +33,7 @@ cannot see dead code that its own tests cover.
 - [Will it behave the same on my distribution, my hardware and my kernel?](#will-it-behave-the-same-on-my-distribution-my-hardware-and-my-kernel)
 - [Can I point it at a fleet over SSH and believe what comes back?](#can-i-point-it-at-a-fleet-over-ssh-and-believe-what-comes-back)
 - [Can I hand the compliance report to an auditor?](#can-i-hand-the-compliance-report-to-an-auditor)
+- [Does every change it makes reach the audit log?](#does-every-change-it-makes-reach-the-audit-log)
 - [Does any of this cover the desktop application?](#does-any-of-this-cover-the-desktop-application)
 - [Does configuration load in the order the docs promise?](#does-configuration-load-in-the-order-the-docs-promise)
 - [What runs automatically, and what needed a person?](#what-runs-automatically-and-what-needed-a-person)
@@ -177,9 +178,7 @@ v1.11.1 release run on 2026-12-20. Kernel and firewall were the first two
 plugins to ask their own subsystem after the reload whether the running
 host still disagrees with what was restored: a managed sysctl that no surviving
 file names, and a `ufw` still enforcing over a restored `/etc/ufw/ufw.conf` that
-says `ENABLED=no`, or the reverse. **All eight that apply anything answer now (#142)**, which the
-paragraphs below take up one plugin at a time; the reading in this paragraph was
-taken while only those two did. `RollbackResult.rollback_divergences` carries one
+says `ENABLED=no`, or the reverse. `RollbackResult.rollback_divergences` carries one
 row per subject a probe examined, and distinguishes a measured disagreement
 (`Diverged`) from a probe that could not answer at all (`Unverifiable`), so an
 empty vector means everything checkable came back rather than that nobody
@@ -187,13 +186,7 @@ looked. The CLI, the GUI rollback modal and the fleet summary all render it,
 the fleet summary as two separate counts. **This is reporting, not
 reconciliation.** No rollback behaviour, exit code or `rollback_success` value
 changed to add it: nothing is restarted, stopped or re-enabled because of what
-the probe found. **The other six were asked nothing when this was written**,
-because no probe had been written for them, not because nothing there could
-diverge. That is no longer the ceiling: the trait method carries no default body,
-so every plugin implements it and a new one cannot inherit silence. The ninth,
-`updates-latency`, answers with an empty list because its apply changes nothing. What
-each of the six actually earned, and which of their answers are ceilings rather
-than readings, is set out below.
+the probe found.
 `scripts/test/verify-rollback.sh` gained an eighth arm, TEST 8, which removes
 TEST 1's own baseline-drop-in workaround so that a surviving file does not name
 the seeded parameter, then requires the rollback's own JSON to carry it as
@@ -227,15 +220,6 @@ attributable, where an earlier draft let one glob anywhere make every parameter
 on every systemd host unverifiable.
 
 **Those 12 rows are exactly the case #152 later marked `divergence_expected`.**
-A rollback restores files and reloads them; it never writes `/proc/sys`, so a
-parameter no surviving file names keeps whatever the apply gave it until the
-next reboot, which is stronger than the restored configuration asks for rather
-than weaker. The reverse case, a running value contradicting a file that DOES
-name it, stays unmarked: the reload did not take, and that is not a design
-outcome. The same split applies to the ufw case above: enforcing over a
-restored `ENABLED=no` is marked, because a rollback never stops a running
-firewall; a restored `ENABLED=yes` left not enforcing is not, because nothing
-in the design explains that either.
 
 That container must be a fresh one, and the runner rebuilds it for exactly that
 reason. Run by hand against a container an earlier run has finished with, the
@@ -255,7 +239,8 @@ and three of the answers are a ceiling rather than a reading.** The trait's
 default was an empty vector, which this codebase treats as "everything
 checkable came back": six plugins were inheriting that claim without a probe
 ever having looked, and the default is now deleted so a ninth plugin cannot
-inherit the same silence.
+inherit the same silence. The ninth, `updates-latency`, answers with an empty
+list because its apply changes nothing.
 
 **A row can now also say whether it was expected (#152), and expected does not
 mean lesser.** `RollbackDivergence.divergence_expected: Option<String>` carries
@@ -374,46 +359,9 @@ had. The cause was found on 2026-12-20 and is fixed.** The release-readiness run
 check on one distribution: `/etc/audit/audit.rules.prev` was absent before the
 apply and present after the rollback. The content is correct, and the assertion
 immediately after it passed, reading `audit.rules` back at its original six
-lines; what survives is the backup copy, not wrong hardening.
-
-A second run at `16f08948` passed on all six. **It was recorded here as proving
-nothing on the grounds that no distribution had produced a `.prev` that time.
-That was wrong, and the reasoning is worth keeping because it is a trap this
-document exists to catch: `.prev` is named in a run's log only when the tree
-comparison fails and prints its diff.** A run in which every host passed had no
-reason to mention the file whether or not it existed, so reading the silence as
-absence inferred a fact from a log that was never asked the question. What that
-run actually established is weaker and real: the audit tree came back identical
-on all six.
-
-The third run, at `99723784`, settled it. Section 12A now says which case it is
-in, and **`augenrules` created the backup during the apply on all five
-distributions that completed, RHEL included** - the fallback that would have
-created one never fired. So the conditions of the 2026-08-18 failure were
-reproduced on the host that failed, and the rollback removed the file. The named
-assertion `Audit rollback: the compiled-rules backup is gone` passed on arch,
-debian, ubuntu, fedora and RHEL.
-
-**That leaves the original failure unexplained rather than absent.** It has now
-been observed once and not reproduced across two later runs under conditions
-that look the same from the log. The check is no longer a lottery ticket: it
-forces the file into existence when an apply leaves none, and it names the file
-when it survives rather than reporting only that two directory listings differ.
-But a pass still cannot prove the intermittent case is gone, only that it did
-not occur.
-
-**openSUSE needed a second attempt, and the first version of this check got it
-wrong.** Its audit package arrives with `.prev` already present, on a container
-the runner recreates moments before. The check refused that as a host state an
-earlier run must have left, failed the section and returned, costing that
-distribution the other eight checks including the tree comparison. It now
-removes the file before taking its baseline instead.
-
-**That fix ran at `c269ef84` and openSUSE passed: 151 declared, 149 passed, 0
-failed.** Its log carries the removal line on that host and on no other, then
-records `augenrules` leaving a fresh `.prev` during the apply and the rollback
-removing it. So all six distributions now exercise the removal path through the
-real mechanism, and all six pass it.
+lines; what survives is the backup copy, not wrong hardening. The runs that
+followed, and how each was read, are kept in
+[the closed entries](../plans/archive/2026-12-20-what-is-not-proven-closed-entries.md).
 
 **The failure came back on 2026-12-20, on Rocky 10, and this time it was
 measured.** auditd cannot start in a container. The apply's own `systemctl start
@@ -439,19 +387,6 @@ container's restart loop. **What this does not prove** is a real host where an
 administrator runs `augenrules` by hand while a rollback is still working:
 anything that writes a path the restore did not remove, and that no reload
 looks at, is still outside what a rollback checks.
-
-Three mechanisms could produce it: the apply recording no checkpoint row for
-the path, the restore declining to act on that row, or the audit plugin's own
-post-reload cleanup missing the copy `augenrules` writes again on the way out.
-**The middle one has since been ruled out.**
-`rollback_deletes_the_compiled_rules_backup_augenrules_saved` gives the restore
-exactly that row and reads what it does: it issues `rm -f` and reports
-`Removed`. Both of its assertions were watched failing against mutated code
-before being believed, one with the path added to
-`UNDELETABLE_ROLLBACK_PATHS` and one with `recorded_absent` forced false. That
-left the other two, and the cause turned out to be the third in a form nobody
-had listed: the cleanup was right about its own reload and blind to a compile
-it did not start.
 
 **One rollback has been read on a real host.** On 2026-12-20 the installed
 package, `hardener 1.11.0 (release 2026-12-20)`, was applied and rolled back
@@ -957,37 +892,235 @@ level of the JSON left every existing test in `output/json/tests.rs` green
 while breaking the documented shape for every consumer. Both mutations were
 applied and watched, and in each case only the new parse-back test went red.
 
-**All ten frameworks are now rendered on all six distributions.** This entry is
-kept rather than deleted because what it recorded was true for months and the
-shape of it is worth keeping: a gap nothing could see, in a table no instrument
-read. `FRAMEWORKS` at `scripts/test/full-test-suite.sh:58` named seven until
-2026-08-19, `cis stig nist pcidss hipaa gdpr iso27001`, so the cross-distro
-matrix rendered a report for those seven and no others: **SOC 2, NIST 800-171 r3
-and FedRAMP were in `ComplianceFramework::ALL` and in every framework picker,
-and no run on any of the six distributions had ever rendered one.** The array
-names all ten as of that date, and `validate_compliance_docs.py` holds it to
-`ComplianceFramework::id()` by set equality so a framework added later cannot be
-left out of it in silence. **The six checks that adds, three in section 5 and
-three in section 7, passed on all six distributions at `5652bb45`**, containers
-recreated first, each log recording `Version: hardener 1.5.1 (5652bb45
-2026-08-19)`, and each container finishing with ten framework PDFs on disk
-between 27 and 35 KB. That closes it as a matter of measurement rather than of
-argument. The gap was always narrower than it sounds and should not be widened
-in the retelling: the coverage mappings of all three were already asserted by
-plugin unit tests, which is where a mapping error would show, and the three
-share the rendering path with the seven long exercised.
+**The entry point every real consumer calls was entered by no test, and it was
+losing data.** `ReportFormatter::format_all` is the multi-report path used by
+`hardener report`, the report wizard and the desktop. Nothing entered it, and
+underneath it all five binary-output sites wrote `format_bytes(&reports[0])`:
+an operator selecting three frameworks and exporting PDF received the first
+one, with the other two dropped and nothing said, while the same selection
+through text, JSON, CSV or HTML carried all three. The same index panicked on
+an empty set, which `parse_frameworks` in the desktop can produce because it
+drops unknown framework identifiers silently.
 
-**What the run does not say.** It says the report and the PDF render without
-error, which is what the checks assert. No rendered PDF is parsed back, here or
-anywhere, per the entry above this one, so a structurally invalid document no
-viewer could open would still pass. This document did not mention any of the
-three by name until 2026-08-16.
+`format_all_bytes` on the trait is what those five sites call now, and the PDF
+renderer overrides it to draw every report into one document, each framework
+starting its own page. An empty set yields a contentless but structurally valid
+PDF instead of an index panic. Reverting the override to `generate_pdf(&reports[0])`
+fails both new tests, which is how the fix was believed.
+
+**Reading `format_all` for the PDF fix found a second thing wrong with it.**
+The default joins whole rendered documents with a blank line, which for HTML
+meant one `<!DOCTYPE html>`, `<html>`, `<head>`, `<body>` and copy of the
+embedded stylesheet per selected framework, all in one file. This one loses no
+data, and a browser recovers from it and shows every framework, which is why it
+survived: the substring assertions were right that the content was all there.
+It is still not a document any parser, validator or archive tool would accept,
+and an auditor's toolchain is likelier to be one of those than a browser. The
+HTML renderer overrides `format_all` now, and `format` goes through it over a
+one-element slice, so a single-framework export is unchanged. Reconstructing
+the old behaviour exactly fails the new test at two document type declarations
+against one, and fails nothing else.
+
+**What is still uncovered here.** `compare_control_ids`, the comparator
+ordering controls in every rendered report, is still reached by nothing per the
+coverage baseline. `format_all` is entered by tests for JSON and HTML; text and
+CSV inherit the default implementation, correctly, and no test drives it
+through them.
+
+**A scope exclusion typed into `config.toml` by hand produces no audit entry.**
+`hardener scope exclude` writes the `[compliance.not_applicable]` table and
+files a signed entry beside it saying who raised the score, when and on what
+grounds. The same table typed into the file by an editor is honoured by the
+generator identically, and nothing logs it, because no code ran. This is a
+property of the mechanism rather than a defect in it: any configuration key an
+operator can write by hand has the same shape, and a config file is not a
+tamper-evident record. The rendered report does list the controls an exclusion
+removed from the denominator, so the effect is visible in the artefact; that is
+a mitigation and it is not the log. An estate that needs the log has to reach
+the declarations through the verb, and nothing in this tool enforces that.
+
+**The report names the controls an exclusion removed from the score and never
+says why any of them was removed.** Every format marks such a control `N/A` in
+its per-control table, the text report gives them a "Not applicable" listing of
+their own, and the score line states that exclusions are in force, so the effect
+is visible. The reason the operator gave is in none of it. It lives in the
+`[compliance.not_applicable]` table and in the audit entry `hardener scope
+exclude` files beside it, and `ControlResult`, which is what a rendered report
+carries, has no field to put it in; adding one is a change to a type the
+backend, the compliance renderers and the desktop all share, and it was judged
+out of scope for the branch that added exclusions rather than attempted. The
+practical shape of the gap is this: an operator can reduce the denominator of a
+compliance score, and the artefact an auditor is handed lists the controls that
+left it and offers no justification for a single one of them. **The information
+is not lost, it is in the wrong document.** The audit log holds each reason with
+the person who declared it and the date, so an estate that reached its
+declarations through the verb can produce them; the report does not, and does
+not say where to look.
+
+**An inert exclusion is flagged in the log, but only as a boolean.** Only CIS
+and ISO 27001:2022 have a curated catalogue; for the other eight frameworks the
+catalogue is derived from live plugin coverage at report time, so every control
+in it is one the engine assesses and the generator settles it before reaching
+the arm that would honour an exclusion. `hardener scope exclude` still writes
+such a declaration and still audits it, with `W  ...` on stderr saying it will
+not take effect. The entry carries `takes_effect = false` beside it, inside the
+hash chain, so the log alone distinguishes an inert declaration from an
+effective one; both directions are asserted, including that a curated framework
+gets no such key. What the entry does not carry is the advisory's own text,
+which names the reason the catalogue cannot honour the control. An operator who
+redirects stderr, or who reaches the verb over IPC, gets the flag and not the
+explanation.
+
+---
+
+## Does every change it makes reach the audit log?
+
+**A desktop config change lands in a chain the host's auditor does not read.**
+Every configuration write in this project now goes through one writer that files
+its own entry, the CLI's four and the desktop's three alike, and a write that
+records nothing does not compile. Where the entry lands is still chosen by uid:
+root writes `/var/log/linux-hardener/audit.log`, everyone else writes
+`$XDG_DATA_HOME/linux-hardener/audit.log`. The desktop's own writes, the
+scheduler section and the two host-inventory commands, run as the desktop user
+and do not escalate, so their entries are in that user's chain and not the
+host's. An auditor reading `/var/log` sees the exception and scope entries,
+which reach it through `pkexec`, and none of the three above. **Nothing is lost
+and nothing is unrecorded; it is in a second file, per user, and no tool in this
+project collects the two together.** Making the desktop escalate to record its
+own settings would be a worse trade than the gap.
+
+**`hardener systemd generate --output-dir` writes files and records nothing,
+deliberately.** `install` and `uninstall` both go through the shared writer now
+and file an entry each way. `generate` does not, because it writes to a
+directory the operator named on the command line rather than to a systemd unit
+path: it produces units for inspection, and nothing it writes runs. If a future
+change lets `generate` target a live unit directory, that reasoning stops
+holding.
+
+**The wiring in `install` and `uninstall` is one definition now, and two of its
+three answers are still untested.** Those two verbs each spelled out
+`LocalExecutor::new()`, `dirs::home_dir()` and
+`nix::unistd::Uid::effective().is_root()`, six literals in two triples that
+nothing held in agreement. An `uninstall` reading a different home from the
+`install` that wrote the units would have reported removing nothing, correctly
+and uselessly, against a directory the units were never in. `LocalTarget::current`
+resolves all three once.
+
+**`dirs::home_dir()` and the root check are not covered and will not be.** Each
+is one standard call, and a test of either could only compare it against another
+spelling of the same question: `geteuid() == 0` against
+`Uid::effective().is_root()` asserts nothing about whether the right question is
+being asked. Driving them would mean moving them to `main.rs`, which relocates
+the two lines rather than covering them. They are named here instead.
+
+**The suite wrote real audit entries into the operator's own log until
+2026-08-24, and four modules keep the shape that allowed it.**
+`exception::add` and `remove` each had a no-argument form beside an `add_at`
+form compiled for tests. Five call sites in `exception/tests.rs` reached for the
+short name, so every `cargo test --workspace` filed four genuine exception
+entries, an add and a remove for `ssh:PasswordAuthentication` and
+`audit:auditd-present`, into `$XDG_DATA_HOME/linux-hardener/audit.log`. 126 had
+accumulated by the time it was found. The short forms are gone and the logger is
+now a parameter, so the leak cannot be reached by forgetting a suffix.
+
+**No command in `hardener-cli` resolves its own audit logger any more.** All
+eleven that file entries take an `Option<AuditLogger>`, and `main.rs` supplies
+it: `exception` add and remove, `scope` exclude and include, `checkpoint`
+create, delete, repair and rollback, `apply` run, `batch` apply and rollback
+through their options structs, and `systemd` install and uninstall. The rule is
+checkable rather than remembered, which is the point:
+
+```
+git grep -c 'get_audit_logger[(]' -- crates/hardener-cli/src
+```
+
+answers `main.rs:13` and names no other file. A command that grew its own
+resolution would show up as a second file in that output.
+
+**Both oddities in that pattern are load-bearing, and two earlier spellings had
+to fail to find them.** Without the paren, it matches every doc comment
+discussing the rule as readily as every call: 21 lines across 5 files, 8 of them
+prose, which reads at a glance as the rule being broken in `exception.rs`,
+`scope.rs` and `systemd.rs`, where it holds. With a plain `()`, it matches the
+line in `commands/state.rs` that writes the command down, so the check reports
+its own documentation as a second call site. The character class matches a
+literal `(` without being one.
+
+**It is checkable, not enforced.** Nothing runs that grep. No validator asserts
+it and no test fails if a twelfth command resolves its own, because what a test
+would have to observe is a write to a path outside the temporary directory it
+controls, and it has no way to see one. The measurement that stands in for it is
+crude and was run: `cargo test --workspace` leaves
+`$XDG_DATA_HOME/linux-hardener/audit.log` byte-identical, checked by line count
+before and after.
+
+**Nor is any of this defended against being undone.** Reverting means restoring
+a no-argument form, and no assertion anywhere would notice. The seal is the
+signature, and the only thing holding it is that there is no second spelling.
+
+**`hardener systemd status` still spawns `systemctl` itself.** It was left
+alone deliberately: it already captures rather than inheriting, its decision
+about which stream holds the answer is asserted by `status_report`, and moving
+it to the executor would change `exit_code` in the JSON envelope from a
+nullable field to an always-present number for no coverage gained.
+
+**All three of the desktop's writes are observed reaching the file and the
+log.** Each command reads both its target path and the audit log path from the
+process environment, and moving environment variables under `cargo test`'s
+threads is the race that put
+`crates/hardener-core/tests/inventory_shared_path.rs` in its own binary, so in
+each case the part that edits and writes takes both as arguments:
+`write_scheduler_config`, `upsert_host` and `remove_host`. Six tests in
+`src-tauri/src/commands/config_write_detail_tests.rs` drive them against a
+temporary config, inventory and log, and read back both the file and the entry.
+
+**What remains uncovered is which path each command picks.**
+`writable_config_path` and `inventory_path` resolve from the environment, and a
+test that moved it would be the race above. So a change that sent a write to
+the wrong file would still pass: every test here would watch it arrive at the
+path it was handed. The two resolvers are one line each and are read by nothing
+else, which is the whole of the argument that this is a small gap rather than
+no gap.
+
+**`inventory::save_audited_to` exists so those tests can name a file.** It is
+public and takes an arbitrary path, which the module otherwise refuses: the
+`save_to` that used to sit beside it was removed for taking a path *and*
+writing it unaudited with a bare `std::fs::write`. This keeps the mandatory
+audit descriptor and the atomic write and gives up only the location, and every
+production caller still goes through `save_audited`, which resolves
+`default_path`. **A second production answer to where the inventory lives would
+not fail any test**; it would show up as a call to this function outside a test
+module.
+
+---
+
+## Does any of this cover the desktop application?
+
+No. This is the largest single hole in the release's evidence and it is stated
+here rather than left to be inferred.
+
+**The evidence ledger has no row for the desktop.** Its Tauri IPC surface and
+its Leptos frontend are covered by nothing in that table, so no claim in it
+should be read as a claim about the graphical application.
+
+**Continuous integration runs both crates' tests.** Since 2026-08-29 the test
+job in `.github/workflows/ci.yml` builds the frontend with `trunk build` and
+then runs a plain `cargo test --workspace`, both desktop crates included.
+`hardener-ui`'s tests run on the host target, not as WASM. Other jobs still
+carry `WORKSPACE_EXCLUDE`, and the desktop and wasm-check jobs lint the two
+crates on their own.
+
+**`src-tauri/src/commands.rs` was the single largest uncovered file in the
+workspace**, at 26.60 per cent line coverage with 1115 lines missed across
+thirty-two command bodies. The percentage and the missed-line count are the
+2026-08-14 coverage reading. On 2026-08-29 (`164fe1f9`) the file was split into
+the `src-tauri/src/commands/` tree, where nine files carry the same 32
+`#[tauri::command]` functions. Its neighbour `src-tauri/src/validation.rs` reaches 91.39
+per cent, so the split is clean and deliberate: the pure validation layer is
+tested and the command bodies that need a Tauri runtime and `pkexec` are not.
 
 **The desktop's largest untested file gave up a defect the moment a decision
-was lifted out of it.** `src-tauri/src/commands.rs`, split into the
-`src-tauri/src/commands/` tree on 2026-08-29, was 26.60 per cent covered
-with 1115 missed lines, and the coverage baseline explains why: 32
-`#[tauri::command]` bodies that need a Tauri runtime and `pkexec`. That is true
+was lifted out of it.** The coverage baseline's reason is true
 of the parts which talk to the runtime, and it had been quietly extended to the
 decisions those bodies make. `validate_config` decided which plugins a chosen
 config file enables, and reported a set built from each section's own `enabled`
@@ -1164,283 +1297,6 @@ its predicate read the section struct directly rather than through the id.
 for every config**, which is strictly worse than the bug being fixed. Two
 faults, each invisible while the other stood.
 
-**The entry point every real consumer calls was entered by no test, and it was
-losing data.** `ReportFormatter::format_all` is the multi-report path used by
-`hardener report`, the report wizard and the desktop. Nothing entered it, and
-underneath it all five binary-output sites wrote `format_bytes(&reports[0])`:
-an operator selecting three frameworks and exporting PDF received the first
-one, with the other two dropped and nothing said, while the same selection
-through text, JSON, CSV or HTML carried all three. The same index panicked on
-an empty set, which `parse_frameworks` in the desktop can produce because it
-drops unknown framework identifiers silently.
-
-`format_all_bytes` on the trait is what those five sites call now, and the PDF
-renderer overrides it to draw every report into one document, each framework
-starting its own page. An empty set yields a contentless but structurally valid
-PDF instead of an index panic. Reverting the override to `generate_pdf(&reports[0])`
-fails both new tests, which is how the fix was believed.
-
-**Reading `format_all` for the PDF fix found a second thing wrong with it.**
-The default joins whole rendered documents with a blank line, which for HTML
-meant one `<!DOCTYPE html>`, `<html>`, `<head>`, `<body>` and copy of the
-embedded stylesheet per selected framework, all in one file. This one loses no
-data, and a browser recovers from it and shows every framework, which is why it
-survived: the substring assertions were right that the content was all there.
-It is still not a document any parser, validator or archive tool would accept,
-and an auditor's toolchain is likelier to be one of those than a browser. The
-HTML renderer overrides `format_all` now, and `format` goes through it over a
-one-element slice, so a single-framework export is unchanged. Reconstructing
-the old behaviour exactly fails the new test at two document type declarations
-against one, and fails nothing else.
-
-**What is still uncovered here.** `compare_control_ids`, the comparator
-ordering controls in every rendered report, is still reached by nothing per the
-coverage baseline. `format_all` is entered by tests for JSON and HTML; text and
-CSV inherit the default implementation, correctly, and no test drives it
-through them.
-
-**A scope exclusion typed into `config.toml` by hand produces no audit entry.**
-`hardener scope exclude` writes the `[compliance.not_applicable]` table and
-files a signed entry beside it saying who raised the score, when and on what
-grounds. The same table typed into the file by an editor is honoured by the
-generator identically, and nothing logs it, because no code ran. This is a
-property of the mechanism rather than a defect in it: any configuration key an
-operator can write by hand has the same shape, and a config file is not a
-tamper-evident record. The rendered report does list the controls an exclusion
-removed from the denominator, so the effect is visible in the artefact; that is
-a mitigation and it is not the log. An estate that needs the log has to reach
-the declarations through the verb, and nothing in this tool enforces that.
-
-**The report names the controls an exclusion removed from the score and never
-says why any of them was removed.** Every format marks such a control `N/A` in
-its per-control table, the text report gives them a "Not applicable" listing of
-their own, and the score line states that exclusions are in force, so the effect
-is visible. The reason the operator gave is in none of it. It lives in the
-`[compliance.not_applicable]` table and in the audit entry `hardener scope
-exclude` files beside it, and `ControlResult`, which is what a rendered report
-carries, has no field to put it in; adding one is a change to a type the
-backend, the compliance renderers and the desktop all share, and it was judged
-out of scope for the branch that added exclusions rather than attempted. The
-practical shape of the gap is this: an operator can reduce the denominator of a
-compliance score, and the artefact an auditor is handed lists the controls that
-left it and offers no justification for a single one of them. **The information
-is not lost, it is in the wrong document.** The audit log holds each reason with
-the person who declared it and the date, so an estate that reached its
-declarations through the verb can produce them; the report does not, and does
-not say where to look.
-
-**An inert exclusion is flagged in the log, but only as a boolean.** Only CIS
-and ISO 27001:2022 have a curated catalogue; for the other eight frameworks the
-catalogue is derived from live plugin coverage at report time, so every control
-in it is one the engine assesses and the generator settles it before reaching
-the arm that would honour an exclusion. `hardener scope exclude` still writes
-such a declaration and still audits it, with `W  ...` on stderr saying it will
-not take effect. The entry carries `takes_effect = false` beside it, inside the
-hash chain, so the log alone distinguishes an inert declaration from an
-effective one; both directions are asserted, including that a curated framework
-gets no such key. What the entry does not carry is the advisory's own text,
-which names the reason the catalogue cannot honour the control. An operator who
-redirects stderr, or who reaches the verb over IPC, gets the flag and not the
-explanation.
-
-**A desktop config change lands in a chain the host's auditor does not read.**
-Every configuration write in this project now goes through one writer that files
-its own entry, the CLI's four and the desktop's three alike, and a write that
-records nothing does not compile. Where the entry lands is still chosen by uid:
-root writes `/var/log/linux-hardener/audit.log`, everyone else writes
-`$XDG_DATA_HOME/linux-hardener/audit.log`. The desktop's own writes, the
-scheduler section and the two host-inventory commands, run as the desktop user
-and do not escalate, so their entries are in that user's chain and not the
-host's. An auditor reading `/var/log` sees the exception and scope entries,
-which reach it through `pkexec`, and none of the three above. **Nothing is lost
-and nothing is unrecorded; it is in a second file, per user, and no tool in this
-project collects the two together.** Making the desktop escalate to record its
-own settings would be a worse trade than the gap.
-
-**`hardener systemd generate --output-dir` writes files and records nothing,
-deliberately.** `install` and `uninstall` both go through the shared writer now
-and file an entry each way. `generate` does not, because it writes to a
-directory the operator named on the command line rather than to a systemd unit
-path: it produces units for inspection, and nothing it writes runs. If a future
-change lets `generate` target a live unit directory, that reasoning stops
-holding.
-
-**`install` and `uninstall` are observed end to end apart from three lines
-each.** Both now talk to systemd through a `SystemExecutor`, the same
-abstraction the plugins scan through, so `install_with` and `uninstall_with`
-take the executor, the unit directory and the audit logger as arguments and a
-`MockExecutor` answers for systemd. Six tests in
-`crates/hardener-cli/src/commands/systemd/tests.rs` drive them against a
-temporary directory: the units written and each entry filed, the reload
-arriving before the enable, a system install never carrying `--user`, a timer
-that would not start reported as such, and an uninstall proceeding past a
-`disable` that failed.
-
-**`unit_dir_for` is now pinned on all three of its answers.** It takes the home
-directory rather than reading `HOME`, so the user branch is asserted against a
-named base instead of whatever home the test runner has, and the case with no
-home at all is reachable: a system install still resolves, a user install
-refuses. That last pair matters because `install` normally runs under a `sudo`
-that may carry no home, and a version that demanded one would break the common
-invocation to guard the rare one.
-
-This entry previously said `unit_dir_for` was untested, which was wrong. A test
-named `the_unit_directory_follows_the_mode` had covered both modes since before
-any of this work. What it could not do was name the base it expected, because
-the base came from the environment, so it asserted
-`ends_with(".config/systemd/user")`, which holds for that suffix joined onto
-anything, an empty path included. It now asserts both paths whole.
-
-**The privilege gate is now driven, and it is deliberately narrower than the
-one beside it.** `refuse_unprivileged` takes the root answer rather than asking,
-so four cases are covered: a system install without root refusing before the
-unit directory exists or systemd is asked anything, a `--user` install never
-needing root, and the uninstall refusal naming its own verb. It asks whether
-*this process* is root, where `privilege::is_privileged` answers root **or**
-passwordless sudo. That difference is load-bearing: these unit files are written
-by `std::fs` in this process, so an operator with working `sudo -n` would pass
-the wider check and then fail at the write with a permission error naming a path
-rather than a reason.
-
-**`LocalExecutor` stays hard-coded in `install` and `uninstall`, and that is the
-guarantee rather than the gap.** `main.rs` already holds an executor built from
-`--ssh`, and passing that one in would let a remote target reach these verbs,
-which write their unit files locally through `std::fs` and would then enable a
-timer on a different host from the one holding the units.
-`the_units_are_written_to_disk_and_never_through_the_executor` pins the half
-that makes this safe: the executor's `files_written` log stays empty and every
-command it is asked for is `systemctl`. Injecting the executor here would remove
-a guarantee, not add coverage.
-
-**The wiring in `install` and `uninstall` is one definition now, and two of its
-three answers are still untested.** Those two verbs each spelled out
-`LocalExecutor::new()`, `dirs::home_dir()` and
-`nix::unistd::Uid::effective().is_root()`, six literals in two triples that
-nothing held in agreement. An `uninstall` reading a different home from the
-`install` that wrote the units would have reported removing nothing, correctly
-and uselessly, against a directory the units were never in. `LocalTarget::current`
-resolves all three once.
-
-**The executor is covered, by type and by assertion.** The field is a concrete
-`LocalExecutor` rather than a trait object, so the executor `main.rs` builds
-from `--ssh` cannot be passed here at all, and
-`the_local_target_is_never_a_remote_one` asserts `is_remote()` is false. That
-was checked by flipping `LocalExecutor::is_remote` to `true` and watching the
-test fail, so it reads the real method rather than restating the type.
-
-**`dirs::home_dir()` and the root check are not covered and will not be.** Each
-is one standard call, and a test of either could only compare it against another
-spelling of the same question: `geteuid() == 0` against
-`Uid::effective().is_root()` asserts nothing about whether the right question is
-being asked. Driving them would mean moving them to `main.rs`, which relocates
-the two lines rather than covering them. They are named here instead.
-
-**The suite wrote real audit entries into the operator's own log until
-2026-08-24, and four modules keep the shape that allowed it.**
-`exception::add` and `remove` each had a no-argument form beside an `add_at`
-form compiled for tests. Five call sites in `exception/tests.rs` reached for the
-short name, so every `cargo test --workspace` filed four genuine exception
-entries, an add and a remove for `ssh:PasswordAuthentication` and
-`audit:auditd-present`, into `$XDG_DATA_HOME/linux-hardener/audit.log`. 126 had
-accumulated by the time it was found. The short forms are gone and the logger is
-now a parameter, so the leak cannot be reached by forgetting a suffix.
-
-**No command in `hardener-cli` resolves its own audit logger any more.** All
-eleven that file entries take an `Option<AuditLogger>`, and `main.rs` supplies
-it: `exception` add and remove, `scope` exclude and include, `checkpoint`
-create, delete, repair and rollback, `apply` run, `batch` apply and rollback
-through their options structs, and `systemd` install and uninstall. The rule is
-checkable rather than remembered, which is the point:
-
-```
-git grep -c 'get_audit_logger[(]' -- crates/hardener-cli/src
-```
-
-answers `main.rs:13` and names no other file. A command that grew its own
-resolution would show up as a second file in that output.
-
-**Both oddities in that pattern are load-bearing, and two earlier spellings had
-to fail to find them.** Without the paren, it matches every doc comment
-discussing the rule as readily as every call: 21 lines across 5 files, 8 of them
-prose, which reads at a glance as the rule being broken in `exception.rs`,
-`scope.rs` and `systemd.rs`, where it holds. With a plain `()`, it matches the
-line in `commands/state.rs` that writes the command down, so the check reports
-its own documentation as a second call site. The character class matches a
-literal `(` without being one.
-
-**It is checkable, not enforced.** Nothing runs that grep. No validator asserts
-it and no test fails if a twelfth command resolves its own, because what a test
-would have to observe is a write to a path outside the temporary directory it
-controls, and it has no way to see one. The measurement that stands in for it is
-crude and was run: `cargo test --workspace` leaves
-`$XDG_DATA_HOME/linux-hardener/audit.log` byte-identical, checked by line count
-before and after.
-
-**Nor is any of this defended against being undone.** Reverting means restoring
-a no-argument form, and no assertion anywhere would notice. The seal is the
-signature, and the only thing holding it is that there is no second spelling.
-
-**`hardener systemd status` still spawns `systemctl` itself.** It was left
-alone deliberately: it already captures rather than inheriting, its decision
-about which stream holds the answer is asserted by `status_report`, and moving
-it to the executor would change `exit_code` in the JSON envelope from a
-nullable field to an always-present number for no coverage gained.
-
-**All three of the desktop's writes are observed reaching the file and the
-log.** Each command reads both its target path and the audit log path from the
-process environment, and moving environment variables under `cargo test`'s
-threads is the race that put
-`crates/hardener-core/tests/inventory_shared_path.rs` in its own binary, so in
-each case the part that edits and writes takes both as arguments:
-`write_scheduler_config`, `upsert_host` and `remove_host`. Six tests in
-`src-tauri/src/commands/config_write_detail_tests.rs` drive them against a
-temporary config, inventory and log, and read back both the file and the entry.
-
-**What remains uncovered is which path each command picks.**
-`writable_config_path` and `inventory_path` resolve from the environment, and a
-test that moved it would be the race above. So a change that sent a write to
-the wrong file would still pass: every test here would watch it arrive at the
-path it was handed. The two resolvers are one line each and are read by nothing
-else, which is the whole of the argument that this is a small gap rather than
-no gap.
-
-**`inventory::save_audited_to` exists so those tests can name a file.** It is
-public and takes an arbitrary path, which the module otherwise refuses: the
-`save_to` that used to sit beside it was removed for taking a path *and*
-writing it unaudited with a bare `std::fs::write`. This keeps the mandatory
-audit descriptor and the atomic write and gives up only the location, and every
-production caller still goes through `save_audited`, which resolves
-`default_path`. **A second production answer to where the inventory lives would
-not fail any test**; it would show up as a call to this function outside a test
-module.
-
----
-
-## Does any of this cover the desktop application?
-
-No. This is the largest single hole in the release's evidence and it is stated
-here rather than left to be inferred.
-
-**The evidence ledger has no row for the desktop.** Its Tauri IPC surface and
-its Leptos frontend are covered by nothing in that table, so no claim in it
-should be read as a claim about the graphical application.
-
-**Continuous integration runs both crates' tests.** Since 2026-08-29 the test
-job in `.github/workflows/ci.yml` builds the frontend with `trunk build` and
-then runs a plain `cargo test --workspace`, both desktop crates included.
-`hardener-ui`'s tests run on the host target, not as WASM. Other jobs still
-carry `WORKSPACE_EXCLUDE`, and the desktop and wasm-check jobs lint the two
-crates on their own.
-
-**`src-tauri/src/commands.rs` was the single largest uncovered file in the
-workspace**, at 26.60 per cent line coverage with 1115 lines missed across
-thirty-two command bodies. The percentage and the missed-line count are the
-2026-08-14 coverage reading. On 2026-08-29 (`164fe1f9`) the file was split into
-the `src-tauri/src/commands/` tree, where nine files carry the same 32
-`#[tauri::command]` functions. Its neighbour `src-tauri/src/validation.rs` reaches 91.39
-per cent, so the split is clean and deliberate: the pure validation layer is
-tested and the command bodies that need a Tauri runtime and `pkexec` are not.
-
 **The frontend's coverage figure cannot be read as a coverage figure.**
 `hardener-ui` was measured on the host target, and what ships is a
 `wasm32-unknown-unknown` build. On the host there is no DOM, so a Leptos
@@ -1449,738 +1305,46 @@ nothing about whether the interface works.
 
 **The browser-level end-to-end suite was rewritten against the redesigned
 interface** ([issue #48](https://github.com/tidynest/linux-hardener/issues/48),
-closed 2026-08-08), and this section said the opposite of the truth for three
-days afterwards: that nothing automated exercised the graphical application at
-all. It read **134 of 134 on all six distributions on 2026-08-11** against
-`7c81c491`, none skipped and none flaky, covering findings and compliance,
-configure, history and apply, fleet, scheduler, errors, the `/remote` redirect
-and all seven themes. **That reading is now stale and has not been repeated.**
-`gui-tests/tests/settings.spec.js` (8 tests, covering the Appearance and About
-panes) was added on 2026-08-12 at `dddb7651`, growing the suite to 142 tests per
-distribution.
-
-**The grown suite has since been run, twice, and this paragraph's own caveat is
-discharged.** 152 of 152 on all six distributions on 2026-08-15 at `4284612d`,
-then **154 of 154 on all six on 2026-08-16 at `5b715039`**, none failed, none
-skipped, none flaky, with all six containers destroyed and recreated first.
-`npx playwright test --list` reported 154 in 11 files that day, and that count
-was a result rather than a count. Recorded in
-[distribution-validation.md](distribution-validation.md).
-
-**It reports 156 as of 2026-08-18, and for one day that figure was a count
-rather than a result**, which is the distinction this document is for.
-`T-FLEET-10` and `T-SCHED-07` were written that morning and could not be run
-where they were written, the suite executing only inside the nspawn containers.
-The run came the same day: **156 of 156 on all six at `653b4ff1`**, none failed,
-none skipped, none flaky, both new cases green on every distribution. The
-distinction is recorded rather than deleted because it recurs every time a case
-is added between runs, and a declared case that has never run proves nothing.
-
-**It reported 157 on 2026-08-18, before the one hundred and fifty-seventh had
-ever run.** The suite has since grown to 187 and read 187 of 187 on all seven
-distributions on 2026-12-20 at `dbf67f7b`, `T-DASH-11` included, as
-[distribution-validation.md](distribution-validation.md) records. What follows
-is the record of that August day. `npx playwright test --list` reports 157 in 11 files. The new
-case is `T-DASH-11` in `gui-tests/tests/dashboard.spec.js`, asserting that the
-compliance row carries the "excluded by policy" annotation for GDPR, the one
-framework the mock fixture gives exclusions to, and does not carry it for CIS.
-It was written on the `scope-exclusion` branch and could not be run where it was
-written: the Playwright suite executes only inside the nspawn containers, which
-need root. So the paragraph above repeats itself one paragraph later, exactly as
-it predicted it would. **A declared case that has never executed proves
-nothing**, and until a container run comes back the branch has no evidence that
-the annotation renders, that it renders only where there are exclusions, or that
-the assertion would fail if it did not.
-
-The first of those runs is worth keeping in view here, because it is the case
-this document exists for: `contrast.spec.js` had shipped on 2026-08-13 and its
-rule flattener dropped every rule it was given, so it measured **0** colour
-pairings and passed its own vacuity guard's failure. A suite can be green about
-nothing, and for two days this one was.
-
-**The `.compliance-excluded` pill is now weighed, and it passes on all seven
-themes.** This subsection claimed the opposite until 2026-08-19: that an alpha
-background fell between the two contrast instruments, and that nothing could be
-said about whether the pill passed or failed.
-`scripts/validate/validate_contrast.py` no longer returns `None` for an
-`rgba()` fill. `alpha_colour` reads the tint out of the declaration, or out of
-the token the declaration names; `over` composites that tint onto an opaque
-backdrop in sRGB source-over, which is what the browser does for
-`background-color`; and the check runs that compositing against every `--bg-*`
-surface the theme declares, keeping the best of the resulting ratios. The pill
-reads 5.18:1 on default, 5.26 on daywatch, 5.38 on guardian, 5.38 on sentinel,
-5.51 on command, 5.54 on fortress and 12.12 on high-contrast.
-`.severity_exception` shares `--pill-muted-bg` and measures identically, which
-is what the shared token buys. The rule declares `color: var(--text-muted)` and
-`background-color: var(--pill-muted-bg)`, a token rather than the bare literal
-this subsection used to quote; `--pill-muted-bg` is `rgba(148, 163, 184, 0.14)`
-in the default block. No theme colour changed to produce that reading: the fix
-was not the obvious one of giving the pill an opaque fill, it was widening the
-instrument.
-
-**Best of every surface is a deliberate ceiling, and it is the reason these
-figures are facts rather than guesses.** A static parse cannot know which
-ancestor an `rgba()` fill composites over, so taking the best result means a
-failure holds whatever the ancestor turns out to be. The worst-case rule was
-measured too: it reports 61 failures on pairings that may never co-occur, which
-is the manufactured-defect mode that gets a check muted and is worse than no
-check. Best-case reports 8, and all 8 were real. Pairs checked went from 182 to
-322, the 140 that became measurable coming from 18 rules that declared an alpha
-background. Two of those failures were cleared by giving `.severity_medium` a
-new `--color-medium-bright` token, daywatch having read 1.77:1, and six by
-moving `.partial-row-badge-failed` and `.status-error` from `--color-critical`
-to `--color-critical-bright`, 4.07:1 to 4.49:1. `.severity_low` on daywatch was
-held open at 3.32:1 and was **fixed on 2026-08-20** when the reopening found
-its reasoning had surveyed one call site of two: daywatch's `--color-info`
-moved `#0891b2` to `#155e75`, which reads 6.55:1 at the best surface and
-5.31:1 at `--bg-tertiary`. `DEFERRED` is now empty, which is its intended
-resting state.
-
-**What the widening does not do is close the gap it was cut from.** The
-best-case rule means a pair that fails on the darker surfaces but clears on one
-is still not reported here, so a green line in this file is a claim about the
-most favourable ancestor rather than about every ancestor.
-
-**The browser half was widened to answer exactly that, on 2026-08-20, and it
-has not run once.** `gui-tests/tests/contrast.spec.js` no longer skips every
-rule declaring a background: the boundary between the two files moved from
-"declares a background" to "the static parse already has the true number",
-which stopped being the same thing the moment this file learned to composite.
-An opaque declared fill is still weighed by the static check alone. A
-translucent one is now weighed by both, and that is not two numbers for one
-question: this file reports the best surface available, the browser reports the
-one that painted. The rule is `browserOwnsPairing` in
-`gui-tests/tests/contrast-math.js`, and it is proved on the host by that file's
-own self-check, each of its three arms observed failing under the transposition
-that would disable it.
-
-**The first container run confirmed the ceiling was real, and cost the
-widening a defect it could not have found any other way.** Arch, 2026-08-20,
-`--grep T-CONTRAST`: 7 of 7 themes passed, 37 pairings measured per theme (39
-on daywatch), 0 unmeasurable. **`.compliance-excluded` reads 4.91:1 on daywatch
-against the ancestor that actually painted, `rgb(234,234,234)`, where the
-best-of-surfaces figure above is 5.26:1.** Both are correct answers to
-different questions, and the 0.35 between them is the size of the ceiling this
-subsection had been describing in the abstract since 2026-08-19.
-
-**The defect was in the scope rule, and only the run's own output showed it.**
-The suite was green, so nothing failed; reading the per-theme listing rather
-than the summary is what found it. Ownership was keyed on the element's
-COMPUTED background alpha, and `.tab-button.tab-active` declares an opaque
-`--bg-secondary` while the same element is also `:hover`, which paints a
-translucent `--bg-elevated` over it. The selector was therefore admitted in all
-seven themes and carried a number here AND in `validate_contrast.py`, measured
-against two different backdrops: exactly the two-answers-one-label confusion
-the split exists to prevent. It appears 0 times in the 2026-08-19 logs and 7
-times in the 2026-08-20 one, which is how it was pinned. Ownership is a
-question about a rule, so it now reads the alpha of the fill the rule declares,
-resolved through the theme's custom properties but not through the cascade.
-
-**A second hole went with it.** The widening's vacuity guard counted any rule
-declaring a background, which includes `background: transparent` - reachable
-before the widening and behaviourally identical to a colour-only rule. Two are
-on these routes, so the guard could have been satisfied entirely by pairings
-the widening did not win. It now counts only fills strictly between 0 and 1.
-
-**The second run confirmed the fix and refuted the prediction that came with
-it.** `.tab-button.tab-active` went from 7 occurrences to 0, and
-`.tab-button:hover` with it, which is exactly what reading the rule rather than
-the element was meant to do. The predicted per-theme fall of about two did not
-happen: the count went 37 to 38, daywatch 39 to 39. Diffing the two daywatch
-listings selector by selector shows why, and it is not a wash. Two entries
-left, the two opaque-declared tab rules; **two different ones arrived**, both
-`.tab-button` on `/analysis` ("Findings" at 14.99:1, "Scan History" at
-17.49:1), neither present in the first run.
-
-**Nothing in the scope fix can add a rule.** The predicate only ever removes
-them, and `.tab-button` declares `transparent` in both runs, so it was eligible
-throughout. Two mechanisms could produce this and neither has been pinned: the
-`/analysis` route may render a different number of tab buttons run to run, or
-the scratch element the resolver appends to `document.body` may be forcing a
-style and layout flush that the sweep previously ran ahead of, since collection
-is gated on `getClientRects().length`. **Either way the first run was
-under-collecting two real pairings, and neither `MINIMUM_PAIRS` nor
-`MUST_REACH` could have said so.** A sweep whose collected set varies between
-runs can lose coverage silently; that is now a known property of this check and
-not a settled one.
-
-**The widening's real reach is one pairing per theme.** Every theme reports
-exactly 1 fill strictly between 0 and 1, and it is `.compliance-excluded`. The
-guard therefore sits precisely on its floor: one rule fewer and it fails. That
-is an honest tripwire rather than a comfortable margin, and it is the strongest
-argument for the gap in the next paragraph.
-
-**The severity classes are not badges, and no scan will ever reach them.**
-This subsection said on 2026-08-20 that they went unmeasured because
-`/analysis` loads without a scan. That was half right and the wrong half was
-the conclusion. `severity_class()` is passed to `finding_group`
-(`findings_tab.rs:176`) and `host_finding_subgroup` (`host_panel.rs:283`), and
-both put it on an **empty** span: `finding-dot`, `host-finding-dot`. It never
-wraps text anywhere in the application. A text-contrast check that requires an
-element to render its own text is therefore not missing them by fixture or by
-route; they are outside what it measures, by construction.
-
-**The one screenshot anybody took answered a question six container runs could
-not.** Nothing had eyeballed this work; on 2026-08-20 the daywatch findings
-view from the container corpus was read and its dots sampled directly. Row
-background `rgb(248,246,242)`:
-
-| group | rendered | vs background |
-|---|---|---|
-| Critical | `#991b1b` | 7.70:1 |
-| High | `#794203` | 7.50:1 |
-| Medium | `#7a5c00` | 5.79:1 |
-| Low | `#0891b2` | 3.41:1 |
-| Policy Exceptions | `#6a635f` | 5.46:1 |
-
-The Low row is a reading of the screen on 2026-08-20 and keeps saying what it
-says, but it is **not current**: daywatch's `--color-info` moved to `#155e75`
-later that day, so the dot now draws darker than this records. Re-read it from
-a fresh capture before quoting the 3.41.
-
-Two things it confirms. Medium renders as `#7a5c00`, the `--color-medium-bright`
-token added on 2026-08-19, so that fix reached the screen. And High against
-Medium measures **1.29:1 dot to dot**, matching the ceiling recorded for it in
-prose to two decimals: those were token arithmetic, and this is pixels.
-
-**It also put the `.severity_low` deferral in doubt, on evidence rather than
-on a hunch** - and the reopening on 2026-08-20 then refuted the doubt itself.
-The argument was that the class only ever lands on an 8px dot, so
-`.finding-dot`'s `background: currentColor` (line 4039, winning the cascade
-over `.severity_low` at line 1085) overrides the `rgba()` tint being
-composited and the pair weighed is not drawn at all; the bar for a non-text
-graphical object being WCAG 1.4.11 at 3.0 rather than 1.4.3 at 4.5, and the
-dot as rendered reading 3.41:1, which clears it.
-
-**That argument surveyed one consumer of `severity_class()` and there are
-two.** `findings_tab.rs:221` is the dot and the reasoning holds there.
-`host_panel.rs:42` is not: it renders
-`<span class="host-severity-label {class}">` carrying the text `"Low (3)"`,
-and `.host-severity-label` is `font-size: 0.78rem; font-weight: 500`, about
-12.5px at normal weight, which is ordinary text and takes the 4.5. The
-screenshot that prompted the doubt was the daywatch **findings** view, which
-contains only the dot; nothing had looked at the host panel. So the 4.5 bar
-was the right bar, the deferral was real, and it was fixed rather than
-dismissed: daywatch `--color-info` `#0891b2` to `#155e75`.
-
-**The consumer that justified the fix had no browser coverage, and the gap was
-closed the same day.** The first `--grep T-CONTRAST` run after the fix passed
-while proving nothing about it: its log carried **zero** occurrences of
-`severity_low`, of any other `severity_*`, of `finding-dot` or of
-`host-severity-label`. Two separate reasons. `.finding-dot` is an empty span,
-so there is no text to weigh and the sweep is right to skip it.
-`.host-severity-label` never rendered, because the five routes in
-`contrast.spec.js` were the dashboard post-scan, `/hardening` History,
-`/hardening` under `apply_mode=mixed` and `/analysis` twice; none reached
-`/fleet` with a host expanded. `MUST_REACH` did not report the absence because
-`.severity_low` was not in it.
-
-A sixth route was added, `fleet, host expanded`, driving a scan of `web-01` and
-expanding its row, with `.severity_low` added to `MUST_REACH` so the route
-cannot quietly stop contributing. **Daywatch now reads 5.29:1 rendered**,
-`#155e75` on `rgb(202,225,222)`, confirming the fix against the ancestor that
-actually paints. That is 0.02 below the static parse's 5.31 floor, and the
-reason is instructive: the panel's row paints a composited surface the theme
-never declares as a `--bg-*` token, so the static check cannot reason about it
-at all. Below the spread is a disagreement, and this is one, at the smallest
-scale the two instruments can disagree by.
-
-**Adding that one route turned up thirteen rendered failures in four rules,
-none of them a regression.** `.severity_exception` is short in six themes of
-seven (4.21 to 4.34), `.tally-crit` in five (3.82 to 4.20), and one theme each
-for `.severity_critical` (sentinel 4.18) and `.severity_low` (fortress 4.29).
-Every one has been failing since the panel was written; what changed is that
-something finally looked. All thirteen were verified live against the run's own
-listing, so none was a dead entry excluding nothing.
-
-**`.tally-crit` was taken first and is fixed**, being the worst of them and a
-reading of a critical count. It moved to `--color-critical-bright`, the same
-move `.partial-row-badge-failed` and `.status-error` made on 2026-08-19, and
-the token already existed in all seven themes. Worst case goes 3.82:1 to
-**5.20:1** in Sentinel, and the two themes that already passed improve as well,
-daywatch 5.07 to 6.51 and high contrast 9.17 to 12.03. Its five deferrals were
-deleted rather than left true-when-written, because the lookup runs only after
-a pair has already failed and a fixed entry is consulted by nothing.
-
-**The seven predicted ratios matched the rendered readings exactly**, to two
-decimals in all seven themes. The static arithmetic and the browser agree
-without remainder here because the host row paints an opaque surface; where
-they differed by 0.02 on `.severity_low` in daywatch, the backdrop was a
-composited tint no theme declares.
-
-**`.severity_exception` was the next six and is also fixed.** The single cause
-the cluster suggested was real, and un-compositing the backdrop found it: each
-theme's `--text-muted` is tuned to clear 4.5 against the bare surface, reading
-4.61 to 5.53 there, and the pill's own 14% lighter fill lifts the backdrop just
-far enough to put it under. That also ruled out the obvious remedy: lowering
-the fill's alpha cannot rescue daywatch, whose `#6a635f` reaches only 4.61 on
-the bare background and so stays short at any alpha. Moving to
-`--text-secondary` clears every theme. Predicted before the run and measured
-after, within 0.03 in all seven: Command 4.83, Sentinel 4.89, Guardian 5.64,
-Fortress 5.67, Midnight Teal 5.97, Daywatch 7.36, High Contrast 10.94.
-
-`.compliance-excluded` moved with it. It shares `--pill-muted-bg` **and**
-`--text-muted`, so it is the identical pairing, and no contrast route renders a
-compliance table, so it had never been measured; computed over declared
-surfaces it read 3.55:1 to 4.22:1 at worst across the six dark themes. Fixing
-one and not the other would have split a pair the stylesheet keeps together on
-purpose.
-
-**The residual is the `--bg-elevated` question already open**, not a new one:
-on that surface alone Command reads 4.13 and Sentinel 4.18, while every other
-surface clears. It now has four instances rather than two.
-
-**The last two were fixed rather than carried, and `DEFERRED` is empty again**,
-which is its intended resting state. `.severity_critical` in sentinel at 4.18
-and `.severity_low` in fortress at 4.29 both already carried the brightest text
-token their family offers, so neither was a token swap. What neither had
-touched was its OWN translucent fill, which is exactly what lifts the backdrop
-under its text: `#ef4444` became `#b91c1c` and `#22d3ee` became `#0ea5e9`, each
-at its existing alpha.
-
-Two alternatives were computed and both were ruled out by measurement rather
-than by taste. Brightening sentinel's `--color-critical-bright` clears sentinel
-alone at 6.10 while moving all fifteen consumers of that token and leaving four
-themes at 4.49 to 4.65. Thinning the critical fill to 0.15 does not reach the
-bar at all, sentinel stopping at 4.44.
-
-Measured, all seven themes, against predictions made before the run and
-matching **within 0.02 in all fourteen readings**. `.severity_critical`:
-sentinel 4.75, daywatch 4.72, fortress 5.10, Midnight Teal 5.15, guardian 5.23,
-command 5.27, high contrast 10.79. `.severity_low`: fortress 4.66, daywatch
-5.01, sentinel 5.11, command 5.82, guardian 6.44, Midnight Teal 6.77, high
-contrast 7.75. Daywatch pays for both, 5.15 to 4.72 and 5.31 to 5.01, because
-its text is dark and a darker fill costs it; 4.72 is the smallest margin in the
-set and still clears.
-
-**All thirteen of the failures the fleet route exposed are fixed.** None was
-carried, and the route that found them is now guarded by `.severity_low` in
-`MUST_REACH`.
-
-> **Second time a widening has paid like this.** The 2026-08-19 alpha-fill
-> widening found eight; this route found thirteen. A documented gap is a
-> choice, not a law, and the cost of looking has twice been about thirty lines.
-
-**A fourteenth surfaced with the seventh route and is also fixed.**
-`.host-row-error`, the SSH failure line, sits outside the expanded panel, so it
-paints the same two surfaces `.host-row-failed` does and gave the same five
-readings against `--bg-tertiary`: 3.82 Sentinel, 4.00 Fortress, 4.11 Midnight
-Teal, 4.16 Guardian, 4.20 Command. It moved to `--color-critical-bright` with
-its siblings and now renders 5.20 to 12.03 expanded and 6.50 to 14.52
-collapsed, all fourteen readings matching predictions exactly.
-
-**But the rule has two callers, and only one of them is on a page any contrast
-route visits.** `fleet_outcome_row.rs:37` draws the same class inside
-`.fleet-outcome`, on `--bg-secondary`, and **no route reaches the fleet apply
-page at all**. That third surface was failing too - 4.35 in Sentinel - and
-neither instrument could say so: the browser half never renders the page, and
-the static half skips the rule because it declares no background of its own.
-The fix clears it at 5.91, but that figure is **computed, not rendered**, and
-so is the 4.35 it replaces.
-
-**That left open a page rather than a rule, and it was closed the same day.**
-Two routes now load the fleet apply page, one per state, and every rule on it
-is measured: `.fleet-stat` plain and its three bands, `.fleet-outcome-name`,
-`.fleet-outcome-target`, `.fleet-glyph-pending`, `.fleet-glyph-failed` and the
-error line on `--bg-secondary`. All seven themes clear, worst case 5.05 in
-daywatch, and every reading matched a prediction made before the run.
-
-**The fixture was what had been hiding it, not the route list.** Every host
-succeeded identically in the mock's `run_fleet_apply`, so the outcome row could
-draw exactly one shape: three bands, the error line and two glyphs were
-unreachable by any test that could have been written against it. db-01 now
-fails there, which is not an invention but the fleet scan fixture's own
-failing host under a different verb, and executed outcomes gained a non-zero
-`failed`. That is the third instance of a fixture deciding what a check is
-able to detect.
-
-**One rule on the page stays unmeasured and is recorded rather than left to
-look measured.** `.fleet-glyph-ok` needs a host that applied with nothing
-failing, and the fixture has two hosts, one of which must keep failing to hold
-the error line. It is `--color-good-bright` on `.fleet-outcome`, the same token
-on the same surface as `.fleet-stat.score-good` at 6.58 to 14.10, so it is the
-same pairing and the same reading - reasoning, not a measurement.
-
-**Recorded against a repeat: a deferral whose reasoning surveys one call site
-has not been checked.** The class is applied through a helper, so the question
-is never "where does this selector appear in the CSS" but "what does every
-caller of the function that emits it render". Cyan-700 `#0e7490` was rejected
-in passing for a related reason: it reaches 4.83 at the best surface and would
-have satisfied this file's best-case rule while sitting at 3.91 on
-`--bg-tertiary`.
-
-What had changed before that, and still stands, is that the
-deferral's stated reason - a theme-wide retune of `--color-info` - may buy
-nothing, and nobody re-deriving it from the tokens alone would ever find that
-out.
-
-**And the dot does not render what `validate_contrast.py` weighs.**
-`.finding-dot` declares `background: currentColor` at `styles.css:4035`, later
-in source than `.severity_critical` at `1082` and of equal specificity, so the
-`rgba()` fill the static check composites is overridden: the element is a solid
-8px disc of the text colour. At the `host-finding-dot` site no background is
-set, so the tint does render, as a 6px disc with no text. Either way the pair
-"this colour as text on this tint" is a pair the static parse declares and the
-product never draws. That is the documented cost of a static parse rather than
-a defect in it, but it bears on how the 2026-08-19 fixes should be read: of
-the eight sites cleared, `.partial-row-badge-failed` x5 and `.status-error`
-carry real text, and the `.severity_medium` one is a dot. The fix was still
-worth making, because a coloured disc is subject to WCAG 1.4.11 non-text
-contrast at 3.0 rather than 1.4.3 at 4.5, and 1.77:1 fails both.
-
-**The two rules that do put real text over a translucent fill now have routes,
-and have never been run.** `.partial-row-badge-failed` renders the word
-"Failed" (`configure_section.rs:1407`) after an apply that partly failed, which
-the default fixture does not produce: its apply succeeds outright and reaches
-the done panel, so the route uses `apply_mode=mixed`, under which
-firewall-hardening fails alongside a success. `.status-error` renders the
-rejection message from a failed export (`compliance_tab.rs:174`), which needed
-a new mock lever: `error_mode=export`, narrower than the existing `all` because
-`all` also fails `get_compliance_reports`, leaving nothing to select and the
-Export button disabled. Both are among the eight cleared on 2026-08-19 and
-until now neither had been measured against a real ancestor by anything.
-
-**Both are in `MUST_REACH`, and that is the load-bearing part.** Coverage
-bought with a query flag is coverage a query flag can silently remove: a
-renamed mode, a changed default fixture or a reordered confirmation flow would
-return these routes to a state that renders neither badge, and every other
-assertion in the file would stay green. That is the same failure `/analysis`
-sat in for two runs.
-
-**The first run of these routes failed on a drive step, as predicted, and the
-apply route passed.** All seven themes failed at the export drive on
-2026-08-20, before any ratio was computed, so no listing exists yet. The
-hardening route under `apply_mode=mixed` is verified by that same run: it runs
-before the export route, so `runApply` completed and `.partial-panel` became
-visible inside its wait.
-
-**The defective step assumed a state instead of asserting one.** It clicked the
-first framework toggle to enable Export, but `compliance_tab.rs:28` starts with
-`vec!["cis"]`, so that toggle is already pressed and the click DESELECTED it,
-emptying the selection and leaving Export disabled. The step now ensures the
-toggle is pressed and asserts it, which is what the analysis suite already does
-for these `aria-pressed` controls. **A drive step that toggles depends on the
-state it finds; one that asserts does not**, and the difference is invisible
-until the default changes or a route arrives at the screen differently.
-
-Worth separating from the colour work: that was a failure to reach the subject,
-not a finding about it.
-
-**Both badges now have a measured ratio against the ancestor that painted, for
-the first time.** The run after the fix passed all seven themes, at 64 pairings
-each and 5 over a partly translucent fill, so the widening's own guard is off
-its floor of 1. Every reading clears 4.5.
-
-| theme | `.partial-row-badge-failed` | `.status-error` |
-|---|---|---|
-| sentinel | 5.02:1 | 5.89:1 |
-| fortress | 5.35:1 | 6.22:1 |
-| midnight teal | 5.40:1 | 6.14:1 |
-| guardian | 5.45:1 | 6.31:1 |
-| command | 5.66:1 | 6.44:1 |
-| daywatch | 5.70:1 | 6.79:1 |
-| high contrast | 8.33:1 | 13.55:1 |
-
-**The full GUI suite is green on all six distributions at `2bc8bd76`**: 157
-passed, 0 failed on each of arch, debian, ubuntu, fedora, rhel and opensuse,
-2.9 to 4.5 minutes apiece. That covers the two changes this arc made outside
-`contrast.spec.js` and never exercised by a `--grep T-CONTRAST` run: `runApply`
-moving into `helpers.js`, whose only four callers are `hardening.spec.js`
-T-APPLY-01..04, all green; and the `error_mode=export` branch in
-`tauri-mock.js`, which no other spec sets.
-
-**Two of those six results cost more than they should have, for reasons that
-were not the code.** Running the six with `--parallel` starved them: five
-concurrent containers each booting a 2.5 MB WASM bundle exceeded
-`waitForApp`'s 30-second timeout, and arch failed a test it had just passed
-serially. Killing that run left the debian and ubuntu images with an
-interrupted `dpkg` and unmet dependencies, so neither executed a single test
-across the next two attempts, each time reporting a container error that reads
-nothing like a test result. **On this machine the GUI suite is serial**, and
-its aggregate cost is about twenty minutes rather than four. The repair is
-`dpkg --configure -a` plus `apt-get -f install` inside the affected container,
-which is far cheaper than the debootstrap rebuild it looks like it needs.
-
-**The question that reading raised is now answered from the tool rather than
-from prose.** `validate_contrast.py --explain <selector>` prints every theme's
-figure for a pair, and for an alpha background it prints the SPREAD: the best
-surface the theme declares, the worst, and which each is. The two instruments
-can therefore be compared without anyone remembering a number.
-
-**Every rendered reading falls inside its own theme's static spread, in both
-selectors and all seven themes.** The 5.02 on sentinel that prompted this sits
-inside 3.86 to 5.54. It was below the documented 5.54-to-6.11 range because
-that range was the best case across themes, which is not the quantity a
-rendered reading should be compared against at all. **The two checks agree
-everywhere, in exactly the sense the design intends: the browser lands between
-the worst and best surfaces, because it resolves the one real ancestor.** The
-only readings outside are `.status-error` on sentinel and command, over by
-0.01, which is two pipelines rounding the same value to two decimals rather
-than a disagreement.
-
-**The spread exposes something the headline figure hides, and it is a question
-for the maintainer rather than a defect.** For both selectors the worst surface
-is `--bg-elevated` in six of seven themes, and it falls below 4.5 in five of
-them: `.partial-row-badge-failed` reads 3.86 on sentinel, 4.05 on fortress,
-4.10 on default, 4.22 on guardian and 4.29 on command, with `.status-error`
-within a few hundredths of the same. So both pairs would fail WCAG if they ever
-rendered on an elevated surface. On the routes measured they do not, which is
-why the browser half reads 5.02 and above.
-
-**For these two selectors that surface is unreachable, and the question is
-closed by ancestry rather than by a route.** It was recorded here as a product
-question about modals and cards; it is not one, because each selector has
-exactly one render site and each site's ancestry is fixed.
-`.partial-row-badge-failed`
-(`configure_section.rs:1407`) sits inside a `<Card class="partial-panel">`, and
-`.card` paints an opaque `--bg-secondary`, so nothing above the Card can lift
-its backdrop, a modal included. `.status-error` (`compliance_tab.rs:174`)
-resolves through `.compliance-actions`, `.compliance-tab`, `.tab-panel` and
-`.app-main`, none of which declares a background, to `body` at `--bg-primary`,
-the best surface in its own spread. Of the thirteen rules that paint
-`--bg-elevated`, eleven are hover or focus states on controls, a scrollbar
-thumb, a swatch or an action bar; the only one that could hold arbitrary
-content is `.modal`, and neither site is reachable from it. **A route measures
-what one route draws; an opaque ancestor decides what any route can draw**, and
-that is why walking the chain answered in minutes what no sweep had settled.
-Both rules carry the finding as a comment naming the dependency it rests on, so
-a future wrapper that breaks it is visible at the rule.
-
-The tradeoff this file's docstring accepted in the abstract, when it chose
-best-case over worst-case and recorded 61 as the worst-case count, is therefore
-still live in general and no longer has these two as its concrete form.
-
-**Asking the same question of the other selectors found nine failures that were
-shipping.** The `--bg-elevated` residual was recorded for four selectors, the
-two above plus `.severity_exception` and `.compliance-excluded`, on one shared
-justification: no route renders them there. For `.severity_exception` that was
-false when it was written. `host_panel.rs:42` renders it, and every other
-`.severity_*` class, inside a `<summary>`, and `summary:hover` painted
-`--bg-elevated`. So the hover state of every host-panel finding subgroup put
-four of the six severity pills under 4.5: `.severity_low` 3.94 in fortress and
-4.42 in sentinel, `.severity_exception` 4.13 in command and 4.18 in sentinel,
-`.severity_critical` 4.19 in sentinel with 4.43 in default and fortress, and
-`.severity_info` 4.28 in command and 4.40 in sentinel.
-
-**The resting half of that model was checked against a real browser before any
-of it was believed.** The arch run records `.severity_exception` at 5.97 on
-`rgb(47,55,65)` in default on the fleet host panel. Compositing
-`--pill-muted-bg`, `rgba(148,163,184,0.14)`, over `--bg-tertiary` `#1e252e`
-gives `rgb(47,55,65)`. The summary paints the tier the bare rule says it does,
-so the hover tier is the one the bare hover rule said too.
-
-**Neither check could see it, and the reason is specific rather than general.**
-The static half enumerates all four `--bg-*` tiers for a translucent fill and
-reports the best, so the one tier a parent actually paints is filed as a worst
-case no route reaches. The browser half resolves the real ancestor but has no
-hover step. Note what this is NOT: the static half handles a hover fill
-correctly whenever one rule declares both the fill and the text over it, which
-is why `.tab-button:hover`, `.segment-btn:hover`, `.plugin-row-help:hover` and
-`.config-clear-btn:hover` are sound, the lowest being 5.23 in guardian. **The
-shape it misses is a parent's hover fill under a child's own fill**, where the
-two live in different rules and only the cascade joins them.
-
-**The fix is at `summary:hover`, which now moves the text instead of the
-backdrop**, the idiom `.advanced-disclosure-summary:hover` already used. That
-removes the app's only parent-hover backdrop lift, so the shape has no second
-instance to find today.
-
-**Asking it once more of the modals found two failures that were not on hover
-at all.** No contrast route has ever opened a modal, and `.modal` painted
-`--bg-elevated` permanently. Of the thirty classes rendered inside the three
-modal components, only three appear in the static corpus, because a rule that
-declares a colour and no background is left to the browser half by design, and
-for these the browser half never arrives. The two that carry critical red both
-failed, permanently, in the same five themes:
-
-- `.exception-modal .modal-error`, its text over its own translucent fill over
-  the modal: 3.86 sentinel, 4.05 fortress, 4.10 default, 4.22 guardian, 4.29
-  command. Identical colour and fill to `.partial-row-badge-failed`, which is
-  why the spread matches it exactly, and the third user of that combination
-  was the one sitting permanently on the surface the other two can never
-  reach.
-- `.restore-error`, colour-only, on `--color-critical` rather than
-  `--color-critical-bright`: 3.25 sentinel to 3.57 command. It was missed by
-  the sweep that moved five other rules to the bright token precisely because
-  it renders only inside the rollback modal.
-
-**`--bg-elevated` cannot carry critical red at 4.5 in this token system, and
-both narrower fixes were computed before that was concluded.** Darkening
-`--color-critical-bg` to rgba(185,28,28,.15), the value `.severity_critical`
-already uses, leaves fortress at 4.46 and sentinel at 4.27. Using
-`--color-critical-bright` bare leaves sentinel at 4.42. Only moving the modal
-to `--bg-secondary` clears every theme, and it still needs the bright token
-alongside it, because the base token reads 4.35 in sentinel even there. After
-both: `.modal-error` 5.00 to 8.32, `.restore-error` 5.91 to 13.68,
-`.restore-warn .restore-error` 5.55 to 15.02, title and body text 13.81 to
-19.80, `.field-input` 15.14 to 21.00.
-
-**The raised read survives the tier drop for free.** `--border-strong` is the
-same value as `--bg-elevated` in all six dark themes, so a 1px edge carries the
-elevated tone as an outline instead of as the surface the text sits on.
-`.exception-modal .field-input` moved down a tier with its panel, to keep the
-one-tier gap that makes a field read as a well rather than as part of the
-dialog.
-
-**Neither check can confirm any of this, which is the same boundary that hid
-it.** The static half still prints the identical four-tier spread for
-`.modal-error`, because it enumerates surfaces as hypotheses and does not know
-which one a parent paints; its `--bg-secondary` point, 5.00 in sentinel, is now
-the real reading rather than the `--bg-elevated` one, and nothing in the output
-says so. The browser half would settle it in one assertion by opening a modal
-on a contrast route.
-
-**That route now exists, and it is two routes rather than one.** Added
-2026-08-21: `hardening, rollback modal` reaches `.restore-error` on the default
-fixture, whose rollback reports divergences on the success path, and `analysis,
-exception write failed` reaches `.exception-modal .modal-error` under a new
-`error_mode=exception`, which fails `add_policy_exception` alone. `all` cannot
-serve it, because `all` also fails `run_scan` and there is then no finding to
-accept and no modal to fail a write in. Both selectors are in `MUST_REACH`,
-separately: they fail independently, and a route reaching a modal is not the
-same claim as a route reaching the rule the modal was opened for.
-
-**Both routes carry a `scope`, and the reason is a false PASS rather than
-noise.** `backdropStack` walks ancestors, and `.modal-backdrop` is an overlay
-rather than an ancestor of the page it covers, so with a dialog open every
-element behind it would be weighed as though undimmed. Compositing
-rgba(0, 0, 0, .5) over text and fill alike drives both luminances toward zero
-while the +0.05 in the ratio stays where it is, so the rendered contrast behind
-a backdrop is WORSE than the number the sweep would report. Everything behind
-the dialog is already measured, undimmed and correctly, by the route it belongs
-to. The scope is resolved once and a scope that matches nothing throws, because
-the alternative is a silent whole-document sweep that reports MORE pairings
-than before while measuring the wrong thing.
-
-The containment test is applied to matched elements rather than by querying
-under the root, which looks like the longer way round and is not:
-`.exception-modal .modal-error` is written from an ancestor the root itself
-carries, so `root.querySelectorAll` would match nothing for exactly the rule
-these routes exist for while every other rule went on matching. That failure is
-silent and reads as a clean sweep.
-
-**THE FIRST RUN OF THESE ROUTES PASSED WHILE MEASURING THE WRONG THING, and
-that is the finding worth keeping.** It collected fourteen `.restore-error`
-pairings, two per theme, and `--color-critical-bright` `rgb(248,113,113)` was in
-none of them. Both instances the default fixture draws are overridden by a more
-specific rule: `.restore-warn .restore-error` in amber, and
-`.rollback-divergence-unchecked .restore-error.divergence-detail` in muted grey.
-`rollback_modal.rs:271` and `:293` render the rule in its own colour and both
-sit behind `err.map(...)`, so nothing draws it until a file or a reload actually
-fails, and the fixture restored everything successfully. The `.restore-error`
-half of `04930f71`, the 3.25 sentinel reading and the worse of the two failures,
-was the half the route could not see.
-
-**`MUST_REACH` cannot catch this and should not be expected to.** It asks
-whether a SELECTOR was measured, `s.includes(selector)` over the rule text, and
-not which rule won the cascade for the element. `.restore-error` satisfied it
-from an instance whose colour came from somewhere else entirely. That is the
-same defect as `.tab-button.tab-active` in decision 2 of `contrast.spec.js`,
-arriving from the opposite direction: there a rule was measured against a
-backdrop another rule had overridden, here a rule was credited for a colour
-another rule had overridden.
-
-The fix is `rollback_mode=partial`, following the `apply_mode=mixed` precedent
-rather than flipping the default fixture, which would have bought the failure
-path by giving up the success path. The route now asserts
-`.restore-fail .restore-error`, the instance whose colour can only come from the
-rule itself. **The third instance of an all-success fixture hiding the branch a
-check existed to weigh**, after the identical-counts case and the fleet-apply
-outcome row.
-
-**The eyeball half of it IS now closed, and it was closed by a different
-instrument.** On 2026-08-21 the theme sweep gained a sixth state, the rollback
-modal, so `.modal` is rendered in all seven themes on all six distributions,
-44 screenshots per distribution instead of 37. Before that the entire modal
-surface had been captured in exactly one theme, as a by-product of
-`T-DIVG-03`'s geometry check, which parameterises over viewport width and not
-over theme: sentinel, the worst of the five failures, had no modal shot at any
-width. The shots say the dialog still reads as raised a tier lower, most
-clearly in High Contrast, where `--border-strong` carries the separation as a
-bright outline and the surface itself is near-black.
-
-**That is a rendering, not a measurement.** A screenshot answers whether the
-dialog reads as raised and answers nothing about the ratio. Two questions were
-being carried as one, and the screenshots settled only the cheaper.
-
-**The ratios were settled the same day, by the two contrast routes below, and
-every prediction `04930f71` made held.** Measured on all six distributions,
-`.restore-error` 5.91 to 13.68 against a predicted 5.91 to 13.68,
-`.restore-warn .restore-error` 5.55 to 15.02 against a predicted 5.55 to 15.02,
-and `.exception-modal .modal-error` 5.02 to 8.33 against a predicted 5.00 to
-8.32. Five endpoints of six matched to the digit and the sixth by 0.01. Arch
-and openSUSE agree exactly on all five dark-theme `.restore-error` readings,
-5.91, 6.16, 6.26, 6.30 and 6.52, so this is a property of the stylesheet and
-not of one container.
-
-**The sweep's own ordering is a constraint worth recording**, because it is
-invisible until something breaks on it. Each state now applies its own theme
-instead of the loop applying one after `setup`. `.modal-backdrop` is
-`position: fixed; inset: 0` at `z-index: 50`, so once a modal is open the theme
-selector is underneath it and `selectOption`'s actionability check cannot reach
-the control; the modal state must therefore theme BEFORE it opens the dialog,
-while the other five must theme AFTER their `loadApp`, `page.goto` taking any
-earlier selection with it. No single position in the loop satisfies both. A
-seventh state that opens anything over the sidebar inherits this.
-
-**And the visual read of the new hover affordance is unverified.** The
-measurement is settled and the failure is gone by construction, but no
-container run has looked at a summary hovering since the change, so whether a
-colour move alone still reads as hoverable on a row whose chevron does not
-move is an eyeball question that no number here answers.
-
-**`/analysis` is now scanned rather than bare**, which was worth doing on its
-own: the first two container runs loaded it into its empty state, so it
-contributed its chrome and none of its content. `.finding-group-count` is in
-`MUST_REACH` as the tripwire, because a `runScan` that silently failed would
-return the route to that state with every other assertion still green.
-
-**The third run confirms it took and shows the gain is small.** All seven
-themes reach `.finding-group-count`, and the route trades `.empty-state-hint`
-and `.empty-state-title` for `.finding-group-count`, `.findings-count` and
-`.finding-tag`. Three rules, not the notable rise predicted alongside the
-change: a findings table of eight rows collapses to a handful of distinct
-rules, because pairings are deduplicated by selector, colour and backdrop
-rather than counted per element. Per-theme totals are 38 everywhere, daywatch
-having come down from 39.
-
-**The drift is now measured across three runs and is not explained by any
-change made to this file.** Run 1 to run 2 gained two `.tab-button` entries on
-`/analysis`; run 2 to run 3 lost one of those and lost `.btn-secondary` on the
-hardening route, which nothing in that commit touched. The leading hypothesis
-is the pointer: Playwright leaves the mouse wherever the last click put it, so
-`:hover` matches a different element between runs and changes both which rules
-match and what colour they compute. Run 1 collected `.tab-button:hover` and no
-later run has.
-
-**The pointer is now parked at the viewport corner after each route's setup and
-before each sweep.** The corner is arbitrary and fixed, which is the point: it
-buys reproducibility rather than the absence of hover.
-
-**The fourth run came back verbatim identical to the third.** All 273
-measurement lines across all seven themes match exactly, ratios and computed
-colours included, not merely the selector sets. That is the first consecutive
-pair of runs with no drift, following two consecutive pairs that both drifted.
-
-**It is evidence for the hypothesis and not proof of it.** One stable pair
-where the two before it were unstable is consistent with the pointer having
-been the cause; it does not exclude a cause that happened to be quiet. The
-claim that has actually been earned is the narrower one, and it is the useful
-one: **this check is now reproducible run to run, so a future listing that
-differs means something changed rather than meaning nothing.** That property is
-what makes a retained baseline worth keeping at all. If drift ever returns, the
-remaining candidate is layout timing, collection being gated on
-`getClientRects()`.
-
-**What neither vacuity guard can do is see this at all**, which is why three
-runs of it passed unremarked. `MINIMUM_PAIRS` answers "did the sweep collect
-nothing" and `MUST_REACH` answers "did it miss these named selectors". Drift is
-a relative property and both are absolute checks, so a different 38 reads
-exactly like the same 38. It became visible only because two listings were kept
-side by side. A within-run check comparing the selector set across the seven
-theme cases would detect it for free, and is not written, because theme blocks
-can legitimately introduce rules that match in one theme and not another, so
-plain set equality would fail for a correct reason.
+closed 2026-08-08). It read **187 of 187 on all seven distributions on
+2026-12-20** at `dbf67f7b`, `T-DASH-11` included, as
+[distribution-validation.md](distribution-validation.md) records. **A declared
+case that has never executed proves nothing**, so a count from
+`npx playwright test --list` is a count and not a result until a container run
+comes back.
+
+**The contrast checks were built in August 2026, and the log of that work is
+archived.** [The contrast log](../plans/archive/2026-12-20-contrast-log-2026-08.md)
+records each run, each failure the checks found and each fix, with the
+readings per theme. What it leaves open is below.
+
+`scripts/validate/validate_contrast.py` parses the stylesheet. For a
+translucent fill it composites the tint over every `--bg-*` surface the theme
+declares and keeps the best ratio. `gui-tests/tests/contrast.spec.js` measures
+the ancestor that actually painted, inside the containers. A translucent fill
+is weighed by both, and `validate_contrast.py --explain <selector>` prints
+each theme's spread from the best surface to the worst, so the two can be
+compared without anyone remembering a number.
+
+- **Best of every surface is a ceiling.** A pair that fails on the darker
+  surfaces but clears on one is not reported by the static half, so a green
+  line there is a claim about the most favourable ancestor rather than about
+  every ancestor.
+- **The static half does not know which surface a parent paints.** It
+  enumerates surfaces as hypotheses. The shape it misses is a parent's hover
+  fill under a child's own fill, where the two live in different rules and
+  only the cascade joins them. `summary:hover` no longer lifts the backdrop,
+  which removed the one instance found.
+- **The browser half has no hover step.** It weighs what its routes render at
+  rest, with the pointer parked at the viewport corner.
+- **The severity dots are outside both.** `severity_class()` lands on empty
+  spans, `finding-dot` and `host-finding-dot`, so a text-contrast check has no
+  text to weigh there, by construction.
+- **`MUST_REACH` asks whether a selector was measured, not which rule won the
+  cascade for the element.** A route can satisfy it from an instance whose
+  colour came from another rule, which happened once with `.restore-error`.
+- **Neither vacuity guard can see drift.** `MINIMUM_PAIRS` and `MUST_REACH`
+  are absolute checks, so a different set of pairings reads exactly like the
+  same set. No check compares the collected set across themes within a run.
 
 **What that suite drives is not the desktop application.** It serves the same
 wasm bundle the desktop embeds, with `gui-tests/tauri-mock.js` injected ahead of
@@ -2514,9 +1678,7 @@ visits.
 `validate_cross_document_facts.py` compares a fact stated in more than one
 document against the site that owns it, and `crosscheck.py`, which lives
 outside this repository in `~/Documents/DEVELOPMENT/prose-sweep/`, is what
-finds candidates for it. Six limits, four of them deliberate and two of them
-discovered blind spots, the second found on 2026-08-20 by the defect it let
-through:
+finds candidates for it. Four limits, all of them deliberate:
 
 - **It reads quantities, not claims.** "Five distributions" is in scope. "The
   suite has never been run against a booted host" carries no number and is
@@ -2528,27 +1690,6 @@ through:
   throwaway probe, so the registry is evidence-driven only where a fact
   happens to be, not by design. A fact nobody has swept for, or swept for and
   not registered, is not held.
-- **A registered fact was sourced from the document it validated until
-  2026-08-21.** `gui_playwright_test_count` read the row marked **current** in
-  `distribution-validation.md`, because Playwright generates the count at
-  collection time and no tree definition of it existed. So the gate confirmed
-  that the consumer sites agreed with the row and **could not ask whether the
-  row was true**. On 2026-08-20 three documents called 156 current while the suite
-  read 157, for two days, with this validator green throughout and
-  `crosscheck.py` unable to see it either, 157 standing in exactly one tracked
-  file where the sweep needs a key to disagree across more than one.
-  Mitigated, not closed, by registering the **call-site count** as a third
-  fact on 2026-08-20: `test()` call sites in `gui-tests/tests/*.spec.js` are a
-  tree quantity that moves whenever a test is added, and they sit in the same
-  paragraph as the case count, so the tree now turns that paragraph red.
-  **One shape still defeated it**: a parameterised site gaining cases moved the
-  total without moving any call site, so an eighth theme would have taken the
-  total past 160 with the call-site count unchanged. Three controls were
-  observed firing, including a `test.skip` variant, which would disagree with
-  `--list` and is refused by name rather than miscounted. Since 2026-08-21 the
-  count is derived from the specs instead: `_spec_cases` resolves `for...of`
-  over an inline or named array and refuses any other parameterisation by
-  name, so a parameterised site gaining cases now moves the total too.
 - **The sweep is not scheduled.** Nothing runs it. It was last run on
   2026-08-20, returning seven clusters and no defect: the one real staleness
   that day was found by asking whether the largest number was the current one,
@@ -2556,40 +1697,6 @@ through:
 - **A stale pointer is found only when it carries a number.** The defect it
   found on 2026-08-19 was caught because the sentence contained "154". The
   same sentence phrased "superseded by the August reading" would be invisible.
-- **A bullet list can collapse into the paragraph before it.** Markdown bullet
-  lines carry no blank line between them, so `crosscheck.py` joins the wrapped
-  lines of an entire list into one paragraph, and the pattern's "a number plus
-  up to four following words" match lets a number ending one bullet absorb the
-  leading dash of the next. Measured on 2026-08-19 with `crosscheck.py`'s own
-  `paragraphs`/`LABELLED`/`key_of`, counting a match whose span crosses a
-  physical line, and of those, the ones crossing into a line opening a new
-  bullet: 214 matches cross a physical line and 24 of those cross into a new
-  bullet. **How many contaminated keys those 24 produce is deliberately not
-  stated here.** Three independent measurements of it, taken on 2026-08-19 and
-  2026-08-20 from the same written definition, returned 16, 21 and 23: the
-  figure turns on definitional choices the sentence describing it never pinned
-  down, chiefly whether a key counts when the absorbed dash is truncated away
-  by `key_of`'s three-word cap. All three agreed on the part that carries the
-  conclusion, and it is the part worth stating: none of the contaminated keys
-  reaches the threshold of disagreeing across more than one file, so the effect
-  on the report today is zero. It is a latent false-positive risk rather than a
-  live defect. A number three careful readings cannot reproduce is not a
-  measurement, and printing one anyway would be the defect this file exists to
-  refuse. This entry's own text sits
-  inside the corpus it sweeps, so the self-referential matches it forms about
-  its own figures are excluded from the 214: a literal re-run of the same
-  pipeline against the corpus as it now reads will not reproduce 214 exactly,
-  and will read higher, because the size of that exclusion is the count of
-  self-referential matches this entry currently contains, which changes
-  whenever this entry is reworded, including by this sentence.
-
-The measured noise floor when the sweep was written was roughly 60 per cent:
-ARTEFACT plus SUBJECT verdicts covered 4 of the triage's 7 clusters and 16 of
-its 26 hits, against 6 of 7 clusters triaged not a defect, which is why
-discovery reports rather than fails. A blame date is printed beside every hit
-because a stale count and a correct historical measurement are
-indistinguishable without one: `docs/ROADMAP.md:208` says "All 6 compliance
-frameworks" and is right, having been written when there were six.
 
 ---
 
