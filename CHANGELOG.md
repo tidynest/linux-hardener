@@ -8834,23 +8834,6 @@ Configuration file support with layered loading, compliance framework reporting 
 
 ---
 
-## Version History
-
-- **1.2.1** (2026-07-01): Documentation / version-badge consistency patch
-- **1.2.0** (2026-07-01): CIS compliance coverage completion, PAM/permissions no-loosen hardening, polkit DE test tooling, security dependency fixes
-- **1.0.5** (2026-05-24): Security dependency pass (tauri 2.11.2, lettre 0.11.22, rustls-webpki 0.103.13), cargo-deny gate
-- **1.0.4** (2026-04-15): Rust edition 2024 migration
-- **1.0.3** (2026-02-28): Parallel test runners, GUI test selector fixes for TabBar component
-- **1.0.2** (2026-02-28): CLI crash fixes, desktop UX enhancements (keyboard nav, ARIA, clipboard, 95 tests)
-- **1.0.1** (2026-02-27): AUR source checksum fix
-- **1.0.0** (2026-02-27): First stable production release
-- **0.3.3** (2026-02-25): Distribution validation complete (5 distributions across 4 families)
-- **0.3.2** (2025-12-09): GUI major redesign, bug fixes, accessibility
-- **0.3.1** (2025-12-05): GUI polish and testing
-- **0.3.0** (2025-12-01): Remote SSH scanning, scheduled scanning, notifications
-- **0.2.0** (2025-11-28): Compliance frameworks, PDF reports, configuration system
-- **0.1.0** (2025-11-25): Initial development release
-
 [Unreleased]: https://github.com/tidynest/linux-hardener/compare/v1.11.0...HEAD
 [1.11.0]: https://github.com/tidynest/linux-hardener/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/tidynest/linux-hardener/compare/v1.9.1...v1.10.0
