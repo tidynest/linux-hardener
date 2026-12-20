@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   complete. A CI job on a host whose config disabled any plugin failed on
   every run, findings or none. A disabled plugin is still reported as
   skipped; a scan that ran and failed still exits 1.
+- **The release-readiness pre-flight now refuses a GUI bundle older than
+  `crates/hardener-types/src`, as the GUI runner does.** It watched only the
+  UI sources and the stylesheet, so during the 1.11.0 run it passed a stale
+  bundle that the GUI runner then refused, and the GUI row failed without
+  running.
 
 ## [1.11.0] - 2026-12-20
 
