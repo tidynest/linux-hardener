@@ -471,13 +471,75 @@ fn daemon_reads_the_scheduler_section_from_the_named_config() {
     );
 }
 
+/// Runs `daemon run-once` on a named config that schedules two plugins, with
+/// `policy` appended, and returns the plugins its JSON export says it scanned.
+fn scheduled_scan_covered(label: &str, policy: &str) -> Vec<String> {
+    let home = scratch_home();
+    let exports = home.join(format!("{label}-exports"));
+    let _ = std::fs::remove_dir_all(&exports);
+    let (config, _) = scheduler_config_with(
+        label,
+        "plugins = [\"ssh-hardening\", \"kernel-hardening\"]\n",
+    );
+    // Appended, the line lands in `[scheduler.storage]`, the last table the
+    // fixture writes, and the policy tables follow it.
+    let mut body = std::fs::read_to_string(&config).expect("the fixture config reads back");
+    body.push_str(&format!(
+        "json_output_dir = \"{}\"\n\n{policy}",
+        toml_escaped(&exports)
+    ));
+    std::fs::write(&config, body).expect("the fixture config is rewritten");
+
+    let out = run(&[
+        "--config",
+        config.to_str().expect("a UTF-8 scratch path"),
+        "daemon",
+        "run-once",
+    ]);
+    assert!(
+        out.status.success(),
+        "run-once must complete; stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let export = std::fs::read_dir(&exports)
+        .expect("run-once writes its JSON export where the named config says")
+        .next()
+        .expect("one export")
+        .expect("a readable directory entry")
+        .path();
+    let json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(export).expect("the export reads"))
+            .expect("the export is JSON");
+    serde_json::from_value(json["plugins_scanned"].clone()).expect("a list of plugin ids")
+}
+
+/// The scheduled scan takes its policy from the named config, not only its
+/// `[scheduler]` section. It loaded policy from the system and user files
+/// alone, so a timer installed with `-C` scanned a plugin that file disabled.
+#[test]
+fn a_scheduled_scan_honours_the_policy_in_the_named_config() {
+    // The control: without the disable, kernel is scanned. A host whose own
+    // `/etc` config disables kernel would otherwise pass the assertion below
+    // whatever the runner read.
+    assert!(
+        scheduled_scan_covered("policy-control", "").contains(&"kernel-hardening".to_string()),
+        "the fixture schedules kernel-hardening, so a run with no policy scans it"
+    );
+
+    assert_eq!(
+        scheduled_scan_covered("policy", "[kernel]\nenabled = false\n"),
+        vec!["ssh-hardening".to_string()],
+        "a plugin the named config disables is not scanned by the scheduled run"
+    );
+}
+
 /// The other half of honouring the flag: a path the operator named and that is
 /// not there is an error rather than a silent fall-through to the defaults.
 ///
 /// Driven through `daemon status` deliberately. `scan` and `report` reach
 /// `ConfigLoader` first, which already refuses a missing named path, so they
-/// would pass this whether or not the scheduler loader refuses anything. The
-/// scheduler verbs read no policy, so the refusal here can only be its own.
+/// would pass this whether or not the scheduler loader refuses anything.
+/// `daemon status` reads no policy, so the refusal here can only be its own.
 #[test]
 fn a_named_config_that_is_not_there_stops_a_scheduler_verb() {
     let missing = "/nonexistent/hardener-no-such-scheduler-config.toml";

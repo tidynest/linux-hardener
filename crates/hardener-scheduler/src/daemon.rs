@@ -13,6 +13,7 @@ use crate::{
 use hardener_common::error::{HardeningError, Result};
 use hardener_core::{Context, PluginManager};
 use hardener_types::time::{self, Timestamp};
+use std::path::PathBuf;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -48,6 +49,7 @@ impl Daemon {
     /// * `config` - Scheduler configuration with cron expression and settings
     /// * `db` - Initialised database manager for scan history
     /// * `json_store` - Initialised JSON store for exports
+    /// * `policy_file` - The config file named with `-C`, read for scan policy
     ///
     /// # Returns
     /// A new Daemon ready to be started.
@@ -55,8 +57,9 @@ impl Daemon {
         config: SchedulerConfig,
         db: Arc<ScanHistoryManager>,
         json_store: Arc<JsonStore>,
+        policy_file: Option<PathBuf>,
     ) -> Daemon {
-        let runner = Arc::new(ScanRunner::new(&config, db, json_store));
+        let runner = Arc::new(ScanRunner::new(&config, db, json_store, policy_file));
 
         Daemon {
             daemon_config: config,

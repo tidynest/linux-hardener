@@ -567,7 +567,7 @@ hardened host still carries is in [upgrading](docs/guide/upgrading.md).
 ### Tests
 
 ```
-Rust workspace (cargo nextest run --workspace):  2763 passed, 0 failed, 46 skipped
+Rust workspace (cargo nextest run --workspace):  2764 passed, 0 failed, 46 skipped
 ```
 
 The 46 skipped tests need root, a live SSH host, or a specific firewall backend,

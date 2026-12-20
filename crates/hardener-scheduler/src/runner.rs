@@ -17,7 +17,7 @@ use hardener_common::{
 use hardener_core::{ConfigLoader, Context, HardenerConfig, PluginManager, ScanResult};
 use hardener_types::time::{self, Timestamp};
 use serde::Serialize;
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 use tracing::{debug, error, info, warn};
 
 /// The plugin ids a scan will actually cover, narrowed to what the config
@@ -164,6 +164,9 @@ pub struct ScanRunner {
     host: String,
     /// Notification dispatcher (optional)
     dispatcher: Option<NotificationDispatcher>,
+    /// The config file named with `-C`, read for scan policy on top of the
+    /// system and user files, as `scan -C` reads it.
+    policy_file: Option<PathBuf>,
 }
 
 /// JSON export file structure.
@@ -193,10 +196,12 @@ impl ScanRunner {
     /// * `config` - Scheduler configuration with storage paths and filters
     /// * `db` - Initialised database manager
     /// * `json_store` - Initialised JSON file store
+    /// * `policy_file` - The config file named with `-C`, if any
     pub fn new(
         config: &SchedulerConfig,
         db: Arc<ScanHistoryManager>,
         json_store: Arc<JsonStore>,
+        policy_file: Option<PathBuf>,
     ) -> ScanRunner {
         // The same key the CLI's `scan` writes, by the same rule, because both
         // write the same `scan_sessions` table and a machine keyed two ways
@@ -220,6 +225,7 @@ impl ScanRunner {
             plugins: config.plugins.clone(),
             host,
             dispatcher: Some(NotificationDispatcher::new(&config.notifications, db)),
+            policy_file,
         }
     }
 
@@ -238,6 +244,7 @@ impl ScanRunner {
             plugins,
             host,
             dispatcher: None,
+            policy_file: None,
         }
     }
 
@@ -282,12 +289,17 @@ impl ScanRunner {
         // Loaded before the session row is written, because the config decides
         // which plugins run and that row records which plugins a scan covered.
         // No HardenerConfig is threaded through the scheduler yet, so this
-        // loads the same on-disk sources the CLI honours. The daemon keeps
+        // loads the same on-disk sources the CLI honours, the `-C` file
+        // included. The daemon keeps
         // running on a load failure rather than stopping scheduled scans, but
         // it must say so: plugins consume the config now, so a silent fallback
         // would scan the raw baseline while appearing to honour the operator's
         // directives and exceptions.
-        let hardener_config = ConfigLoader::new().load().unwrap_or_else(|e| {
+        let loader = match &self.policy_file {
+            Some(path) => ConfigLoader::new().with_cli_config(path.clone()),
+            None => ConfigLoader::new(),
+        };
+        let hardener_config = loader.load().unwrap_or_else(|e| {
             warn!("Config load failed, scanning the secure baseline instead: {e}");
             Default::default()
         });
