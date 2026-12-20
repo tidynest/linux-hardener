@@ -2,6 +2,8 @@
 
 pub mod local;
 #[cfg(feature = "system")]
+pub mod login_check;
+#[cfg(feature = "system")]
 pub mod ssh;
 
 pub use hardener_common::executor::{
