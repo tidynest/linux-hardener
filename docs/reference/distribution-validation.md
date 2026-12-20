@@ -82,13 +82,22 @@ was back at its six lines. Both rows had passed on 2026-11-15, and every row
 before them in the section read the same in both runs. Rerun with
 `--distro rhel --apply --booted` on a freshly built container, three times with
 the same binary, Rocky passed 157 of 159 with none failed each time, both rows
-included. That makes it a race, not a regression. **Its cause is not shown.**
-Rocky's `auditd.service` declares `Wants=` and `Before=audit-rules.service`, a
-oneshot that runs `augenrules --load`, so the plugin's fallback `systemctl
-restart auditd` starts a second compile that finishes after the restart has
-returned. One landing while the rollback is between restoring `audit.rules`
-and removing `hardening.rules` would compile the hardened rules and leave this
-backup behind. That is a reading of the unit files, not a measurement.
+included. That makes it a race, not a regression.
+
+**The cause was then measured in a booted Rocky 10 container.** auditd cannot
+start in a container, so the audit apply's own `systemctl start auditd` fails,
+and the unit's `Restart=on-failure` has systemd retry it until the start limit
+stops it. Each retry pulls in `audit-rules.service`, a oneshot that runs
+`augenrules --load`: five compiles in the second after the apply returned.
+The rollback restores in path order, and a compile landing after it restores
+`audit.rules` but before it removes `hardening.rules` compiles the hardened
+rules and writes this backup. The audit plugin's cleanup only removed what its
+own reload created, so it kept that one. Running `augenrules` in a loop during
+the rollback left the backup five times in five. The reload's `systemctl
+restart auditd` fallback is not involved: Rocky's unit sets
+`RefuseManualStop=yes`, so that restart is refused. Fedora has the same units
+and is exposed the same way. This is the failure RHEL showed on 2026-08-19,
+which [what is not proven](what-is-not-proven.md) records.
 
 ### 2026-08-14
 
