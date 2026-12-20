@@ -99,6 +99,11 @@ restart auditd` fallback is not involved: Rocky's unit sets
 and is exposed the same way. This is the failure RHEL showed on 2026-08-19,
 which [what is not proven](what-is-not-proven.md) records.
 
+It is fixed. Each rollback reload is now told which paths the restore removed,
+and the audit plugin removes any of them it finds back after its reload. The
+same loop against the fixed binary left nothing in eight tries. Section 12A
+also waits for systemd to stop retrying auditd before it rolls back.
+
 ### 2026-08-14
 
 Measured 2026-08-14 by `scripts/test/run-cross-distro-tests.sh --apply
