@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A scheduled scan honours the policy in the config file it was named
+  with.** `daemon run-once -C <file>`, which is what a unit installed with
+  `systemd install -C <file>` runs, read only the `[scheduler]` section from
+  that file. Its directives, exceptions and enabled plugins came from the system
+  and user files alone, so the timer scanned plugins the named file disabled
+  and judged them by the wrong policy. It now loads the file the way
+  `scan -C` does.
+
 ## [1.11.1] - 2026-12-20
 
 ### Fixed

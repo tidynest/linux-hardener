@@ -43,7 +43,7 @@ pub async fn start(format: OutputFormat, quiet: bool, config_path: Option<&PathB
     );
 
     // Create daemon
-    let mut daemon = Daemon::new(config, db, json_store);
+    let mut daemon = Daemon::new(config, db, json_store, config_path.cloned());
 
     // Set up plugin manager
     let registry = hardener_plugins::create_plugin_registry();
@@ -94,7 +94,7 @@ pub async fn run_once(
     );
 
     // Create daemon (doesn't need to be enabled for run_once)
-    let daemon = Daemon::new(config, db, json_store);
+    let daemon = Daemon::new(config, db, json_store, config_path.cloned());
 
     // Set up plugin manager
     let registry = hardener_plugins::create_plugin_registry();

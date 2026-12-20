@@ -1199,6 +1199,10 @@ the flag:
   three `batch` verbs that keep the fallback.) Regenerate or reinstall after
   moving the file.
 
+The scheduled run takes its scan policy from that file as well: directives,
+exceptions and which plugins are enabled, merged over the system and user files
+the way `scan -C` merges them.
+
 ### systemd install
 
 Install unit files to systemd. Requires root for system-level install.

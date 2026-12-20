@@ -31,7 +31,7 @@ async fn setup_test_daemon() -> (Daemon, tempfile::TempDir) {
     let json_store = Arc::new(JsonStore::new(dir.path()).await.unwrap());
     let config = SchedulerConfig::default();
 
-    (Daemon::new(config, db, json_store), dir)
+    (Daemon::new(config, db, json_store, None), dir)
 }
 
 #[tokio::test]
