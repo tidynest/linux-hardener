@@ -13,13 +13,9 @@ cargo test --workspace
 ```
 
 Runs every test across all 11 workspace members (the ten crates under `crates/`
-plus `src-tauri`). Measured 2026-08-12 at commit `dddb7651`: 1997 passed, 0
-failed, 49 ignored, over 60 result lines. 1991 of those passes and 42 of those
-ignores are the unit and integration tests `cargo nextest run --workspace`
-also runs; the remaining 6 passes and 7 ignores are doctests, which nextest
-does not run at all. The
-ignored ones are mostly the root-only and live-sshd tests described further down,
-with a few that want a particular firewall backend installed; they are not
+plus `src-tauri`). The current counts are in the baseline table of
+[evidence-ledger.md](../reference/evidence-ledger.md). The ignored tests are
+mostly the root-only and live-sshd tests described further down, with a few that want a particular firewall backend installed; they are not
 failures and an ordinary `cargo test` does not run them.
 
 On a fresh clone, run the
@@ -37,9 +33,8 @@ cargo nextest run --workspace       # the unit and integration tests, in paralle
 cargo test --doc --workspace        # the doctests nextest does not run
 ```
 
-`cargo nextest` is installed on this machine (0.9.143) and runs the same tests
-faster, one process per test. **It does not run doctests at all.** That is a
-property of nextest rather than a configuration in this repository, so a gate
+`cargo nextest` runs the same tests faster, one process per test. **It does not
+run doctests at all.** That is a property of nextest rather than a configuration in this repository, so a gate
 built out of `cargo nextest run` alone has not compiled or run a single `///`
 example in `crates/`, and the workspace has them. Either pair it with
 `cargo test --doc`, as above, or use plain `cargo test --workspace`, which runs
@@ -103,11 +98,7 @@ rather than on `SSH_TEST_HOST`, and deliberately: two of them apply live
 firewall rules over the connection they arrived on, and the third seeds and
 then flushes the boot ruleset, so sharing the scan tests' variable would let
 anyone running the whole file against a host they care about have its
-`/etc/nftables.conf` overwritten. **The split is the reason this row and the
-one above it are easy to get wrong**, and they were: the two counts were
-written as 28 and 2 on 2026-08-12, a week after the third live test landed on
-2026-08-05, and because the pair still summed to 42 the arithmetic below the
-table reconciled with one test in the wrong bucket.
+`/etc/nftables.conf` overwritten.
 
 ---
 
@@ -134,19 +125,9 @@ sudo ./scripts/containers/create-container.sh arch clean         # Remove contai
 | `gentoo` (Gentoo 2.18, the systemd stage3) | `hardener-test-gentoo` |
 | `arch-nftables` (fixture variant, not in `DISTRO_ORDER`) | `hardener-test-nftables` |
 
-**The Ubuntu container was the newest entry until Gentoo joined, and is validated like the rest.**
-It takes the Debian family's code path and the same `debootstrap` bootstrap,
-with `universe` enabled because Ubuntu splits its archive where Debian does not.
-[distribution-validation.md](../reference/distribution-validation.md) records it
-VALIDATED on 2026-08-14, 149 checks declared and recorded, 147 passed, 0 failed,
-8 skipped, identical to the other five, and green in the GUI suite on the same
-six-distribution runs.
-
-This paragraph said "no suite has been run inside it" until 2026-08-16, and it
-named its own falsification condition in the next sentence: "until a dated
-result appears in distribution-validation.md". The result appeared on 2026-08-07
-and again on 2026-08-14. **A claim that states how to falsify it is only worth
-anything if someone runs the test**, and for nine days nobody did.
+The Ubuntu container takes the Debian family's code path and the same
+`debootstrap` bootstrap, with `universe` enabled because Ubuntu splits its
+archive where Debian does not.
 
 **The Gentoo container is the newest.** It is the systemd stage3, exported
 through podman like the dnf images, with its test packages from Gentoo's
@@ -650,6 +631,34 @@ The plugins compared are those in `DIFF_PLUGINS`, with `service-minimisation`
 joining in a booted run. `updates-latency` is not among them, so no row here
 reads it; its row in [evidence-ledger.md](../reference/evidence-ledger.md)
 says what evidence it has.
+
+**The services rows need `--booted`.** `systemctl mask` and `systemctl
+is-enabled` want systemd as PID 1, which `nspawn --pipe` does not provide, so
+under `--pipe` the plugin is left out of the compared set entirely and its rows
+are declared unaskable rather than answered. Booted, three questions are asked
+of `bluetooth`: whether systemd will still start it at the next boot, whether
+`/etc/systemd/system/bluetooth.service` is a link to `/dev/null` rather than
+merely absent from the wants directory, and whether a unit that was running was
+stopped. The last declares itself unaskable where the unit was never running,
+because a row that reports a pass on every distribution without the tool
+having stopped anything proves nothing.
+
+`bluetooth` is the subject because `scripts/containers/create-container.sh`
+installs `bluez` on every image and enables the unit, deliberately: the plugin
+raises a finding only for a unit that is enabled or active, and every image
+shipped with none of the five units it assesses.
+
+**All eight plugins that apply anything now have differential coverage, and
+two of them have it with a stated ceiling** (issue #47). The audit oracle is `augenrules`, the audit
+package's own merge tool, which needs no running auditd: the apply's reload
+fails inside a container by design and the merge happens before that failure, so
+what the rows read is what the next boot would load rather than what is being
+audited now. The MAC oracle is the inverse of every other one here. This
+machine's kernel carries neither SELinux nor AppArmor, so the suite proves the
+apply leaves `/etc/selinux`, `/etc/apparmor` and `/etc/apparmor.d` untouched,
+which catches the plugin writing a configuration onto a host that can never read
+it and catches nothing about enforcement. Reading enforcement back needs a
+virtual machine and is issue #242, not a gap in this suite.
 
 **The firewall rows are one assertion each, not two**, because there is no
 per-rule tool verdict to compare against: the plugin's only scan finding is
@@ -1239,8 +1248,9 @@ sudo ./scripts/test/run-cross-distro-tests.sh --differential --distro arch   # f
 ```
 
 It refuses to start outside a container, and it refuses to start as a non-root
-user. It applies hardening and creates a probe account, so it is destructive by
-design and never safe on a real system. From the host it replaces the full suite
+user. It needs a container that has never been hardened, because the pre-apply
+control requires findings to exist. It applies hardening and creates a probe
+account, so it is destructive by design and never safe on a real system. From the host it replaces the full suite
 for that run: `--differential` always applies, whether or not `--apply` is given,
 and results land in `test-results/differential-<distro>.log`, kept apart from the
 full suite's `test-results/<distro>.log` so running both in sequence leaves both
@@ -1278,7 +1288,12 @@ Needs neither root nor a container. It drives the text extractors, the freshness
 guard that refuses a capture taken before `apply`, the probe's create-and-remove
 safety, and all three plugins' finding-id conventions against fixtures,
 including the doubled dash in `perm--etc-shadow` that a filter written without it
-would silently miss. `jq` is the only external command it needs.
+would silently miss. `jq` is the only external command it needs. It reports
+the same result whether or not the environment declares the run booted.
+Its assertion count is deliberately not restated here: it grows with every
+extractor check added and nothing reads it, so it rots unnoticed. Read it off
+the run itself with `--self-test 2>/dev/null | grep -c '^ *ok '`, which was 588
+on 2026-08-16.
 
 The idempotency family is proven here too, because its readings want root and a
 container: the fragment listing against a temporary directory that is missing,
@@ -1336,35 +1351,7 @@ the number of directives the pre-apply control covers (`20`). `VENDOR_SURVIVAL_C
 `PWQUALITY_ENFORCEMENT_CHECKS` are sized the same way, and contribute one check
 each rather than two. Every one of them fails loudly, over two `--self-test` runs,
 because the total is counted off the constant and only moves once the constant
-has been raised. Adding the idempotency table did exactly that: the self-test
-refused the run at `got '28', want '25'` until the literal was raised on
-purpose, and the pwquality enforcement pair did it again at
-`got '30', want '28'`. The permissions table did it a third time: adding nine
-paths and a third plugin moved the total from 30 to 51, and the self-test refused
-the run until both literals were raised on purpose. The `permission-modes`
-idempotency reading did it a fourth time, refusing the run at
-`got '51', want '52'`. The firewall oracle and then the kernel oracle did it
-again. `boot-persistence` did it a seventh time, and failed twice over as the
-firewall tables are meant to: with `FIREWALL_CHECKS_EXPECTED` left at 2 the
-self-test reads `got '55', want '56'` and `require_check_tables` refuses the
-three-entry table beside it. The preview-agreement oracle and the
-introduced-finding registry then did it twice more, six checks each and neither
-of them affected by the mode. The per-distribution total now stands at **82** for
-a run holding neither signal and **95** for one holding its own network
-namespace, both pinned as literals in `--self-test`, with **101** (100 where the
-services unit was not running) and **88** for the other two combinations
-pinned beside them.
-
-Those two figures read **68** and **81** until 2026-08-18, and the pair is worth
-knowing about because of *how* they went wrong rather than by how much. They
-were written on 2026-08-01, when this suite had two modes and "unbooted" and
-"booted" named them exhaustively; #137 then split the boot signal from the
-namespace signal, so 81 became the size of an **unbooted** run holding a
-namespace while the sentence still called it the booted one. The numbers went
-stale separately and on one day: `7c8bedab` and `2cd5fe73`, both 2026-08-09,
-added the audit and MAC oracles and moved every one of the five declared totals
-by exactly ten. **Five counts moving by the same delta had one cause**, and the
-paragraph above them was written earlier that same day, correct when written.
+has been raised.
 
 ### What a failure means
 
@@ -1582,8 +1569,14 @@ Runs the full test suite across multiple distribution containers from the host.
 
 ### Cargo target directory resolution
 
-The host-side test runners no longer assume binaries live under `./target`. Each
-resolves the real cargo target directory in this order:
+The host-side test runners (`run-cross-distro-tests.sh`, `run-package-tests.sh`,
+`run-tauri-gui-tests.sh`, `run-desktop-tests.sh`, `test-polkit-matrix.sh`,
+`test-polkit.sh` in no-agent mode) no longer assume binaries live under
+`./target`. All of them source the shared `resolve_target_dir` function from
+`scripts/lib/common.sh`. In-container scripts that also need it
+(`test-package-install.sh`) source it the same way, resolving under the
+`/project` bind mount. Each resolves the real cargo target directory in this
+order:
 
 1. `$CARGO_TARGET_DIR`, if set.
 2. `cargo metadata --format-version 1 --no-deps` -> `target_directory` (honours a
@@ -1592,10 +1585,13 @@ resolves the real cargo target directory in this order:
    there but present under the invoking user's `~/.cache/cargo-target` (checked
    via `$SUDO_USER` when running under sudo), that directory is used instead.
 
-When the resolved directory is not `./target`, the container runners additionally
-bind-mount it read-only at `/project/target`, so the in-container scripts
-(`full-test-suite.sh`, `test-package-install.sh`, `tauri-gui-test-inner.sh`,
-`verify-rollback.sh`) keep finding binaries at their documented paths unchanged.
+Musl artefacts (`x86_64-unknown-linux-musl/release/...`) resolve from the same
+root. When the resolved directory is not `./target`, the container runners
+additionally bind-mount it read-only at `/project/target`, so the in-container
+scripts (`full-test-suite.sh`, `test-package-install.sh`,
+`tauri-gui-test-inner.sh`, `verify-rollback.sh`, `root-test-suite.sh`,
+`manual-verification-test.sh`) keep finding binaries at their documented paths
+unchanged.
 
 ### All distributions
 

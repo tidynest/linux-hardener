@@ -8,7 +8,7 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 
 | Subdirectory | Contents |
 |--------------|----------|
-| `containers/` | systemd-nspawn container lifecycle: `create-container.sh` (the seven test distributions and the `arch-nftables` fixture), `boot-ssh-test-container.sh` (booted SSH fixture; unlocks root key login left disabled by an earlier hardening run, then confirms a real login before reporting ready), `nftables-fixture.sh` (makes nftables the selected backend in a container; stops every other running machine first and confirms the container's own `/etc/os-release` before touching it, since the fixed veth address it uses only ever admits one machine safely) |
+| `containers/` | systemd-nspawn container lifecycle: `create-container.sh` (the seven test distributions and the `arch-nftables` fixture), `boot-ssh-test-container.sh` (booted SSH fixture; confirms a real login before reporting ready), `nftables-fixture.sh` (makes nftables the selected backend in a container; stops every other running machine first) |
 | `test/` | Host-side test suites and orchestrators: cross-distro, package-install, root/full suites, desktop tests, rollback verification, parallel runner, plus `release-readiness-root.sh` which batches every root-only suite into one invocation, and `test-readiness-summary.sh`, the one unprivileged unit test of that batcher's summary carry-forward |
 | `test/gui/` | GUI test runners and inner scripts (Web UI and Tauri desktop), plus the host desktop UX/functional suites |
 | `test/polkit/` | Polkit authentication matrix tests and agent detection helper: `test-polkit-matrix.sh [--interactive]`, which exits 2 when nothing failed but a precondition was absent so part of the matrix never ran; `test-polkit.sh <gnome\|kde\|xfce\|no-agent> [--interactive]`; and `detect-polkit-agent.sh`, which prints a report or can be sourced for its functions |
@@ -73,29 +73,9 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 
 ## Cargo Target Directory Resolution
 
-The host-side runners (`run-cross-distro-tests.sh`, `run-package-tests.sh`,
-`run-tauri-gui-tests.sh`, `run-desktop-tests.sh`, `test-polkit-matrix.sh`,
-`test-polkit.sh` in no-agent mode) do not assume binaries live under `./target`. All
-of them source the shared `resolve_target_dir` function from `scripts/lib/common.sh`
-(via a `$SCRIPT_DIR`-relative path, `../lib/` or `../../lib/` depending on the
-caller's depth). In-container scripts that also need it (`test-package-install.sh`)
-source it the same way, resolving under the `/project` bind mount, since the
-container runners bind-mount the whole repository there. The function resolves, in
-order:
-
-1. `$CARGO_TARGET_DIR`, if set.
-2. `cargo metadata` → `target_directory` (honours `[build] target-dir` in
-   `~/.cargo/config.toml`), when cargo is on `PATH`.
-3. `./target`; if the wanted binary is absent there but present under the
-   invoking user's `~/.cache/cargo-target` (via `$SUDO_USER` under sudo), the
-   cache directory is used.
-
-Musl artefacts (`x86_64-unknown-linux-musl/release/...`) resolve from the same
-root. When the resolved directory is not `./target`, the container runners
-bind-mount it read-only at `/project/target`, so in-container scripts
-(`full-test-suite.sh`, `test-package-install.sh`, `tauri-gui-test-inner.sh`,
-`verify-rollback.sh`, `root-test-suite.sh`, `manual-verification-test.sh`) keep
-their documented `/project/target/...` paths unchanged.
+The host-side runners do not assume binaries live under `./target`. How they
+find the cargo target directory, and how the container runners mount it, is in
+[testing.md](../docs/contributing/testing.md#cargo-target-directory-resolution).
 
 ---
 
@@ -178,35 +158,35 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 cargo tauri dev
 | Validator | Script | Description |
 |-----------|--------|-------------|
 | Version Synchronisation | `release.sh --verify` | Checks version numbers match |
-| Readiness Tooling | `test-readiness-summary.sh` | Two properties of the root-only readiness batch, checked unprivileged in about a second because nothing else can reach them without containers. First, a summary row carried from a previous run is marked and never counted, so a `--only` run cannot publish a one-row table that reads as though nothing else was validated, and a carried PASS is not evidence. Second, every suite log states which binary it exercised: `run-cross-distro-tests.sh`, `run-package-tests.sh` and `gui/run-gui-tests.sh` each call `print_run_identity`, and that helper prints the tree commit and the artefact's version and build time. A log's timestamp records when it ran, not what it ran, and six logs dated 2026-08-22 all exercised a binary built on the 19th, which made five suites 143 commits stale look three days old. The functions and call sites are read out of the real scripts, so this cannot pass against a copy that has drifted |
+| Readiness Tooling | `test-readiness-summary.sh` | Checks, unprivileged, that the readiness batch never counts a summary row carried from a previous run, and that every suite log states which binary it exercised |
 | file-map.md Completeness | `validate_file_map.py` | All source files documented |
 | Plugin Documentation | `validate_plugin_docs.py` | Plugin tables match source |
-| Tauri Commands | `validate_tauri_docs.py` | Every `#[tauri::command]` in the `src-tauri/src/commands/` tree (mod.rs plus the nine domain files; the `*_tests.rs` siblings define none) is documented in `file-map.md`, every `tauri_bindings.rs` invoke names a command that exists, and every command is registered in all three places that must know about it: the `generate_handler!` block in `main.rs`, `COMMANDS` in `build.rs`, and an `allow-<command>` grant in `capabilities/default.json`. That third check was added on 2026-08-29 by a sweep asking what else states a value each validator reads. Adding a command means editing four files and this read one of them, so a command defined, bound and documented but missing its ACL grant passed everything here and failed only when a user clicked it, because Tauri denies an ungranted call at runtime (SAM-039). The four lists agreed at 32 when it was added; a site whose list is renamed or reshaped fails rather than reporting agreement with nothing |
+| Tauri Command Documentation | `validate_tauri_docs.py` | Every `#[tauri::command]` in the `src-tauri/src/commands/` tree is documented in `file-map.md`, every `tauri_bindings.rs` invoke names a command that exists, and every command is registered in `main.rs`, `build.rs` and `capabilities/default.json` |
 | Last Updated Dates | `validate_last_updated.py` | Dates current with git |
 | Doc Comment Attachment | `validate_doc_attachment.py` | No `///` block silently reassigned to the following item |
 | File Creation Sites | `validate_write_sites.py` | Every file-creating plugin call site carries a written reason its parent directory exists, and a written answer to whether a rollback reaches what it creates; every literal `cp` copies with both `-p` and `--no-dereference` |
 | Unit State Reads | `validate_unit_state_reads.py` | Every `systemctl is-enabled` call site says whether it judges systemd's word or its exit status, and why, with the answer cross-checked against the code |
-| Doc Sync Targets | `validate_doc_targets.py` | The updater's declared targets and the tree agree in both directions. Forward: every target it declares resolves, the file exists and the pattern matches something, because a target matching nothing is skipped silently and the run reports success for work it never attempted. Inverse: no markdown file outside an archive carries a version line without being a declared target, because a list of files to rewrite cannot notice a file that should be on it |
-| Badges | `validate_badges.py` | Every badge under `docs/assets/badges/` renders the label and message `scripts/badges/generate.js` declares for it, so the documented regeneration step cannot silently revert a hand-edited SVG; the `aur`, `version` and `rust` badges are additionally compared against `packaging/PKGBUILD`, and against `Cargo.toml`'s `version` and `rust-version`, which are the authorities for them |
-| Policy Exception Sites | `validate_policy_exception_sites.py` | Every scan finding that hardcodes `finding_exception: ExceptionOutcome::NotConfigured` carries a comment saying why, because a hardcoded `NotConfigured` fails a compliance control on a deviation the operator wrote down and approved, and counting the sites cannot tell an oversight from a decision |
-| Persisted Finding Fields | `validate_persisted_finding_fields.py` | Every field the `Finding` rebuild in `ScanHistoryManager::get_result_findings` (`crates/hardener-state/src/scan_manager.rs`) gives a hardcoded default, rather than reading from the database row, carries a comment saying why, because a default such as `None` compiles, passes any test that does not assert on it, and drops the persisted value silently, which is how `finding_exception_key` shipped as a hardcoded `None` |
-| GUI Mock Fixtures | `validate_gui_mock_fixtures.py` | Every payload `gui-tests/tauri-mock.js` returns carries the fields the Rust type requires and no field it does not have, and every enum-valued field names a real variant. The fixture is a hand-written mirror of those types and nothing read it, so eight drifts accumulated in it unnoticed: a missing field empties the view that consumes it and the Playwright suite reports what looks like a stale selector, while the frontend's "missing field" message goes into an alert box no test asserts on. The payloads are obtained by running the mock against a stubbed `window`, not by parsing it, so what is compared is what serde actually receives. A field serde can supply, `Option<T>` or `#[serde(default)]`, is not required |
-| Documented Exception Keys | `validate_documented_exception_keys.py` | Every exception key `docs/reference/configuration.md` publishes exists as a string literal in the plugins, because a key matching nothing is silence rather than an error: the exception never fires and the host is hardened against a deviation its operator documented and approved. The in-code tests pin the keys against themselves, so renaming a constant and its test together leaves the reference promising a key that is gone. Checks documentation against source only; a key that exists and is documented nowhere is not covered |
-| Baseline Sources | `validate_baseline_sources.py` | `docs/reference/baseline-sources.md` against the baseline tables in the plugins: every kernel, SSH, PAM, service, permission, firewall and audit setting has exactly one row, and its default, comparison and severity are the code's. A row for a setting the code dropped fails as well, and so does a row, audit and firewall rows included, that does not say where its value came from, since issue #189 asked exactly that and the honest answer for most values is that no source was recorded. A new table fails too: any `const` or `static` in the plugin sources holding a slice or array of a struct the plugins define is a table of values until the script reads it or names it, with a reason, as holding none. Before that guard the registry was the only list of tables, and the first two changes written after the page each added a table of values in a new file that passed with no row. Every comparison the code uses must be defined in the page's legend, so a new direction arrives with its meaning. Each table on the page opens with a `<!-- baseline-table: KEY -->` marker, so a table that moves or loses its marker fails rather than being compared with nothing. The four tables of controls a host can pass without doing what the control asks are held to the code too: the mapped control must sit in the named check's own arm of the plugin's mapping function, so a plugin that stops mapping it fails even while `profiles.rs` keeps the identifier as a translation key; the RHEL 10 identifier must be what `profiles.rs` translates it to; a quoted baseline value must be the code's; and a row for a check that counts its switched-off value as strictest fails once the comparison is fixed, so it cannot outlive the defect. README.md is held as well: the baseline values its "Where the default values come from" section and its Pass limitation quote, and the "Compliance frameworks" sentence saying a Pass is not always everything a control asks, held to the generator's status chain. What the guides say is not checked, since only a person reading a new release can tell whether it moved; the page dates every guide it quotes for that reason. Its 54 cases, at least one accepting and one rejecting shape per checker, each rejection naming its own reason, run before every verdict, `--self-test` to see them |
-| Evidence Ledger | `validate_evidence_ledger.py` | Every path `docs/reference/evidence-ledger.md` cites anywhere in the file still exists, not only the ones in its Evidence column: citations also sit in Command and Ceiling cells and in the surrounding prose, and none of them is exempt. A row whose file was renamed or deleted goes on asserting coverage that is gone, and nothing else in the tree reads those paths as anything but prose. The count is cross-checked against the ledger's own structure rather than merely required to be non-zero, because any non-empty reading passes an existence test: every row of a capability table must cite at least one path in its Evidence cell, so stripping that column, emptying a single row's cell, or deleting the table and keeping the prose each fail rather than reporting a smaller healthy number. Whether the named test exercises the claim beside it is a review-time judgement and is not covered |
-| CHANGELOG Headings | `validate_changelog_headings.py` | No release entry repeats a change-type heading. A second `### Fixed` under one version hides its own entries from a reader who found the first, and splits a release's published notes between two identical headings on no principle. Compared on the exact heading text, so `### Added (Testing Infrastructure)` beside `### Fixed (GUI Tests)` is two sections rather than a duplicate pair. Also checks each heading's link definition against git's tags: a tagged release compares against the tagged one below it, `[Unreleased]` against the newest tag, and an untagged heading carries no link. Nine releases shipped without one before this check existed; a clone with no tags fails |
-| .SRCINFO | `validate_srcinfo.py` | `packaging/.SRCINFO` says what `packaging/PKGBUILD` declares. The AUR reads only `.SRCINFO`, so a stale one describes a package that is not the one it builds; it had fallen three releases behind. Compared field by field always, and byte for byte against a fresh `makepkg --printsrcinfo` where `makepkg` exists |
-| Directory Modes | `validate_directory_modes.py` | The mode of `/etc/linux-hardener`, `/var/lib/linux-hardener` and `/var/log/linux-hardener` against `packaging/PKGBUILD`, across every site that states one: the rpm spec twice, `debian/rules`, `debian/postinst`, the package suite's install and its assertions, the commands `installation.md` tells a reader to type, the architecture table and a Rust doc comment. Ten sites, twenty-six statements. `94a1a98e` moved `/var/lib` to 0700 in three of them and missed the rest; `test-package-install.sh` both installs and asserts the mode from one file, so it agreed with itself while disagreeing with everything that ships and kept passing. Two documents were still wrong four commits later, one of them a command a reader would run by hand. Each site declares which directories it must cover, so a site that stops mentioning one fails rather than quietly shrinking, and a tracked file that starts stating a mode without being registered fails too. Modes are compared as octal, so `0755` in prose and `755` in a shell command are the same value. The Rust that enforces these at runtime is not read: both call sites take the mode as an argument, so a static parse would pin the argument rather than the behaviour |
-| Test Assertions | `validate_test_assertions.py` | Every test in the tree reaches an assertion on every path through its body. An assertion buried inside an `if` with no `else`, or inside a loop over a collection this script cannot count, does not run when the condition does not hold, so the test exits 0 having checked nothing and still counts towards the suite total. A `match` whose every arm asserts, an `if`/`else` chain that ends in a bare `else` with every branch asserting, and a `for` over a table written at the site all satisfy it, because none of those can be skipped; the table counts as written at the site whether it sits in the `for` header or is bound just above it by a non-`mut` `let` or `const`. A loop over a table declared in another file does not satisfy it, deliberately: an emptied table is exactly the silent vacuity this check exists to catch. **Scope is now the whole tree** (`validate_all.py` passes `--all`). It was not until issue #130: registered with no arguments the check globbed the integration-test directories only, 646 of the tree's tests across 42 files, and read no test living in a `src/` module, which is where most of this workspace's tests are. It reported that narrow set clean while a test asserting nothing at all sat in the unread half. Widening it surfaced 46 findings, all since resolved, and repaired three shapes the walk had been getting wrong, one of which had been silently skipping 37 tests. That 46 is the check as it stood before the widening, run with `--all` against `3e22d29`, the commit the widening landed on; against this branch's base it reads 47. The tree and the check version belong beside the number, because a bare count here is what went stale once already |
-| Markdown Links | `validate_doc_links.py` | Every markdown link in a tracked `.md` file resolves for a reader who has only the repository, including the half invisible to the maintainer: a target that sits on their own disk but is gitignored, which opens in their editor and 404s for everyone who clones. Relative targets are resolved against the linking file's own directory rather than matched as text; anchors are not resolved |
-| CLI Documentation | `validate_cli_docs.py` | Every command and subcommand in `cli.rs` appears in each reference surface, `docs/reference/cli.md` and the man page, and has a worked example in `README.md`. A command missing from any of the three is an error. README is held to a weaker standard only for subcommand examples and global flags, which warn, because README is a tour rather than a reference. This check read README alone until 2026-08-12 while carrying a name that implied all of it: nothing had ever opened the man page, and an audit found ten defects in it, two of them an operator would act on. Reading roff needs its markup taken seriously, since subcommands sit in an `.RI [ a | b | c ]` alternation rather than beside the command and `run-once` is written `run\-once`, and a parser missing either reports documented subcommands as missing |
-| Compliance Frameworks | `validate_compliance_docs.py` | Framework list matches enum |
-| Cross-Document Facts | `validate_cross_document_facts.py` | A fact stated in more than one document against the site that owns it. Every other validator here reads structure, so a claim in a sentence in a second file was invisible to all of them, and the copy further from where the work happens is the one that goes stale. The canonical source is named per fact: the tree where the tree decides it, one named document where a measurement does. A dated reading is never registered, because a reading naming its own date is supposed to keep saying what it says; only present-tense claims are held. A registered pattern that stops matching is an error and not a skip |
-| Ignore Rules | `validate_gitignore.py` | Every path a document says is ignored still is, and no file is tracked and ignored at once without a registered reason. Some of these claims are instructions rather than description: `docs/superpowers/` and `.rust-sec-ci.toml` being ignored is the stated reason `git add -A` is safe here, and a reader following that after a rule changed would put specifications and a CI configuration into a release commit. The reverse state is quieter, and one file was already in it: git honours the index, so the rule does nothing while every reader of `.gitignore` is told otherwise. Whether an ignore rule is still needed is not checked, since a stale rule matching nothing is harmless and nagging about one gets a check turned off |
-| Colour Contrast | `validate_contrast.py` | Every foreground and background pair `crates/hardener-ui/styles.css` declares together in one rule clears WCAG AA, across all seven themes. Translucent fills are composited rather than skipped: an `rgba()` background is weighed over every opaque `--bg-*` surface the theme declares and scored on the best of those ratios, so a failure holds whatever the real ancestor turns out to be. That took the pairs checked from 182 to 322, the 140 new ones coming from 18 rules that declare an alpha background, every severity badge among them. Deliberately not every token against every surface: that pairing was tried, reported five themes failing on combinations that may never render, and contradicted the screenshots. A theme can ship its worst contrast on its most destructive control and look entirely conventional doing it, which is how a High Contrast `.btn-danger` sat at 1.9:1 through eight reviewers |
-| Version Locations | `validate_version_locations.py` | Every file stating the CURRENT version agrees with `Cargo.toml`, and any tracked file carrying a current-version marker that is not registered fails rather than passing unseen. `release.sh --verify` reads six such files; this reads thirteen. Historical mentions, changelog headings and older debian stanzas are silent by design, since they are supposed to keep saying what they say after a bump |
-| Test Counts | `validate_test_counts.py` | The test-count figures in `docs/reference/evidence-ledger.md` against the tree, without running cargo. Counts a `grep` can reproduce are reproduced; the rest are pinned to each other by the identities the ledger states in prose, so a figure edited alone fails even though nothing about it was measured. Other documents stating a count as current, rather than as a dated reading, are held to the ledger. Every other validator here reads structure, so a number in a sentence was invisible to all of them: one count reached four values across six documents, and the ledger's own validator row sat two behind the registry |
-| README Limitations | `validate_readme_claims.py` | Every "Known limitations" bullet in README.md is held to the code that would make it false: the JSON payload's shape against the renderer that emits it (never the type that carries the field), the MAC plugin's "detected, not managed" against the absence of any `write_file` call site in it, and the never-write-`/usr/etc` decision against the `VendorOnly` marker and its copy remediation. A claim of absence leaves no structure for any other check here to read, and one survived a month after `685cf305` taught the renderer the very field it said was missing - both landed on 2026-07-27 four and a half hours apart, the doc at 10:02 and the fix at 14:31, and the sentence stayed until an outside review recommended implementing what already existed. Two bullets are judgements no parser reaches and are registered as such, so the summary reports four of six rather than silently skipping. The sixth, added for issue #189, says a compliance Pass is judged against the baseline rather than the control's text, and is held to the head of the report generator's status chain: Fail on a live finding, Manual Review only where the check could not run, Pass on assessed coverage, no value read by any of the three and no arm between them. The Manual Review arm is held because the cheapest fix for a partly measured control is a condition there, which would make the bullet false while the other two arms stayed as they were. Each case in the checker's own table asserts its failure's detail, not just its verdict: the first draft's signature regex matched nothing, and three cases expected to fail were green within a minute of being written |
+| Doc Sync Targets | `validate_doc_targets.py` | The updater's declared targets and the tree agree in both directions |
+| Badges | `validate_badges.py` | Every badge under `docs/assets/badges/` renders the label and message `scripts/badges/generate.js` declares for it |
+| Policy Exception Sites | `validate_policy_exception_sites.py` | Every scan finding that hardcodes `finding_exception: ExceptionOutcome::NotConfigured` carries a comment saying why |
+| Persisted Finding Fields | `validate_persisted_finding_fields.py` | Every field the `Finding` rebuild in `ScanHistoryManager::get_result_findings` gives a hardcoded default, rather than reading from the database row, carries a comment saying why |
+| GUI Mock Fixtures | `validate_gui_mock_fixtures.py` | Every payload `gui-tests/tauri-mock.js` returns carries the fields the Rust type requires and no field it does not have, and every enum-valued field names a real variant |
+| Documented Exception Keys | `validate_documented_exception_keys.py` | Every exception key `docs/reference/configuration.md` publishes exists as a string literal in the plugins |
+| Baseline Sources | `validate_baseline_sources.py` | `docs/reference/baseline-sources.md` against the baseline tables in the plugins: every setting has exactly one row, and its default, comparison and severity are the code's |
+| Evidence Ledger | `validate_evidence_ledger.py` | Every path `docs/reference/evidence-ledger.md` cites anywhere in the file still exists |
+| CHANGELOG Headings | `validate_changelog_headings.py` | No release entry repeats a change-type heading |
+| .SRCINFO | `validate_srcinfo.py` | `packaging/.SRCINFO` says what `packaging/PKGBUILD` declares |
+| Directory Modes | `validate_directory_modes.py` | The mode of `/etc/linux-hardener`, `/var/lib/linux-hardener` and `/var/log/linux-hardener` against `packaging/PKGBUILD`, across every site that states one |
+| Test Assertions | `validate_test_assertions.py` | Every test in the tree reaches an assertion on every path through its body |
+| Markdown Links | `validate_doc_links.py` | Every markdown link in a tracked `.md` file resolves for a reader who has only the repository |
+| CLI Documentation | `validate_cli_docs.py` | Every command and subcommand in `cli.rs` appears in each reference surface, `docs/reference/cli.md` and the man page, and has a worked example in `README.md` |
+| Compliance Framework List | `validate_compliance_docs.py` | Framework list matches enum |
+| Cross-Document Facts | `validate_cross_document_facts.py` | A fact stated in more than one document against the site that owns it |
+| Ignore Rules | `validate_gitignore.py` | Every path a document says is ignored still is, and no file is tracked and ignored at once without a registered reason |
+| Colour Contrast | `validate_contrast.py` | Every foreground and background pair `crates/hardener-ui/styles.css` declares together in one rule clears WCAG AA, across all seven themes |
+| Version Locations | `validate_version_locations.py` | Every file stating the CURRENT version agrees with `Cargo.toml`, and any tracked file carrying a current-version marker that is not registered fails rather than passing unseen |
+| Test Counts | `validate_test_counts.py` | The test-count figures in `docs/reference/evidence-ledger.md` against the tree, without running cargo |
+| README Limitations | `validate_readme_claims.py` | Every "Known limitations" bullet in README.md is held to the code that would make it false |
 
 **Modes**:
 - Default: Runs all 30 checks in the table above, which are 28 Python validators plus two shell checks, `release.sh --verify` and `test-readiness-summary.sh`
@@ -341,135 +321,24 @@ Example GitHub Actions workflow:
 
 ## Pre-Commit Hook
 
-**File**: `.git/hooks/pre-commit`
-
-**Purpose**: Automatically validates naming conventions before allowing commits
-
-**Setup**:
-
-Nothing in this repository installs the hook, so a fresh clone does not have one and runs no naming validation on commit. To add it by hand:
+Nothing in this repository installs a pre-commit hook, so a fresh clone runs no
+naming validation on commit. To add one by hand:
 
 ```bash
 printf '#!/bin/sh\nexec ./scripts/validate/validate_naming.py\n' > .git/hooks/pre-commit
 chmod +x .git/hooks/pre-commit
 ```
 
-Once installed it runs on every `git commit` command. Until then, run `./scripts/validate/validate_naming.py` yourself.
-
-**How It Works**:
-
-1. When you run `git commit`, the hook executes automatically
-2. It runs `./scripts/validate/validate_naming.py` to check naming conventions
-3. If validation passes (0 errors): commit proceeds ✅
-4. If validation fails (errors found): commit is blocked ❌
-
-**Example Output (Passing)**:
-```bash
-$ git commit -m "Add PAM plugin structure"
-🔍 Running pre-commit checks...
-
-📋 Validating naming conventions...
-🔍 Validating naming conventions...
-
-✅ All naming conventions validated successfully!
-
-✅ All pre-commit checks passed!
-
-[main a1b2c3d] Add PAM plugin structure
- 3 files changed, 150 insertions(+)
-```
-
-**Example Output (Failing)**:
-```bash
-$ git commit -m "Add PAM plugin"
-🔍 Running pre-commit checks...
-
-📋 Validating naming conventions...
-🔍 Validating naming conventions...
-
-❌ Found 2 naming convention error(s):
-
-  crates/hardener-plugins/src/pam/mod.rs:15
-    [Struct Name] Struct 'pamPlugin' should use PascalCase
-    Suggestion: PamPlugin
-
-❌ Pre-commit checks failed!
-
-Naming convention errors found.
-Please fix the issues above before committing.
-
-Refer to docs/reference/naming-conventions.md for naming standards.
-
-To commit anyway (not recommended), use: git commit --no-verify
-```
-
-**Bypassing the Hook**:
-
-If you absolutely need to commit without validation (not recommended):
-```bash
-git commit --no-verify -m "Your message"
-```
-
-**Disabling the Hook**:
-
-To temporarily disable:
-```bash
-# Rename the hook
-mv .git/hooks/pre-commit .git/hooks/pre-commit.disabled
-
-# Re-enable later
-mv .git/hooks/pre-commit.disabled .git/hooks/pre-commit
-```
-
-**Customisation**:
-
-The pre-commit hook can be extended to run additional checks:
-- `cargo fmt --check` - Verify formatting
-- `cargo clippy` - Lint checks
-- `cargo test` - Run tests (may be slow)
-
-Edit `.git/hooks/pre-commit` to add more checks.
+Once installed it runs on every `git commit` command. Until then, run
+`./scripts/validate/validate_naming.py` yourself.
 
 ---
 
 ## Release Script
 
-**Script**: `release.sh`
-
-**Purpose**: Automates the version bump and release process
-
-**Usage**:
-```bash
-# Dry run (shows what would happen without making changes)
-./scripts/release/release.sh patch --dry-run
-./scripts/release/release.sh minor --dry-run
-./scripts/release/release.sh major --dry-run
-
-# Actual release, as the checklist runs it: tag locally, publish separately
-./scripts/release/release.sh patch --no-push   # 0.1.0 -> 0.1.1
-./scripts/release/release.sh minor --no-push   # 0.1.0 -> 0.2.0
-./scripts/release/release.sh major --no-push   # 0.1.0 -> 1.0.0
-```
-
-**What It Does**:
-1. Refuses to start unless on `main` or `master` with a clean working directory
-2. Runs `cargo test`, then `cargo nextest run --workspace` (step 1b, which
-   exits if cargo-nextest is missing), then clippy
-3. Runs `update_all_docs.py --apply` and `validate_all.py --quick` (steps 2b
-   and 2c)
-4. Bumps `Cargo.toml`, then rewrites the version markers, the test count, the
-   badges and the packaging version strings (steps 3, 3b, 3c and 3d)
-5. Updates CHANGELOG.md and refreshes Cargo.lock (steps 4 and 5)
-6. Creates the bump commit and the tag (steps 6 and 7)
-7. Pushes the branch and the tag to GitHub and GitLab unless `--no-push` is
-   given, which prints the push commands instead (step 8). The release
-   checklist requires `--no-push`
-
-**Exit Codes**:
-- `0`: Release completed successfully
-- `1`: Error (wrong branch, dirty working directory, tests failed)
-
-For complete release documentation, see [docs/contributing/releasing.md](../docs/contributing/releasing.md).
+`release.sh` bumps the version, runs the release gate and tags the release. Its
+steps and flags are in
+[docs/contributing/releasing.md](../docs/contributing/releasing.md).
 
 ---
 
@@ -529,178 +398,10 @@ Suggested stub entries:
 
 **Exclusions**:
 - Shared test utilities (`/tests/common/`) are excluded; test files themselves are NOT
-- Build artifacts (`/target/`) are excluded
+- Build artefacts (`/target/`) are excluded
 
 **Dependencies**:
 - Python 3.10+
-- No external packages required (uses standard library only)
-
----
-
-## Plugin Documentation Validator
-
-**Script**: `validate_plugin_docs.py`
-
-**Purpose**: Validates that plugin documentation in README.md and architecture.md matches actual plugin implementations in source code.
-
-**Usage**:
-```bash
-# Run from project root
-./scripts/validate/validate_plugin_docs.py
-```
-
-**What It Checks**:
-- All plugins in source code are documented in README.md
-- All plugins in source code are documented in architecture.md
-- Plugin registry contains all implemented plugins
-- No stale/removed plugins remain in documentation
-
-**Exit Codes**:
-- `0`: All plugin documentation is accurate
-- `1`: Discrepancies found
-
-**Example Output (Discrepancies Found)**:
-```
-Validating plugin documentation...
-
-Found 9 plugins in source code:
-  - Audit Rules Hardening (audit-hardening)
-  - Kernel Hardening (kernel-hardening)
-  ...
-
-Checking README.md...
-  Missing from README.md:
-    - New Plugin Name
-  Extra in README.md (not in source):
-    - Deleted Plugin Name
-
-Checking docs/architecture/architecture.md...
-  ✓ All 9 plugins documented
-
-Checking plugin registry...
-  ✓ Registry has all 9 plugins
-
-Plugin documentation validation failed
-```
-
-**Source of Truth**:
-- Plugin metadata is extracted from `crates/hardener-plugins/src/*/mod.rs`
-- Each plugin's `metadata()` function defines the canonical name and ID
-
-**Dependencies**:
-- Python 3.9+
-- No external packages required (uses standard library only)
-
----
-
-## CLI Documentation Validator
-
-**Script**: `validate_cli_docs.py`
-
-**Purpose**: Validates that CLI documentation in README.md matches the actual CLI implementation in `cli.rs`.
-
-**Usage**:
-```bash
-# Run from project root
-./scripts/validate/validate_cli_docs.py
-```
-
-**What It Checks**:
-- All CLI commands have examples in README.md
-- All subcommands have examples
-- Key global flags (--ssh, --config, --format, etc.) are demonstrated
-- Every command and subcommand appears in `docs/reference/cli.md` and the man page (`packaging/assets/hardener.1`); a gap in either is an error
-
-**Exit Codes**:
-- `0`: All CLI documentation is complete (or only warnings)
-- `1`: Missing command documentation (errors found)
-
-**Example Output**:
-```
-Validating CLI documentation...
-
-Found 9 commands in cli.rs:
-  - apply
-  - checkpoint (list, create, delete, show)
-  - daemon (start, run-once, status)
-  ...
-
-Found 8 global flags:
-  --config
-  --format
-  --ssh
-  ...
-
-Checking command documentation...
-  Commands missing from README.md:
-    - history
-  Documented: 8/9
-
-Checking subcommand documentation...
-  ✓ All subcommands have examples
-
-Checking global flag documentation...
-  ✓ All key global flags documented
-
-CLI documentation validation failed
-```
-
-**Source of Truth**:
-- Commands parsed from `crates/hardener-cli/src/cli.rs`
-- Clap derive macros define the canonical command structure
-
-**Dependencies**:
-- Python 3.9+
-- No external packages required (uses standard library only)
-
----
-
-## Compliance Documentation Validator
-
-**Script**: `validate_compliance_docs.py`
-
-**Purpose**: Validates that every framework in the `ComplianceFramework` enum (the source of truth) is listed in the documentation framework tables.
-
-**Usage**:
-```bash
-# Run from project root
-./scripts/validate/validate_compliance_docs.py
-```
-
-**What It Checks**:
-- Every `ComplianceFramework` enum variant is the subject of a table row in architecture.md, meaning its marker appears in a row's **first cell**
-- The same for the docs/ROADMAP.md framework table
-- The `FRAMEWORKS` array in `scripts/test/full-test-suite.sh` names the same set as the enum's `id()` values, no more and no fewer
-- Per-control *counts* are no longer statically validated: post-rework the control catalogues are split between curated files (`cis.rs`, `iso27001.rs`) and plugin-declared coverage aggregated at runtime, so a static count is not meaningful here
-
-**Why the first cell and not the row**: until 2026-08-24 this joined every pipe-carrying line in the file and searched that text, which answers "is this framework mentioned anywhere in anything table-shaped". Renaming architecture.md's `| ISO 27001:2022 |` to `| ISO 27002:2022 |` passed, because the same row's description says `ISO/IEC 27001:2022` and cites `frameworks/iso27001.rs`, so the `27001` marker outlived the label being wrong. Deleting the row was caught, and still is; relabelling it was not, and now is.
-
-**Exit Codes**:
-- `0`: every enum framework is documented in each table
-- `1`: drift between the enum and the docs
-
-**Example Output**:
-```
-Validating compliance framework documentation...
-
-Found 10 frameworks in ComplianceFramework enum: CIS, HIPAA, ISO27001, NIST, PCIDSS, STIG, GDPR, SOC2, NIST800171, FedRAMP
-
-Checking docs/architecture/architecture.md...
-  ✓ All 10 frameworks documented
-
-Checking docs/ROADMAP.md...
-  ✓ All 10 frameworks documented
-
-Checking scripts/test/full-test-suite.sh FRAMEWORKS...
-  ✓ All 10 frameworks rendered by the suite
-All compliance documentation is accurate
-```
-
-**Source of Truth**:
-- The `ComplianceFramework` enum in `crates/hardener-types/src/lib.rs`
-
-**Dependencies**:
-- Python 3.9+
 - No external packages required (uses standard library only)
 
 ---
@@ -709,144 +410,19 @@ All compliance documentation is accurate
 
 **Script**: `validate_cross_document_facts.py`
 
-**Purpose**: Holds a fact stated in more than one document to the site that owns it. Every other validator here reads structure, so a claim in a sentence in a second file was invisible to all of them, and the copy further from where the work happens is the one that goes stale. The canonical source is named per fact: the tree where the tree decides it, one named document where a measurement does.
+**Purpose**: Holds a fact stated in more than one document to the site that owns
+it. The canonical source is named per fact: the tree where the tree decides it,
+one named document where a measurement does.
 
-**Usage**:
-```bash
-# Run from project root
-./scripts/validate/validate_cross_document_facts.py
+**Example Output**, the last lines of a green run:
 ```
-
-**What It Checks**:
-- Each registered fact against its own canonical source, not against another document's copy
-- A registered pattern that matches nothing is an error, not a skip: a pattern matching nothing is what makes a validator report green while checking nothing
-- A registered pattern that matches more than one place is also an error, because which one was checked would depend on file order
-- A capture that is not an integer is reported rather than silently ignored
-- Dated readings are deliberately excluded: a reading naming its own date is supposed to keep saying what it says, so only present-tense claims are held
-
-**Exit Codes**:
-- `0`: every registered site agrees with its canonical source
-- `1`: a site has drifted, a pattern matched zero or more than one place, or a capture was not an integer
-
-**Example Output**:
-```
-Validating facts stated in more than one document...
-
-  compliance frameworks: the tree says 10
-    OK scripts/README.md agrees at 10
-    OK scripts/README.md agrees at 10
-  GUI Playwright tests: the tree says 165
-    OK docs/reference/distribution-validation.md agrees at 165
-    OK scripts/README.md agrees at 165
-    OK docs/reference/distribution-validation.md agrees at 165
-    OK docs/reference/distribution-validation.md agrees at 165
-  themes.spec.js parameterised site line: the tree says 200
-    OK docs/reference/distribution-validation.md agrees at 200
-  contrast.spec.js parameterised site line: the tree says 710
-    OK docs/reference/distribution-validation.md agrees at 710
-  hardening.spec.js parameterised site line: the tree says 464
-    OK docs/reference/distribution-validation.md agrees at 464
-  contrast sweep routes: the tree says 12
-    OK docs/reference/distribution-validation.md agrees at 12
-    OK docs/reference/file-map.md agrees at 12
-  GUI Playwright test call sites: the tree says 117
-    OK docs/reference/distribution-validation.md agrees at 117
-    OK docs/reference/distribution-validation.md agrees at 117
-  theme sweep states: the tree says 6
-    OK gui-tests/tests/themes.spec.js agrees at 6
-    OK docs/reference/distribution-validation.md agrees at 6
-    OK docs/reference/distribution-validation.md agrees at 6
-    OK docs/reference/file-map.md agrees at 6
-    OK scripts/README.md agrees at 6
-  theme sweep screenshots: the tree says 42
-    OK gui-tests/tests/themes.spec.js agrees at 42
-    OK gui-tests/tests/themes.spec.js agrees at 42
-    OK docs/reference/distribution-validation.md agrees at 42
-    OK docs/reference/distribution-validation.md agrees at 42
-    OK docs/reference/file-map.md agrees at 42
-    OK scripts/README.md agrees at 42
-  registered sites: the tree says 26
-    OK scripts/README.md agrees at 26
-
 All 26 registered sites agree with their source
   Dated readings are deliberately not registered.
 ```
 
-This block said 156 across 4 sites until 2026-08-20, two days after the suite reached 157, and 157 across 6 until 2026-08-21: the same defect it exists to illustrate, in the entry describing the validator that exists to catch it. **The `All N registered sites` line is now registered**, against the registry itself rather than against the tree or another document. It is deliberately self-referential, and registering it proved itself in the same edit: the run went red immediately, the registry summing to 18 where this block still said 17, because adding the site moved the number the site states. It is the only line here that moves on EVERY registry change rather than only on a change to what it describes.
-
-**The per-fact numbers above remain illustrative and unheld.** Each duplicates a fact already registered against a different site, so a stale one here is a stale copy rather than an unchecked claim, and a pattern unique enough to pin one of them inside a fenced sample would be anchored to the sample's line order. The trade is deliberate: one integer that cannot go stale, rather than five that are pinned to the shape of a code block.
-
-**Source of Truth**:
-- Named per fact in the script's `REGISTRY`. For the compliance framework count, the `ComplianceFramework` enum in `crates/hardener-types/src/lib.rs`, read via `validate_compliance_docs.py`'s `parse_enum_frameworks`. For the GUI Playwright test count, `gui-tests/tests/*.spec.js` themselves as of 2026-08-21: `_spec_cases` walks each spec with its comments and string bodies blanked, keeps a stack of the enclosing `for...of` loops, and gives each `test()` the product of that stack, so a parameterised site contributes its cases rather than one. It reproduces `npx playwright test --list` exactly, 165 cases over 117 call sites. **Until that day this fact read the row marked current in the Reading table of [distribution-validation.md](../docs/reference/distribution-validation.md), the document this validator also checks**, so it could confirm that the consumers agreed with the row and never that the row was true; that row is now a checked site instead. Deriving rather than running the collector keeps `validate_all.py` free of `gui-tests/node_modules`, which is gitignored and absent from a fresh clone. The ceiling is the shapes the walk understands - `for...of` over an inline array, or over a `const NAME = [` array in the spec or in `helpers.js` - and any other parameterisation is refused by name at the `test()` it reaches rather than counted as one. For the GUI Playwright call-site count, the same specs counted by a plain regex with no brace tracking, registered on 2026-08-20 when the fact above had no tree definition and kept as the total check that proves the walk read its source: `_suite_shape` compares the two and refuses if they disagree. For the three parameterised-site LINE numbers and the contrast sweep's route count, the specs again; all four were prose that had rotted, three of them line numbers displaced by edits elsewhere in their own files
-
-**Dependencies**:
-- Python 3.10+
-- No external packages required (uses standard library only)
-
----
-
-## Tauri Command Validator
-
-**Script**: `validate_tauri_docs.py`
-
-**Purpose**: Validates that Tauri command documentation in file-map.md matches actual implementations in the `src-tauri/src/commands/` tree, and that frontend bindings call valid commands.
-
-**Usage**:
-```bash
-# Run from project root
-./scripts/validate/validate_tauri_docs.py
-```
-
-**What It Checks**:
-- All `#[tauri::command]` functions in the `src-tauri/src/commands/` tree are documented in file-map.md
-- Command signatures (arguments, return types) match between source and documentation
-- All `invoke_command()` calls in `tauri_bindings.rs` reference valid command names
-- Every command is registered in all three places it has to be: `generate_handler!` in `main.rs`, `COMMANDS` in `build.rs` and an `allow-<command>` grant in `capabilities/default.json`
-
-**Exit Codes**:
-- `0`: All Tauri commands are documented correctly
-- `1`: Discrepancies found
-
-**Example Output**, from a run on 2026-11-03 with the command list cut short:
-```
-Validating Tauri command documentation...
-
-Found 32 Tauri commands in the commands tree:
-  - add_policy_exception(plugin_id: String, exception_key: String, reason: String, approved_by: Option<String>, ticket: Option<String>, expires: Option<String>) -> hardener_types::WrittenException
-  - connect_remote(name: String, state: tauri::State<'_, RemoteState>) -> RemoteConnectionStatus
-  - create_checkpoint(name: String) -> String
-  ...
-
-Checking file-map.md documentation...
-  ✓ All 32 commands documented correctly
-
-Checking tauri_bindings.rs invoke calls...
-  ✓ All 8 bindings call valid commands
-
-Checking the three registration sites...
-  ✓ All 32 commands registered in all 3 sites
-
-All Tauri command documentation is accurate
-```
-
-**Example Output (Discrepancies Found)**:
-```
-Checking file-map.md documentation...
-  Commands missing from file-map.md:
-    - new_command
-  Signature mismatches:
-    - run_scan: return type differs (source: Vec<ScanResult>, doc: ScanResult)
-
-Checking tauri_bindings.rs invoke calls...
-  Invalid command invocations:
-    - scan_system() calls 'scan_system' which doesn't exist in the commands tree
-
-Tauri command validation failed
-```
-
-**Dependencies**:
-- Python 3.9+
-- No external packages required (uses standard library only)
+That first line is registered against the validator's own registry, so it
+moves on every registry change. The per-fact lines above it in a real run are
+not held here.
 
 ---
 
@@ -1045,7 +621,12 @@ sudo ./scripts/containers/create-container.sh arch verify
 sudo ./scripts/containers/create-container.sh arch shell
 ```
 
-**Options**: `--no-confirm` answers the `clean` deletion prompt with yes, and may appear in any argument position. It exists for the recreate-then-measure loop: a measurement taken against a container that survived the loop is not a baseline, and five prompts in a row is where that gets skipped. Any other unrecognised option is refused rather than ignored, so a mistyped flag cannot leave the loop waiting on a keypress.
+**Options**: `--no-confirm` answers the `clean` deletion prompt with yes, and
+may appear in any argument position. It exists for the recreate-then-measure
+loop: a measurement taken against a container that survived the loop is not a
+baseline, and five prompts in a row is where that gets skipped. Any other
+unrecognised option is refused rather than ignored, so a mistyped flag cannot
+leave the loop waiting on a keypress.
 
 **What It Does**:
 1. Creates an Arch Linux rootfs at `/var/lib/machines/hardener-test`
@@ -1076,7 +657,13 @@ sudo ./scripts/containers/create-container.sh arch shell
 
 ### Distribution Containers
 
-`create-container.sh` covers all seven distributions the cross-distribution runner iterates; the per-distro bootstrap mechanics differ. **All seven have a dated result.** Gentoo joined on 2026-12-20, after every suite had passed on it alone. Ubuntu joined on 2026-08-07 and was recorded VALIDATED on 2026-08-14, 149 declared and recorded, 147 passed, 0 failed, 8 skipped, identical to the other five. See [distribution-validation.md](../docs/reference/distribution-validation.md). This sentence said "no suite has been run inside it" until 2026-08-18, eleven days after the first result appeared and two days after the same claim was corrected in [testing.md](../docs/contributing/testing.md); one fact in two places, and only one of them was fixed:
+`create-container.sh` covers all seven distributions the cross-distribution
+runner iterates; the per-distro bootstrap mechanics differ. **All seven have a
+dated result.** Gentoo joined on 2026-12-20, after every suite had passed on it
+alone. Ubuntu joined on 2026-08-07 and was recorded VALIDATED on 2026-08-14, 149
+declared and recorded, 147 passed, 0 failed, 8 skipped, identical to the other
+five. See
+[distribution-validation.md](../docs/reference/distribution-validation.md).
 
 | Distro argument | Distribution | Package Manager |
 |-----------------|--------------|-----------------|
@@ -1134,44 +721,22 @@ All containers:
 
 ---
 
-### Rocky Linux Container
-
-**Script**: `create-container.sh rhel`
-
-**Purpose**: Creates a Rocky Linux 10 container for cross-distro testing. Uses `podman export` from the official `rockylinux/rockylinux:10` image to produce a rootfs at `/var/lib/machines/hardener-test-rhel`.
-
-**Usage**:
-```bash
-# Create container (requires podman)
-sudo ./scripts/containers/create-container.sh rhel
-
-# Enter container
-sudo ./scripts/containers/create-container.sh rhel enter
-
-# Clean up
-sudo ./scripts/containers/create-container.sh rhel clean
-```
-
-**How It Works**:
-1. Pulls the official `rockylinux/rockylinux:10` container image via `podman`
-2. Exports the image root filesystem with `podman export` and extracts it to `/var/lib/machines/hardener-test-rhel`
-3. Installs systemd and base tooling inside it via `systemd-nspawn` and `dnf`
-4. Configures test users (`root:test`, `testuser:test` with passwordless sudo)
-5. Installs the test packages (`openssh-server`, `audit`, `firewalld`, `nftables` and others) the same way
-
-**Why Podman Export?**: Rocky Linux does not have a native bootstrap tool like `pacstrap` or `debootstrap`. The podman approach creates an equivalent rootfs from the official image.
-
-**Dependencies**:
-- `podman`
-- Root privileges
-
----
-
 ### Rollback Verification Script
 
 **Script**: `verify-rollback.sh`
 
-**Purpose**: Runs 14 targeted tests to verify that the rollback system works correctly inside an nspawn container: TEST 1-9 ask whether a value returned to its pre-apply state, and TEST 10-14 ask whether each plugin's scan (ssh-hardening, service-minimisation, audit-hardening, permissions-hardening, pam-hardening) correctly reports a divergence forced onto the host behind the rollback's back. Validates the complete apply-then-rollback cycle for multiple plugins. The runner is `release-readiness-root.sh --only rollback`, which runs the script twice against the same arch container: once under `--pipe` (TEST 1-9 plus TEST 12-14, which need no service manager; TEST 10-11 record their precondition and skip) and once more booted (TEST 10-14 only, all askable). Measured 2026-08-11 at commit `dd85255f`: the `--pipe` pass read 30 of 32 checks passed, 2 skipped, 0 failed; the booted pass read 5 of 5, 0 skipped.
+**Purpose**: Runs 14 targeted tests to verify that the rollback system works
+correctly inside an nspawn container: TEST 1-9 ask whether a value returned to
+its pre-apply state, and TEST 10-14 ask whether each plugin's scan
+(ssh-hardening, service-minimisation, audit-hardening, permissions-hardening,
+pam-hardening) correctly reports a divergence forced onto the host behind the
+rollback's back. Validates the complete apply-then-rollback cycle for multiple
+plugins. The runner is `release-readiness-root.sh --only rollback`, which runs
+the script twice against the same arch container: once under `--pipe` (TEST 1-9
+plus TEST 12-14, which need no service manager; TEST 10-11 record their
+precondition and skip) and once more booted (TEST 10-14 only, all askable).
+Measured 2026-08-11 at commit `dd85255f`: the `--pipe` pass read 30 of 32 checks
+passed, 2 skipped, 0 failed; the booted pass read 5 of 5, 0 skipped.
 
 **Usage**:
 ```bash
@@ -1216,7 +781,25 @@ sudo ./scripts/test/verify-rollback.sh
 
 **Script**: `ssh-ignored-suite.sh`
 
-**Purpose**: Runs the `#[ignore]` tests that need the booted SSH fixture, all three binaries in one invocation: `hardener-core`'s `ssh_executor_tests`, `hardener-plugins`' `ssh_integration_tests` and `hardener-cli`'s `batch_ssh_integration`. Each of those ran only when someone booted the fixture, exported its four variables and named the binary by hand. The script boots the fixture through `containers/boot-ssh-test-container.sh`, reads the `export` line that script prints rather than restating the variable names, adds the key to the agent, runs the three binaries in turn, and stops the machine. The tests gated on `NFTABLES_LIVE_APPLY_HOST` panic without it by design (they apply a default-drop firewall to whatever it names), so they are skipped unless the variable is set; their names are read from the test source at run time, the function enclosing each `env::var` read, because a hand-kept list missed the third of them on the script's first run. Each binary runs with `--test-threads=1`: the tests share one sshd, and an apply that restarts it while a sibling connects reads as "Connection refused" on the sibling, which is how three of ten failed on that first run. **Run it against a freshly created container**: one test applies the SSH plugin and asserts the config changed, and on a container an earlier run already hardened nothing changes, a true reading the test cannot tell from a broken apply.
+**Purpose**: Runs the `#[ignore]` tests that need the booted SSH fixture, all
+three binaries in one invocation: `hardener-core`'s `ssh_executor_tests`,
+`hardener-plugins`' `ssh_integration_tests` and `hardener-cli`'s
+`batch_ssh_integration`. Each of those ran only when someone booted the fixture,
+exported its four variables and named the binary by hand. The script boots the
+fixture through `containers/boot-ssh-test-container.sh`, reads the `export` line
+that script prints rather than restating the variable names, adds the key to the
+agent, runs the three binaries in turn, and stops the machine. The tests gated
+on `NFTABLES_LIVE_APPLY_HOST` panic without it by design (they apply a
+default-drop firewall to whatever it names), so they are skipped unless the
+variable is set; their names are read from the test source at run time, the
+function enclosing each `env::var` read, because a hand-kept list missed the
+third of them on the script's first run. Each binary runs with
+`--test-threads=1`: the tests share one sshd, and an apply that restarts it
+while a sibling connects reads as "Connection refused" on the sibling, which is
+how three of ten failed on that first run. **Run it against a freshly created
+container**: one test applies the SSH plugin and asserts the config changed, and
+on a container an earlier run already hardened nothing changes, a true reading
+the test cannot tell from a broken apply.
 
 **Usage**:
 ```bash
@@ -1239,7 +822,7 @@ sudo ./scripts/containers/create-container.sh arch
 
 **Script**: `root-test-suite.sh`
 
-**Purpose**: Comprehensive automated test suite for root operations. Tests are organized into the following categories covering all CLI functionality.
+**Purpose**: Comprehensive automated test suite for root operations. Tests are organised into the following categories covering all CLI functionality.
 
 **Usage**:
 ```bash
@@ -1280,23 +863,6 @@ sudo ./scripts/test/root-test-suite.sh --apply
 - `0`: All tests passed
 - `1`: One or more tests failed
 
-**Example Output**:
-```
-============================================================
-  Linux Hardener - Root Test Suite
-============================================================
-Environment: systemd-nspawn container
-Binary: /project/target/release/hardener v0.3.3
-============================================================
-
-[1/36] Checking container environment...                    [PASS]
-[2/36] Verifying root privileges...                         [PASS]
-...
-============================================================
-  Results: 35/36 passed, 0 failed, 1 skipped
-============================================================
-```
-
 **Dependencies**:
 - Bash
 - Pre-built binary at `/project/target/release/hardener`
@@ -1308,7 +874,15 @@ Binary: /project/target/release/hardener v0.3.3
 
 **Script**: `full-test-suite.sh`
 
-**Purpose**: Comprehensive non-interactive test of the hardener in one automated run. Tests all commands, the 8 plugins that apply changes, **all 10 compliance frameworks**, all output formats, and all apply/rollback operations. It read "every single capability" and "all 7 frameworks" until 2026-08-16, then "7 of the 10" until 2026-08-19, both of which the `FRAMEWORKS` array did not support: SOC 2, NIST 800-171 r3 and FedRAMP were in `ComplianceFramework::ALL` and rendered by no run of this suite. The array names all ten as of 2026-08-19 and all six distributions rendered them at `5652bb45`. See [what-is-not-proven.md](../docs/reference/what-is-not-proven.md).
+**Purpose**: Comprehensive non-interactive test of the hardener in one automated
+run. Tests all commands, the 8 plugins that apply changes,
+**all 10 compliance frameworks**, all output formats, and all apply/rollback
+operations. It read "every single capability" and "all 7 frameworks" until
+2026-08-16, then "7 of the 10" until 2026-08-19, both of which the `FRAMEWORKS`
+array did not support: SOC 2, NIST 800-171 r3 and FedRAMP were in
+`ComplianceFramework::ALL` and rendered by no run of this suite. The array names
+all ten as of 2026-08-19 and all six distributions rendered them at `5652bb45`.
+See [what-is-not-proven.md](../docs/reference/what-is-not-proven.md).
 
 **Usage**:
 ```bash
@@ -1337,8 +911,8 @@ under `--apply`, 153 unbooted, 117 without `--apply`):
 | 10. Daemon Commands | status, run-once |
 | 11. History Commands | list, show, export |
 | 12. Systemd Commands | generate, install, status, uninstall |
-| 12A. Rollback Undoes The Audit Apply | Apply audit hardening, roll it back, and assert on the filesystem that the rules file is gone, that `/etc/audit` lists exactly the paths it listed beforehand, and that the compiled rule set is back at its pre-apply line count (--apply only). Runs FIRST inside the apply block by necessity: it asks whether a rollback *removes* a created file, which cannot be asked once section 15 has already created it. Needs a container no `--apply` run has touched, and reports its reading void rather than passing where it finds one. |
-| 12B. Rollback Undoes The Services Apply | Apply service minimisation, roll it back, and assert on the filesystem that the mask link `systemctl mask` created is gone, that the unit is enabled again, and that `/etc/systemd/system` lists exactly the paths it listed beforehand (--apply only). Runs inside the apply block beside 12A and for the same reason. Needs a host running systemd, which `--pipe` does not provide: there it records its precondition check and skips, naming `--booted` as the flag that would let it run. |
+| 12A. Rollback Undoes The Audit Apply | Apply audit hardening, roll it back, and assert on the filesystem that the rules file is gone, that `/etc/audit` lists exactly the paths it listed beforehand, and that the compiled rule set is back at its pre-apply line count (--apply only). |
+| 12B. Rollback Undoes The Services Apply | Apply service minimisation, roll it back, and assert on the filesystem that the mask link `systemctl mask` created is gone, that the unit is enabled again, and that `/etc/systemd/system` lists exactly the paths it listed beforehand (--apply only). |
 | 13. Apply Kernel | Apply kernel hardening + verify changes |
 | 14. Apply Other Plugins | Apply 5 remaining plugins (ssh, permissions, pam, firewall, service-minimisation); audit and mac are skipped in containers. Kernel is handled in section 13. |
 | 15. Apply --all | Apply all plugins at once |
@@ -1349,10 +923,13 @@ under `--apply`, 153 unbooted, 117 without `--apply`):
 | 20. Scan History Persistence | scan -> history list -> verify UUID present |
 | 21. History Filtering | --limit, --status filters |
 | 22. Plugin Filter Combinations | Short names (kernel, ssh), mixed, multi-plugin |
-| 23. Per-Plugin Lifecycle | Apply, re-scan, roll back, re-scan, for kernel, ssh and permissions (--apply only). The host arrives hardened by sections 13 to 15, so each apply here is a second apply: the finding count must be unmoved by it, and unmoved by the rollback that follows. The checkpoint is the one the apply's own result document names, so a plugin whose apply had nothing to do and took none is reported as such rather than rolled back to another apply's checkpoint. What a rollback *removes* cannot be asked at this position and is asked by 12A and 12B instead. |
+| 23. Per-Plugin Lifecycle | Apply, re-scan, roll back, re-scan, for kernel, ssh and permissions (--apply only). |
 | 24. Config File Loading | Valid/invalid config file paths |
 | 25. Report Combinations | Framework + scenario + format combos |
 | 26. Flag Combinations | --quiet + --format, --audit + --format, multi-flag |
+
+Why 12A and 12B run first, and what section 23 can and cannot ask, are in
+[testing.md](../docs/contributing/testing.md#full-test-suite-comprehensive-29-sections).
 
 **Output**:
 - Detailed test log: `/tmp/hardener-full-test-TIMESTAMP.log`
@@ -1361,47 +938,30 @@ under `--apply`, 153 unbooted, 117 without `--apply`):
 
 **Test Modes**:
 
-The `--apply` flag gates destructive tests (sections 12A, 12B, 13-16 and 23). Without it, those sections are skipped. **Section 19 is not gated**: `test_post_scan_verify` is called after both `DO_APPLY` blocks close, so it runs last on every run. Container-mode auto-detection skips 6 environment-dependent tests inside `systemd-nspawn`, and an unbooted container skips section 12B as well. A booted `--apply` run skips 8 in total: the other two are section 23's rollback rows for a plugin whose apply took no checkpoint, and unlike the first six those two are counted as checks before being skipped, which is why 157 passed and 0 failed does not add up to the declared 159. The row establishing that the plugin took no checkpoint is a pass rather than a third skip: `apply_real_change_count` reads the apply's own change list, so a no-op is confirmed rather than assumed, and an apply that changed the host while recording no checkpoint fails there instead of being reported as having nothing to do.
+The `--apply` flag gates destructive tests (sections 12A, 12B, 13-16 and 23).
+Without it, those sections are skipped. **Section 19 is not gated**:
+`test_post_scan_verify` is called after both `DO_APPLY` blocks close, so it runs
+last on every run. Container-mode auto-detection skips 6 environment-dependent
+tests inside `systemd-nspawn`, and an unbooted container skips section 12B as
+well. A booted `--apply` run skips 8 in total: the other two are section 23's
+rollback rows for a plugin whose apply took no checkpoint, and unlike the first
+six those two are counted as checks before being skipped, which is why 157
+passed and 0 failed does not add up to the declared 159. The row establishing
+that the plugin took no checkpoint is a pass rather than a third skip:
+`apply_real_change_count` reads the apply's own change list, so a no-op is
+confirmed rather than assumed, and an apply that changed the host while
+recording no checkpoint fails there instead of being reported as having nothing
+to do.
 
-`--apply` hardens every container it touches, and nothing in the suite undoes the audit apply section 15 performs. Recreate the container before each `--apply` run (`sudo ./scripts/containers/create-container.sh <distro>`), or sections 12A and 12B will report their precondition broken and the run will end red.
-
-**The size of a run is declared rather than discovered.** Each section says how many checks it records, and the suite refuses a run whose total differs, as a counted failure rather than as a non-zero exit alone: the cross-distro runner writes PASS into `summary.txt` for any distribution whose failure count is zero, so a refusal carried by the exit status would read there as a pass. A section that returned early therefore shows as a short run rather than lowering the total quietly, which is how the total moved from 126 to 133 to 140 with nothing noticing. The declarations are counted off the pinned lengths of the plugin, framework, scenario, format and severity tables rather than off the tables themselves, so shortening one of those moves one side of the comparison and not the other; the preflight refuses a run whose tables are not the size they declare.
-
-The suite's own decision logic can be driven without root or a container: `./scripts/test/full-test-suite.sh --self-test` exercises the apply classification, the dry-run row's pairing of exit code and validation report, the three-way file reading (`count` / `absent` / `unreadable`) section 12A depends on, and the size guard, including that a shortened table is refused while the expected total stays where it was. The dry-run and apply rows are driven end to end over documents no host produces on demand, by a stand-in tool that supplies a chosen document and a chosen exit code, because the pairing of the two is the whole of what those rows decide.
+Recreate the container before each `--apply` run, as
+[testing.md](../docs/contributing/testing.md#recreate-the-containers-before-every---apply-run)
+says. The declared size of a run and the suite's `--self-test` are described
+there too, under
+[The size of a run is declared](../docs/contributing/testing.md#the-size-of-a-run-is-declared-and-a-wrong-size-is-refused).
 
 **Exit Codes**:
 - `0`: All tests passed
 - `1`: One or more tests failed
-
-**Example Output**:
-```
-╔══════════════════════════════════════════════════════════════════════════╗
-║   LINUX SYSTEM HARDENER - FULL TEST SUITE                               ║
-║   Tests EVERYTHING: all commands, plugins, formats, apply & rollback    ║
-╚══════════════════════════════════════════════════════════════════════════╝
-
-╔════════════════════════════════════════════════════════════════════╗
-║ 1. BASIC COMMANDS                                                  ║
-╚════════════════════════════════════════════════════════════════════╝
-
-  [TEST] hardener --version
-  [PASS] hardener --version
-  ...
-
-╔════════════════════════════════════════════════════════════════════╗
-║ TEST SUMMARY                                                       ║
-╚════════════════════════════════════════════════════════════════════╝
-
-  Total Tests:  127
-  Passed:       127
-  Failed:       0
-  Skipped:      6
-  Pass Rate:    100%
-
-╔════════════════════════════════════════╗
-║     ALL TESTS PASSED SUCCESSFULLY!     ║
-╚════════════════════════════════════════╝
-```
 
 **Logging Functions**:
 | Function | Purpose | Counts in Summary? |
@@ -1457,78 +1017,10 @@ sudo ./scripts/test/run-cross-distro-tests.sh
 | `--self-test` | Assert the runner's own count parsing and reporting, then exit. Needs no root, no container and no binary, and refuses any other flag beside it |
 | `--help` | Show usage |
 
-**`--differential`** runs a different kind of test. Instead of comparing the
-tool against itself, it applies hardening inside the container and then asks
-each setting's real consumer what is in force: `sshd -T` for SSH, and
-`chage -l` on an account created after the apply for `/etc/login.defs`, with
-`passwd -S` behind it for the one directive Arch's shadow cannot report, and
-`stat -c %a` for the nine paths in `PERMISSION_CHECKS`. Every directive is
-checked twice, that the system satisfies what the run requires of it and that
-`scan` agrees with the system. Satisfying is not always equality: two of the
-nine permission paths are compared against an allowed-bits mask, where a
-stricter mode is compliant and the tool correctly leaves it alone. A value that
-cannot be determined is a failure rather than a skip, and a pre-apply control
-proves the checks match real output rather than passing by matching nothing.
-
-A permission path `/etc` does not hold is read at `/usr/etc` instead, which is
-where openSUSE keeps the file actually in force, and only an absence confirmed at
-both layers is treated as nothing to compare. For such a row the mode is recorded
-rather than required, because the tool never writes the vendor layer, so the
-assertion that can fail is whether `scan` reported the violation.
-
-The run applies twice, and four readings are compared across the two applies:
-every managed permission mode, `sshd -T` in full, the `sshd_config.d` fragments
-as names and contents, and what `login.defs` means to a fresh account. An apply
-that undoes the previous one is a fleet host drifting back to an unhardened state
-on a timer while every scan reports success, and a single-apply run cannot see
-that. A complete run comes to **95 checks per distribution unbooted and 101
-booted**, 100 of them where the container never had `bluetooth.service` running,
-and a run recording fewer than the tables ask for is refused rather than
-reported as a pass. Both runner paths declare their own network namespace, so
-an unbooted run here asks all 11 kernel rows; the size of a run holding neither
-signal is **82**, and no runner produces it. Do not read these as fixed: they
-are pinned as literals in `differential-suite.sh --self-test`, which is where to
-read them, and they moved by ten on 2026-08-09 when the audit and MAC oracles
-landed while this sentence and its copy in
-[testing.md](../docs/contributing/testing.md) both said 70 and 89 for nine days.
-
-**The services rows need `--booted`.** `systemctl mask` and `systemctl
-is-enabled` want systemd as PID 1, which `nspawn --pipe` does not provide, so
-under `--pipe` the plugin is left out of the compared set entirely and its rows
-are declared unaskable rather than answered. Booted, three questions are asked
-of `bluetooth`: whether systemd will still start it at the next boot, whether
-`/etc/systemd/system/bluetooth.service` is a link to `/dev/null` rather than
-merely absent from the wants directory, and whether a unit that was running was
-stopped. The last declares itself unaskable where the unit was never running,
-because a row that reports a pass on every distribution without the tool
-having stopped anything proves nothing.
-
-`bluetooth` is the subject because `containers/create-container.sh` installs
-`bluez` on every image and enables the unit, deliberately: the plugin raises
-a finding only for a unit that is enabled or active, and every image shipped
-with none of the five units it assesses.
-
-**All eight plugins that apply anything now have differential coverage, and two of them have it
-with a stated ceiling** (issue #47). The audit oracle is `augenrules`, the audit
-package's own merge tool, which needs no running auditd: the apply's reload
-fails inside a container by design and the merge happens before that failure, so
-what the rows read is what the next boot would load rather than what is being
-audited now. The MAC oracle is the inverse of every other one here. This
-machine's kernel carries neither SELinux nor AppArmor, so the suite proves the
-apply leaves `/etc/selinux`, `/etc/apparmor` and `/etc/apparmor.d` untouched,
-which catches the plugin writing a configuration onto a host that can never read
-it and catches nothing about enforcement. Reading enforcement back needs a
-virtual machine and is issue #242, not a gap in this suite.
-
-It needs a container that has never been hardened, because that pre-apply
-control requires findings to exist, and it needs `jq` (the suite refuses
-loudly if it is missing). `differential-suite.sh --self-test` runs the pure
-text extractors and every refusal path with no root and no container, and it
-reports the same result whether or not the environment declares the run booted.
-Its assertion count is deliberately not restated here: it grows with every
-extractor check added and nothing reads it, so it rots unnoticed. Read it off
-the run itself with `--self-test 2>/dev/null | grep -c '^ *ok '`, which was 588
-on 2026-08-16. The 584 that stood here before had gone stale exactly that way.
+**`--differential`** runs `differential-suite.sh`, which applies hardening and
+then asks each setting's real consumer what is in force. What it checks, the
+size of a run and its self-test are in
+[testing.md](../docs/contributing/testing.md#differential-suite-ask-the-system-not-the-tool).
 
 **How It Works**:
 
@@ -1574,32 +1066,6 @@ test-results/
 - Three-layer protection: nspawn isolation + container detection + `--apply` gating
 - `test-results/` directory is gitignored
 
-**Example Output**:
-```
-Cross-Distro Test Runner
-Distros: 5  |  Apply: true
-
-Testing: arch (hardener-test)
-  [DONE] 123/123 passed, 6 skipped
-
-Testing: debian (hardener-test-debian)
-  [DONE] 123/123 passed, 6 skipped
-
-...
-
-CROSS-DISTRO SUMMARY
-
-Distro        Total   Pass   Fail    Skip   Status
---------      -----   ----   ----    ----   ------
-arch            127    127      0       6     PASS
-debian          127    127      0       6     PASS
-fedora          127    127      0       6     PASS
-rhel            127    127      0       6     PASS
-opensuse        127    127      0       6     PASS
-
-All distros passed.
-```
-
 **Dependencies**:
 - Bash
 - systemd-nspawn (part of systemd)
@@ -1627,12 +1093,6 @@ sudo ./scripts/test/gui/run-gui-tests.sh --parallel
 # Limit parallel jobs
 sudo ./scripts/test/gui/run-gui-tests.sh --parallel --jobs 2
 ```
-
-**Speed Comparison** (measured on 5 distros, with `--apply`):
-| Mode | Time | Speedup |
-|------|------|---------|
-| Serial (default) | ~15 min | 1x |
-| Parallel (8 cores) | ~3 min | 5x |
 
 **Output**: Same files as serial mode (`test-results/<distro>.log`, `test-results/gui/<distro>-webui.log`).
 
@@ -1775,15 +1235,29 @@ Two scripts run the Playwright Web UI suite inside nspawn containers, and two ru
 
 **Script**: `run-gui-tests.sh`
 
-**Purpose**: Host orchestrator that runs the Playwright Web UI suite across every distro in `DISTRO_ORDER`. The suite is **187 tests in 12 files**, and that is a result rather than a static count: it ran **187 of 187** on all seven distributions on 2026-12-20 in the v1.11.1 release run, 44 screenshots each, 3.8 to 4.2 minutes each. It first reached 187 of 187, on all six, on 2026-09-03 for the console redesign, the first execution of `T-DASH-12`, after a first attempt found two defects on arch (handoff and [distribution-validation.md](../docs/reference/distribution-validation.md) have them); before that it ran **171 of 171** on all six distributions on 2026-08-27, none failed, skipped or flaky, one worker and no name filter, Ubuntu included, 44 screenshots each, 4.5 to 6.5 minutes per distribution. That sweep was the first to execute `T-CONF-11`, `T-CONF-12` and `T-CONF-13`, authored earlier the same day for the config picker; the sweep before it, at 168, was the first to execute `T-HIST-14` and `T-HIST-15`. That sweep was the first to execute `T-FLEET-11`, which had been authored unexecuted the day before with the fleet profile badge. The 177 of the 2026-08-30/31 sweeps became 186 with `rollback-modal.spec.js` (T-RBM-01..09, the rollback modal's lifecycle), authored 2026-09-01 and executed by the next sweep. Recorded in [distribution-validation.md](../docs/reference/distribution-validation.md). The count is still mostly generated rather than literal, which is why `npx playwright test --list` is the way to read it: `themes.spec.js` produces 42 from 7 themes x 6 states, and `hardening.spec.js`'s T-DIVG-03 produces 2 from two viewport widths. For each distro, copies the WASM build and test files into the container, then delegates to `gui-test-inner.sh` via `systemd-nspawn --pipe`.
+**Purpose**: Host orchestrator that runs the Playwright Web UI suite across
+every distro in `DISTRO_ORDER`. The suite is **187 tests in 12 files**, and that
+is a result rather than a static count: it ran **187 of 187** on all seven
+distributions on 2026-12-20 in the v1.11.1 release run, 44 screenshots each, 3.8
+to 4.2 minutes each. Recorded in
+[distribution-validation.md](../docs/reference/distribution-validation.md). The
+count is still mostly generated rather than literal, which is why `npx
+playwright test --list` is the way to read it:
+`themes.spec.js` produces 42 from 7 themes x 6 states, and `hardening.spec.js`'s
+T-DIVG-03 produces 2 from two viewport widths. For each distro, copies the WASM
+build and test files into the container, then delegates to `gui-test-inner.sh`
+via `systemd-nspawn --pipe`.
 
-**Four verdicts, not two.** `PASS` (exit 0), `DEGRADED` (98), `MISSING` (99, no container), `FAIL` (anything else). **`DEGRADED` means every test passed AND a package install did not**: `run_install` in `gui-test-inner.sh` records the failed step in `DEPS_FAILED`, and the run is rescued only because the container was already provisioned, so the next one may not be. Repair rather than rebuild, then re-run:
+**Four verdicts, not two.** `PASS` (exit 0), `DEGRADED` (98), `MISSING` (99, no
+container), `FAIL` (anything else). **`DEGRADED` means every test passed AND a
+package install did not**: `run_install` in `gui-test-inner.sh` records the
+failed step in `DEPS_FAILED`, and the run is rescued only because the container
+was already provisioned, so the next one may not be. Repair rather than rebuild,
+then re-run:
 
 ```bash
 sudo systemd-nspawn -q -D /var/lib/machines/hardener-test-debian --pipe /bin/bash -c 'apt-get update && apt-get -y -f install && apt-get install -y python3 chromium nodejs npm'
 ```
-
-That branch first executed on 2026-08-21, by appending a nonexistent package to the arch install line and running `--grep T-FAPPLY`: `pacman` reported `target not found`, skipped the four real packages as already up to date, 9 tests passed, and the runner reported `DEGRADED` and exited non-zero. The probe is only meaningful against an ALREADY-PROVISIONED container - on a bare one the tests fail and the verdict is `FAIL`, which proves nothing about 98. That run is also what found the inline verdict calling a degraded run `[FAIL] Tests failed (exit code: 98)` while the summary called it `DEGRADED`; the line a reader watching the scroll sees was sending them to look for a failing test.
 
 **Usage**:
 ```bash
@@ -1867,7 +1341,12 @@ sudo ./scripts/test/gui/run-tauri-gui-tests.sh
 
 **Script**: `tauri-gui-test-inner.sh`
 
-**Purpose**: Runs inside the Arch nspawn container for Tauri desktop tests. Starts Xvfb on display `:99`, launches the Tauri binary (`target/debug/linux-hardener-desktop`), and runs 13 checks, T-TAURI-01 to T-TAURI-13, through `xdotool`: launch, window title, first render, scans, page navigation, a theme switch and a clean exit. Nothing that needs `pkexec` is driven. Captures screenshots via `xwd` + ImageMagick.
+**Purpose**: Runs inside the Arch nspawn container for Tauri desktop tests.
+Starts Xvfb on display `:99`, launches the Tauri binary
+(`target/debug/linux-hardener-desktop`), and runs 13 checks, T-TAURI-01 to
+T-TAURI-13, through `xdotool`: launch, window title, first render, scans, page
+navigation, a theme switch and a clean exit. Nothing that needs `pkexec` is
+driven. Captures screenshots via `xwd` + ImageMagick.
 
 **Usage**:
 ```bash
@@ -1929,11 +1408,7 @@ These are the `pass` assertions in `gui/tauri-ux-test.sh` and
 the 89 desktop checks [file-map.md](../docs/reference/file-map.md) states.
 **Do not read them off the screenshots**, which is a different count: the UX
 script takes 42, one fewer than it asserts, so `ux-*.png` and the row above it
-are meant to disagree by one. The row said **49** from 2026-02-28 until
-2026-08-18 and was **never true** on either metric: `tauri-ux-test.sh` was not
-created until 2026-07-18, four and a half months after the number describing it
-was written, and it has never held a `ux-43` screenshot. The correction to 43
-reached file-map.md on 2026-08-16 and did not reach here.
+are meant to disagree by one.
 
 **Output**:
 ```
@@ -2162,14 +1637,3 @@ is recorded `NOTRUN`. Stale ones stop everything: if any file under
 `crates/hardener-ui/src`, `crates/hardener-types/src` or
 `crates/hardener-ui/styles.css` is newer than `dist/index.html`, pre-flight
 fails and nothing runs. These are the paths `gui/run-gui-tests.sh` watches.
-
----
-
-## Future Scripts
-
-Additional utility scripts can be added here:
-- Documentation generation
-- Code generation helpers
-- Performance benchmarking scripts
-
----

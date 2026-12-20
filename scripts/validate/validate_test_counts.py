@@ -45,7 +45,7 @@ subset as the whole is the defect this file exists to catch.
 
 What is deliberately not checked
 --------------------------------
-Dated measurements in other documents. `docs/contributing/testing.md` says
+Dated measurements in other documents. `docs/plans/archive/2026-12-20-testing-history.md` says
 "Measured 2026-08-12 at commit `dddb7651`", and a reading that names its own
 commit is supposed to keep saying what it says. Demanding edits to an honest
 historical record is how a check earns itself a permanent `|| true`.
