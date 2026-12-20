@@ -1709,6 +1709,14 @@ idempotence_report_difference() {
 # second parser: the stack decides whether the file is read at all, and
 # libpwquality decides what the file means once it is.
 #
+# A host whose stack loads pam_passwdqc instead, as stock Gentoo does, is asked
+# the same two questions of that module. The plugin drops the pwquality rows
+# there and manages /etc/security/passwdqc.conf, so the minlen count would be
+# zero for a reason that has nothing to do with enforcement, and pwscore is not
+# installed to answer at all. Before this arm both readings were wrong on such a
+# host, and in opposite directions: module-loaded failed and
+# weak-password-refused passed on `no-tool`.
+#
 # Two readings, one check each. The first compares the stack against the tool's
 # verdict, which is the differential proper. The second is the positive control
 # the first cannot supply: a policy that rejects everything and a policy that
@@ -1731,45 +1739,114 @@ PWQUALITY_STACK_FILES=(
 # password so the pair that forms the control is read together.
 PWQUALITY_WEAK_PASSWORD='abc'
 
-# Whether PAM stack text loads pam_pwquality.
+# Whether PAM stack text loads a module, named as `pam_pwquality.so` is.
 #
 # Pure, so the self-test can pin it without a container. A commented line is not
 # a loaded module: openSUSE's pam-config writes exactly that when libpwquality
 # is not installed, which is the host this check was written for.
-pwquality_module_loaded_in() {
-    local content="$1" line
+stack_loads_module() {
+    local content="$1" module="$2" line
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         [[ "$line" == '#'* ]] && continue
-        [[ "$line" == *pam_pwquality.so* ]] && return 0
+        [[ "$line" == *"$module"* ]] && return 0
     done <<<"$content"
     return 1
 }
 
-# What the system says about the module: 'loaded', 'absent', or a refusal.
+# What the system says about the module: 'loaded' for pam_pwquality,
+# 'passwdqc' for pam_passwdqc with no pam_pwquality anywhere, 'absent' for
+# neither, or a refusal.
+#
+# pam_pwquality in any file wins, because that is the plugin's own rule: a host
+# loading both keeps the pwquality settings, and passwdqc is in force only
+# where pwquality is nowhere (`pam/passwdqc.rs`, `stack_line`).
 #
 # A refusal when not one candidate could be read, because absence concluded from
 # nothing is the same mistake as a filter that matches nothing: it would score a
 # host this suite never looked at as a host with no module.
 pwquality_stack_reading() {
-    local file content read_one=0
+    local file content read_one=0 passwdqc=0
     for file in "${PWQUALITY_STACK_FILES[@]}"; do
         [[ -e "$file" ]] || continue
         if ! content="$(cat "$file" 2>/dev/null)"; then
             continue
         fi
         read_one=1
-        if pwquality_module_loaded_in "$content"; then
+        if stack_loads_module "$content" pam_pwquality.so; then
             printf 'loaded'
             return 0
         fi
+        stack_loads_module "$content" pam_passwdqc.so && passwdqc=1
     done
     if (( read_one == 0 )); then
         echo "FATAL: none of ${PWQUALITY_STACK_FILES[*]} could be read, so whether" \
             "pam_pwquality is loaded is not a question this run answered" >&2
         return 1
     fi
-    printf 'absent'
+    if (( passwdqc )); then
+        printf 'passwdqc'
+    else
+        printf 'absent'
+    fi
+}
+
+# The passwdqc rows that decide enforcement: `enforce`, without which passwdqc
+# only warns, and `min`, the length and class rule.
+PASSWDQC_ENFORCEMENT_ROWS=(enforce min)
+
+# How many of those rows the tool did not report met after apply.
+#
+# A row it could not evaluate counts against it as well as a finding does.
+# Counting findings alone would score a passwdqc.conf the tool could not read
+# as one it had satisfied, since no finding is this family's pass condition.
+passwdqc_unmet_count() {
+    local row id count total=0
+    for row in "${PASSWDQC_ENFORCEMENT_ROWS[@]}"; do
+        id="$(pam_finding_id "passwdqc-$row")"
+        count="$(scan_finding_count pam-hardening "$id")" || return 1
+        total=$((total + count))
+        count="$(scan_unchecked_count pam-hardening "$id")" || return 1
+        total=$((total + count))
+    done
+    printf '%s' "$total"
+}
+
+# What PAM did with one password: 'accepted' or 'refused'.
+chpasswd_verdict() {
+    if chpasswd <<<"$DIFF_PROBE_USER:$1" >/dev/null 2>&1; then
+        printf 'accepted'
+    else
+        printf 'refused'
+    fi
+}
+
+# pam_passwdqc's own verdicts on the weak and the probe password, as
+# 'WEAK STRONG'.
+#
+# pwqcheck is not asked, although it reads the same file. It judges a password
+# and knows nothing of `enforce`, so on stock Gentoo it refused 'abc' while
+# PAM, under `enforce=none`, warned and accepted it (measured 2026-12-20,
+# passwdqc 2.1.0). chpasswd goes through the stack, and `enforce=everyone`
+# covers root, so its exit status is the module's decision with `enforce`
+# included. Stock Gentoo accepted both passwords; after the settings the tool
+# writes, 'abc' was refused and the probe password accepted.
+#
+# chpasswd needs an account to change, so the probe account is made here and
+# removed again, after every reading /etc/passwd and /etc/shadow feed has been
+# taken. The weak password goes first so that, where it is accepted, the strong
+# one overwrites it before the account goes.
+passwdqc_pam_verdicts() {
+    local weak strong
+    require_absent_probe_user || return 1
+    if ! useradd -m "$DIFF_PROBE_USER" >/dev/null 2>&1; then
+        echo "FATAL: could not create probe user for the passwdqc checks" >&2
+        return 1
+    fi
+    weak="$(chpasswd_verdict "$PWQUALITY_WEAK_PASSWORD")"
+    strong="$(chpasswd_verdict "$DIFF_PROBE_PASSWORD")"
+    remove_probe_user || return 1
+    printf '%s %s' "$weak" "$strong"
 }
 
 # libpwquality's own verdict on a password: 'refused', 'accepted', or 'no-tool'.
@@ -1846,7 +1923,7 @@ pwquality_configuration_sources() {
 pwquality_enforcement_agrees() {
     local reading="$1" findings="$2"
     case "$reading" in
-        loaded) (( findings == 0 )) ;;
+        loaded | passwdqc) (( findings == 0 )) ;;
         absent) (( findings > 0 )) ;;
         *) return 1 ;;
     esac
@@ -1858,19 +1935,35 @@ pwquality_enforcement_agrees() {
 # never a skip, so the totals stay comparable between a run whose probes
 # answered and one whose did not.
 run_pwquality_enforcement_checks() {
-    local reading findings weak strong
+    local reading findings weak strong verdicts
+    local subject=minlen counter=(scan_finding_count pam-hardening "$(pam_finding_id minlen)")
     if ! reading="$(pwquality_stack_reading)"; then
         record_fail "pwquality module-loaded: no PAM stack file could be read, so nothing shows whether the policy can be enforced at all"
         record_fail "pwquality weak-password-refused: without a stack reading there is nothing to hold the password verdict against"
         return
     fi
 
-    if ! findings="$(scan_finding_count pam-hardening "$(pam_finding_id minlen)")"; then
+    if [[ "$reading" == passwdqc ]]; then
+        subject="passwdqc ${PASSWDQC_ENFORCEMENT_ROWS[*]} unmet"
+        counter=(passwdqc_unmet_count)
+    fi
+    if ! findings="$("${counter[@]}")"; then
         record_fail "pwquality module-loaded: the post-apply scan could not be read, so the tool's verdict is unknown"
     elif pwquality_enforcement_agrees "$reading" "$findings"; then
-        record_pass "pwquality module-loaded: the stack reads '$reading' and the tool reported $findings minlen finding(s), which is what that stack allows"
+        record_pass "pwquality module-loaded: the stack reads '$reading' and the tool reported $findings $subject finding(s), which is what that stack allows"
     else
-        record_fail "pwquality module-loaded: the stack reads '$reading' but the tool reported $findings minlen finding(s); a policy nothing loads cannot be satisfied, and one that is loaded and applied should not be failing"
+        record_fail "pwquality module-loaded: the stack reads '$reading' but the tool reported $findings $subject finding(s); a policy nothing loads cannot be satisfied, and one that is loaded and applied should not be failing"
+    fi
+
+    if [[ "$reading" == passwdqc ]]; then
+        if ! verdicts="$(passwdqc_pam_verdicts)"; then
+            record_fail "pwquality weak-password-refused: no probe account could be made to ask PAM, so pam_passwdqc's verdict is unknown"
+        elif [[ "$verdicts" == "refused accepted" ]]; then
+            record_pass "pwquality weak-password-refused: through pam_passwdqc, chpasswd refused the weak password and accepted the probe password, so the policy is enforced rather than merely written"
+        else
+            record_fail "pwquality weak-password-refused: through pam_passwdqc, chpasswd returned '${verdicts% *}' for the weak password and '${verdicts#* }' for the probe password; a weak password accepted means passwdqc only warns, and a probe password refused means a policy that refuses everything proves nothing"
+        fi
+        return
     fi
 
     weak="$(pwquality_verdict "$PWQUALITY_WEAK_PASSWORD")"
@@ -2332,8 +2425,9 @@ firewall_ruleset_snapshot() {
 }
 
 # Which backend is in force, decided from the ruleset rather than from installed
-# packages: all six images ship both ufw/firewalld and nftables, so presence
-# proves nothing about which one the tool selected.
+# packages: the six images in DISTRO_ORDER ship both ufw/firewalld and
+# nftables, so presence proves nothing about which one the tool selected.
+# Gentoo ships nftables alone, and this reading holds there too.
 firewall_backend_kind() {
     local snapshot="$1"
     if [[ "$snapshot" == *"table inet firewalld"* ]]; then
@@ -7092,18 +7186,22 @@ added")" \
     # === Password quality enforcement ===
 
     check_status 0 "a loaded module line is read as loaded" \
-        pwquality_module_loaded_in "password required pam_pwquality.so retry=3"
+        stack_loads_module "password required pam_pwquality.so retry=3" pam_pwquality.so
     check_status 1 "a commented module line is not a loaded module" \
-        pwquality_module_loaded_in "#password required pam_pwquality.so retry=3"
+        stack_loads_module "#password required pam_pwquality.so retry=3" pam_pwquality.so
     check_status 1 "an indented commented module line is not a loaded module either" \
-        pwquality_module_loaded_in "    # password required pam_pwquality.so"
+        stack_loads_module "    # password required pam_pwquality.so" pam_pwquality.so
     check_status 1 "a stack loading other modules only is read as absent" \
-        pwquality_module_loaded_in "auth required pam_faillock.so preauth
-password required pam_unix.so sha512 shadow"
+        stack_loads_module "auth required pam_faillock.so preauth
+password required pam_unix.so sha512 shadow" pam_pwquality.so
     check_status 0 "one loaded line among many is enough" \
-        pwquality_module_loaded_in "auth required pam_faillock.so preauth
+        stack_loads_module "auth required pam_faillock.so preauth
 password required pam_pwquality.so
-password required pam_unix.so"
+password required pam_unix.so" pam_pwquality.so
+    check_status 1 "a passwdqc line is not a pwquality line" \
+        stack_loads_module "password required pam_passwdqc.so config=/etc/security/passwdqc.conf" pam_pwquality.so
+    check_status 0 "and it is a passwdqc line" \
+        stack_loads_module "password required pam_passwdqc.so config=/etc/security/passwdqc.conf" pam_passwdqc.so
 
     # All four directions, because either alone passes on a harness that always
     # says the same thing.
@@ -7117,6 +7215,10 @@ password required pam_unix.so"
         pwquality_enforcement_agrees absent 0
     check_status 1 "a reading that is neither is refused rather than read as agreement" \
         pwquality_enforcement_agrees "" 0
+    check_status 0 "passwdqc in force and every row met agree" \
+        pwquality_enforcement_agrees passwdqc 0
+    check_status 1 "passwdqc in force and a row unmet disagree" \
+        pwquality_enforcement_agrees passwdqc 1
 
     # A stack directory with nothing in it must refuse rather than answer
     # 'absent': absence concluded from nothing is how a host this run never
@@ -7133,6 +7235,11 @@ password required pam_unix.so"
     printf 'password required pam_pwquality.so\n' >>"$pwquality_fixture/system-auth"
     check_eq "$(pwquality_stack_reading)" "loaded" \
         "a stack that loads it reads as loaded"
+    printf 'password required pam_passwdqc.so config=/etc/security/passwdqc.conf\n' \
+        >"$pwquality_fixture/password-auth"
+    PWQUALITY_STACK_FILES+=("$pwquality_fixture/password-auth")
+    check_eq "$(pwquality_stack_reading)" "loaded" \
+        "pwquality in one file and passwdqc in another reads as loaded, the plugin's own rule"
 
     # Watched failing, the only thing that makes the family evidence: the pair
     # must be able to record two failures, not merely two checks.
@@ -7153,6 +7260,29 @@ password required pam_unix.so"
         "a host whose stack loads the module, whose tool still reports minlen failing, and whose libpwquality refuses even the probe password fails both readings"
     unset -f scan_finding_count
     unset -f pwquality_verdict
+
+    # The passwdqc arm, made to fail in each direction and to pass. Its two
+    # readings are stubbed whole: the scan and chpasswd are what a container
+    # answers, and what is pinned here is how the family scores the answers.
+    printf 'password required pam_passwdqc.so config=/etc/security/passwdqc.conf\n' \
+        >"$pwquality_fixture/system-auth"
+    check_eq "$(pwquality_stack_reading)" "passwdqc" \
+        "a stack that loads passwdqc and no pwquality reads as passwdqc"
+    local passwdqc_case stub_unmet stub_verdicts expected
+    for passwdqc_case in "1|accepted accepted|0/2" "0|refused refused|1/1" "0|refused accepted|2/0"; do
+        IFS='|' read -r stub_unmet stub_verdicts expected <<<"$passwdqc_case"
+        CHECKS_TOTAL=0
+        CHECKS_PASSED=0
+        CHECKS_FAILED=0
+        # shellcheck disable=SC2329  # called indirectly, through the family below
+        passwdqc_unmet_count() { printf '%s' "$stub_unmet"; }
+        # shellcheck disable=SC2329  # called indirectly, through the family below
+        passwdqc_pam_verdicts() { printf '%s' "$stub_verdicts"; }
+        run_pwquality_enforcement_checks >/dev/null
+        check_eq "$CHECKS_PASSED/$CHECKS_FAILED" "$expected" \
+            "passwdqc with $stub_unmet row(s) unmet and chpasswd '$stub_verdicts' scores $expected"
+    done
+    unset -f passwdqc_unmet_count passwdqc_pam_verdicts
     CHECKS_TOTAL=$pwquality_saved_total
     CHECKS_PASSED=$pwquality_saved_passed
     CHECKS_FAILED=$pwquality_saved_failed
