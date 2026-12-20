@@ -131,7 +131,7 @@ sudo ./scripts/containers/create-container.sh arch clean         # Remove contai
 | `rhel` (Rocky Linux, RHEL-compatible) | `hardener-test-rhel` |
 | `opensuse` | `hardener-test-opensuse` |
 | `arch-nftables` (fixture variant, not in `DISTRO_ORDER`) | `hardener-test-nftables` |
-| `gentoo` (systemd stage3, not in `DISTRO_ORDER`, no suite runs on it yet) | `hardener-test-gentoo` |
+| `gentoo` (systemd stage3, not in `DISTRO_ORDER`; only the cross-distribution suite has run on it, with `--distro gentoo`) | `hardener-test-gentoo` |
 
 **The Ubuntu container is the newest entry and is now validated like the rest.**
 It takes the Debian family's code path and the same `debootstrap` bootstrap,
