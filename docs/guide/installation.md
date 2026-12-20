@@ -5,7 +5,8 @@
 ## Requirements
 
 - Linux kernel 5.4+
-- x86_64 architecture
+- x86_64 architecture. An aarch64 CLI tarball is also published with each
+  release, cross-built and never run by any suite.
 - systemd
 - A distribution in one of the five detected families: Debian, Red Hat, Arch,
   SUSE or Gentoo. Eight of the nine plugins never ask which distribution they

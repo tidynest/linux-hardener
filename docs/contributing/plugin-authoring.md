@@ -132,7 +132,7 @@ Per-method contract:
   reading. `mac-hardening` and `audit-hardening` return `Unverifiable` rows
   because loading an LSM policy and loading a kernel audit rule set are both
   host-global, so no container this project builds can carry either: those
-  rows are honestly unmeasured, not measured-and-fine, and #18 is what turns
+  rows are honestly unmeasured, not measured-and-fine, and #242 is what turns
   them into a measurement on a real VM. The one case where `mac-hardening`
   returns an empty vector instead is a host with no MAC system detected at
   all (`MacDetection::Absent`), where there is no restored configuration and

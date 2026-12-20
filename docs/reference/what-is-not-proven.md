@@ -83,7 +83,7 @@ has no SELinux. It catches nothing else, and in particular it says nothing
 whatever about enforcement.
 
 **Reading mac enforcement back still needs a virtual machine, which is issue
-#18.** Loading an LSM policy is host-global, so a container cannot be given the
+#242.** Loading an LSM policy is host-global, so a container cannot be given the
 question: this is not a missing nspawn flag, the way the kernel arm's private
 network namespace turned out to be. Where the LSM registry does name a MAC
 system, the suite declares these rows unaskable rather than passing them,
@@ -277,7 +277,7 @@ design produces first, then the rest under an "Expected, by design:" heading
 carrying the reason; the fleet `batch rollback` summary changes only the
 order, keeping its existing counts.
 
-**`audit-hardening` reports a single `Unverifiable` row naming #18, and that is
+**`audit-hardening` reports a single `Unverifiable` row naming #242, and that is
 a statement about this project's containers, not about the plugin.**
 `auditctl` cannot run in any container this project builds at all, measured
 twice on 2026-08-10, booted and unbooted. **`mac-hardening` reports nothing at
@@ -289,15 +289,15 @@ the same one `firewall/divergence.rs` gives for a host with no firewall
 backend, not the "everything checkable came back" claim an empty vector
 means everywhere else in this file: nothing here was checkable to begin with.
 A container that could be handed a detected-but-unreadable MAC system would
-still get `mac-hardening`'s `Unverifiable` row naming #18; none of this
+still get `mac-hardening`'s `Unverifiable` row naming #242; none of this
 project's containers can produce that state either, measured the same way as
 `audit-hardening`. Neither row, where either appears, is ever `Diverged`,
 because nothing here has been compared against anything. Both plugins mark
-their #18 row `divergence_expected`: it is a stated ceiling rather than a
-probe that failed, and #18 is what turns it into a measurement. **Read neither
+their #242 row `divergence_expected`: it is a stated ceiling rather than a
+probe that failed, and #242 is what turns it into a measurement. **Read neither
 the `Unverifiable` row nor the silence as "this plugin cannot diverge after a
 rollback."** That claim was never earned; the only claim earned is that no
-container this machine can build lets it be asked, and #18, a real virtual
+container this machine can build lets it be asked, and #242, a real virtual
 machine, is what changes that.
 
 **`service-minimisation`'s probe is readable on any booted host and has never
@@ -698,7 +698,9 @@ distributions on one machine are seven userlands on one kernel. Nothing has been
 run on a different CPU, a different kernel version, a different kernel
 configuration, a hardened or vendor kernel, a virtual machine of a different
 hypervisor, or bare metal other than the development machine. The packages
-declare `x86_64` and `amd64` only, so no other architecture is claimed.
+declare `x86_64` and `amd64` only. The release workflow also publishes
+`hardener-linux-aarch64`, a CLI tarball cross-built on an x86_64 runner, which
+no suite has ever run.
 
 **Only systemd hosts have been run.** Every test container boots systemd,
 Gentoo's included, since it is built from the systemd stage3. The services and
@@ -2602,6 +2604,9 @@ installs an old package, upgrades it and reads the result:
 check the installed file layout, which is a fresh install rather than an
 upgrade, and the `replaces`, `Replaces`/`Breaks` and `Obsoletes` metadata that
 performs the rename swap is declared in the packaging and exercised by no test.
+The RPM spec and the debian recipe are not built by any test at all. Both
+installed the desktop binary from a path the build never writes until
+2026-12-20, which nothing caught.
 
 Two narrower upgrade paths are tested, and they are the ones inside the data
 rather than around the package. `every_migration_restores_its_column` in

@@ -1518,7 +1518,7 @@ machine's kernel carries neither SELinux nor AppArmor, so the suite proves the
 apply leaves `/etc/selinux`, `/etc/apparmor` and `/etc/apparmor.d` untouched,
 which catches the plugin writing a configuration onto a host that can never read
 it and catches nothing about enforcement. Reading enforcement back needs a
-virtual machine and is issue #18, not a gap in this suite.
+virtual machine and is issue #242, not a gap in this suite.
 
 It needs a container that has never been hardened, because that pre-apply
 control requires findings to exist, and it needs `jq` (the suite refuses

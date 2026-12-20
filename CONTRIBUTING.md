@@ -125,7 +125,7 @@ symbols to silence them. Keep the error count at zero.
   `if let Some(a) = x && let Some(b) = a.y()` rather than one `if let` inside
   another. The workspace is on edition 2024 and the codebase uses this
   throughout
-- Maintain >90% test coverage for new code
+- New code ships with tests that fail when it is broken
 
 ### Naming Conventions
 

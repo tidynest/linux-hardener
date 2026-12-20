@@ -161,7 +161,7 @@ The SSH remote scanning feature (`--ssh` flag) has these security considerations
 
 3. **Privilege Escalation**: Connect as root for apply and rollback on remote hosts. A non-root account is gated on `sudo -n true`, so a command-limited `NOPASSWD` list that omits `true` is refused, and only file writes run through `sudo`. See the SSH guide's [Sudo configuration](docs/guide/ssh-remote-scanning.md#sudo-configuration).
 
-4. **Network Exposure**: SSH connections should use secure networks. Consider using VPNs or jump hosts for production environments.
+4. **Network Exposure**: SSH connections should use secure networks. Consider using a VPN for production environments.
 
 ### Scheduler Notification Credentials
 

@@ -56,7 +56,7 @@ install -Dm755 target/x86_64-unknown-linux-musl/release/hardener \
     %{buildroot}%{_bindir}/hardener
 
 # Desktop binary + wrapper (WebKit Wayland workaround)
-install -Dm755 src-tauri/target/release/linux-hardener-desktop \
+install -Dm755 target/release/linux-hardener-desktop \
     %{buildroot}%{_libdir}/linux-hardener/linux-hardener-desktop
 cat > %{buildroot}%{_bindir}/linux-hardener-desktop << 'WRAPPER'
 #!/bin/sh

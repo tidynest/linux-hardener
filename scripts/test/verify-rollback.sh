@@ -1374,7 +1374,7 @@ else
         # disabled-but-running by an earlier apply): that is ordinary,
         # unforced behaviour, not this scenario's measurement, so its count
         # is not asserted either way. A host where bluetooth.service can
-        # actually start (a real VM, not a container: see #18) is what would
+        # actually start (a real VM, not a container: see #242) is what would
         # measure the forced case and earn an assertion here.
         rm -f /tmp/diverge-services.json
     fi
