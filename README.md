@@ -230,7 +230,7 @@ without a code change. That routing is why Ubuntu is listed at all, and it is a
 design decision rather than a measurement: the tool accepts twenty
 distribution identifiers and six have been run by every suite. The twentieth
 is `gentoo`, accepted so the updates plugin can read Portage; of the suites,
-the cross-distribution and differential ones have run on Gentoo so far. Which are which, and what
+the cross-distribution, differential and GUI ones have run on Gentoo so far. Which are which, and what
 follows from it, is in
 [what this release does not prove](docs/reference/what-is-not-proven.md).
 openSUSE Leap 15.x reached end of life in April 2026; use Leap 16.

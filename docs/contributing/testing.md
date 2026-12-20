@@ -131,7 +131,7 @@ sudo ./scripts/containers/create-container.sh arch clean         # Remove contai
 | `rhel` (Rocky Linux, RHEL-compatible) | `hardener-test-rhel` |
 | `opensuse` | `hardener-test-opensuse` |
 | `arch-nftables` (fixture variant, not in `DISTRO_ORDER`) | `hardener-test-nftables` |
-| `gentoo` (systemd stage3, not in `DISTRO_ORDER`; the cross-distribution and differential suites have run on it, with `--distro gentoo`) | `hardener-test-gentoo` |
+| `gentoo` (systemd stage3, not in `DISTRO_ORDER`; the cross-distribution, differential and GUI suites have run on it, with `--distro gentoo`) | `hardener-test-gentoo` |
 
 **The Ubuntu container is the newest entry and is now validated like the rest.**
 It takes the Debian family's code path and the same `debootstrap` bootstrap,
@@ -1660,6 +1660,18 @@ Install steps that are expected to fail are exempt: `run_install --probe` marks
 a call whose failure is not a fault, which is how the openSUSE font loop tries
 four package names knowing at most one resolves without reporting three
 phantom degradations on a healthy run.
+
+**Gentoo always takes the fallback.** It has no prebuilt Chromium, so its arm
+of `install_deps` installs the libraries Playwright's own build links against
+and lets the fallback fetch the headless shell. Four lines in
+`/etc/portage/package.use` copy the USE flags Gentoo's binary host built with;
+without them the systemd profile's flags match no binary and Portage compiles
+those packages, and `at-spi2-core` failed to build. With them all 65 arrive
+prebuilt and setup takes about 100 s of the 600 s ceiling. `--with-deps` is
+passed only where apt is, since apt is all it knows. Playwright is pinned to
+`~1.61.1` in `gui-tests/package.json`: 1.58.2 hung for good while unpacking
+its browser under Node 26, which Gentoo and Arch ship, and 1.62 and later
+refuse Node 18, which Ubuntu 24.04 ships. Moving the pin needs both checked.
 
 ### Tauri desktop GUI tests (Arch only)
 

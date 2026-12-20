@@ -118,8 +118,40 @@ install_deps() {
         for font_package in dejavu-fonts google-noto-fonts noto-sans-fonts liberation-fonts; do
             run_install --probe zypper --non-interactive install -y "$font_package" && break
         done
+    elif command -v emerge &>/dev/null; then
+        echo -e "${CYAN}[deps] Gentoo: installing packages...${NC}"
+        # Gentoo has no prebuilt Chromium, so the browser is Playwright's own
+        # and these are the libraries it links against: ldd named 23 missing on
+        # a stock systemd stage3. python3 is in the stage3 already.
+        #
+        # The USE lines copy what Gentoo's binary host built. The systemd
+        # profile wants the opposite flag on each of the four, so --getbinpkg
+        # found no matching binary and compiled them instead, and at-spi2-core
+        # failed to build. With the lines in place all 65 packages arrive
+        # prebuilt, in 86 s. --binpkg-respect-use=n looks like a shorter way to
+        # the same place and is not: it pulled in 32-bit builds and still
+        # compiled four.
+        mkdir -p /etc/portage/package.use
+        printf '%s\n' \
+            'net-libs/nghttp2 -systemd' \
+            'x11-libs/libxkbcommon X' \
+            'net-print/cups -systemd' \
+            'app-accessibility/at-spi2-core -systemd' \
+            > /etc/portage/package.use/hardener-gui-tests
+        run_install emerge --quiet --getbinpkg --noreplace --ask=n \
+            net-libs/nodejs media-fonts/dejavu \
+            dev-libs/glib dev-libs/nspr dev-libs/nss \
+            x11-libs/libX11 x11-libs/libXcomposite x11-libs/libXdamage \
+            x11-libs/libXext x11-libs/libXfixes x11-libs/libXrandr \
+            x11-libs/libxcb x11-libs/libxkbcommon x11-libs/cairo x11-libs/pango \
+            media-libs/alsa-lib media-libs/mesa net-print/cups \
+            app-accessibility/at-spi2-core
     else
-        echo -e "${RED}[deps] Unknown distro: skipping package install${NC}"
+        # Recorded, not only printed. A distribution with no arm here installs
+        # nothing, and a run that happens to pass on whatever the image already
+        # carried should read as degraded rather than clean.
+        echo -e "${RED}[deps] Unknown distro: no package manager recognised${NC}"
+        DEPS_FAILED+=("install_deps: no package manager recognised")
     fi
 }
 
@@ -263,11 +295,18 @@ run_playwright() {
         # download on every run, but a distribution that ships no usable
         # Chromium outside a snap leaves nothing else, and a suite that cannot
         # start a browser reports on the browser rather than on the interface.
-        # --with-deps because a debootstrap container carries none of the
-        # libraries the downloaded build links against.
+        #
+        # --only-shell because the suite runs headless, which is all the shell
+        # build serves, and the full browser beside it is 170 MB more to fetch.
+        # --with-deps only where apt is, since apt is all it knows: a
+        # debootstrap container carries none of the libraries the downloaded
+        # build links against. Gentoo's arm of install_deps installs them
+        # itself.
         echo -e "${CYAN}[playwright] No usable system Chromium; fetching Playwright's own...${NC}"
         unset PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD
-        run_install npx playwright install --with-deps chromium || return 1
+        local -a install_args=(--only-shell)
+        command -v apt-get &>/dev/null && install_args+=(--with-deps)
+        run_install npx playwright install "${install_args[@]}" chromium || return 1
     fi
 
     echo -e "${CYAN}[playwright] Running tests...${NC}"
