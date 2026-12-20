@@ -43,7 +43,7 @@ use hardener_core::{
     context::Context,
     plugin::{HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck},
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tracing::{info, warn};
 
 /// Represents a single SSH configuration directive to be hardened.
@@ -1540,7 +1540,11 @@ impl HardeningPlugin for SshHardeningPlugin {
         path.starts_with("/etc/ssh")
     }
 
-    async fn reload_after_rollback(&self, ctx: &Context) -> Result<Option<String>> {
+    async fn reload_after_rollback(
+        &self,
+        ctx: &Context,
+        _removed: &[PathBuf],
+    ) -> Result<Option<String>> {
         Self::restart_ssh_service(ctx).await?;
         info!("SSH service restarted after rollback");
         Ok(Some("sshd restarted".to_string()))

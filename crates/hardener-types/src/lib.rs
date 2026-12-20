@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::path::PathBuf;
 use std::str::FromStr;
 
 pub mod checkpoint;
@@ -1263,6 +1264,27 @@ impl RollbackResult {
             }
         }
         (diverged, unverifiable)
+    }
+
+    /// Every path this rollback restored or removed without error: the paths
+    /// whose plugins reload.
+    pub fn restored_paths(&self) -> Vec<PathBuf> {
+        self.successful_paths(|_| true)
+    }
+
+    /// The paths among [`restored_paths`](Self::restored_paths) this rollback
+    /// removed, because its checkpoint recorded them absent. Each reload is
+    /// handed these, so it can remove again a path it put back.
+    pub fn removed_paths(&self) -> Vec<PathBuf> {
+        self.successful_paths(|action| action == FileRestoreAction::Removed)
+    }
+
+    fn successful_paths(&self, keep: impl Fn(FileRestoreAction) -> bool) -> Vec<PathBuf> {
+        self.rollback_files
+            .iter()
+            .filter(|file| file.restore_success && keep(file.restore_action))
+            .map(|file| PathBuf::from(&file.restore_path))
+            .collect()
     }
 }
 

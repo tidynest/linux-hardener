@@ -35,7 +35,7 @@ async fn a_failed_daemon_reload_is_reported_as_an_error() {
     let ctx = Context::with_executor(executor);
 
     let result = ServicesHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await;
 
     let err = result.expect_err("a non-zero daemon-reload must not be reported as a success");

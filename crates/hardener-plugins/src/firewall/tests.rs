@@ -1652,7 +1652,7 @@ async fn a_firewalld_rollback_reloads_rather_than_enables() {
     let ctx = Context::with_executor(executor.clone());
 
     let reloaded = FirewallHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("a firewalld reload that succeeded is not an error");
 
@@ -1722,7 +1722,7 @@ async fn an_nftables_rollback_reloads_rather_than_installing_a_drop_policy() {
     let ctx = Context::with_executor(executor.clone());
 
     let reloaded = FirewallHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("an nftables reload that succeeded is not an error");
 
@@ -1797,7 +1797,7 @@ async fn an_nftables_rollback_does_not_fail_when_the_restored_file_is_absent() {
     let ctx = Context::with_executor(executor.clone());
 
     let reloaded = FirewallHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("an absent /etc/nftables.conf must not fail the rollback");
 
@@ -1841,7 +1841,7 @@ async fn a_ufw_rollback_reloads_rather_than_forcing_it_on() {
     let ctx = Context::with_executor(executor.clone());
 
     let reloaded = FirewallHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("a ufw reload that succeeded is not an error");
 
@@ -1886,7 +1886,7 @@ async fn a_refused_firewall_reload_is_reported_as_an_error() {
     let ctx = Context::with_executor(executor);
 
     let error = FirewallHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect_err("a refused reload must not be reported as a success");
 

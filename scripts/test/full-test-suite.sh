@@ -248,6 +248,41 @@ run_test_output() {
 # rollback allowlist guard, one fatal and one per file.
 host_is_booted() { [[ -d /run/systemd/system ]]; }
 
+# Waits, bounded, until systemd has stopped restarting auditd.
+#
+# A unit that fails to start is restarted every RestartSec until its start
+# limit stops it, and on Fedora and Rocky each auditd start pulls in
+# audit-rules.service, a oneshot `augenrules --load`. auditd cannot start in a
+# container, so the audit apply's own `systemctl start auditd` sets off about a
+# second of compiles nobody asked for: five on Rocky 10, measured 2026-12-20.
+# One landing mid-rollback wrote an audit.rules.prev in section 12A on
+# 2026-08-19 and again on 2026-12-20. The tool now removes it either way, so
+# this wait is not what makes 12A pass: it keeps 12A asking about a rollback
+# rather than about the container's restart loop. A host where auditd runs
+# settles at once, and so does one with no service manager.
+#
+# The job list is read into a string rather than piped to `grep -q`: under
+# pipefail an early `grep -q` exit can fail the writer and invert the answer.
+wait_for_auditd_to_settle() {
+    host_is_booted || return 0
+    local attempt state
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        state=$(systemctl show auditd -p SubState --value 2>/dev/null)
+        case "$state" in
+            auto-restart | start | start-pre | start-post) ;;
+            *)
+                if [[ "$(systemctl list-jobs --no-legend 2>/dev/null)" != *audit* ]]; then
+                    ((attempt > 0)) &&
+                        log_info "Waited $((attempt / 10)).$((attempt % 10)) s for systemd to stop restarting auditd (now $state)"
+                    return 0
+                fi
+                ;;
+        esac
+        sleep 0.1
+    done
+    log_info "systemd was still restarting auditd after 10 s ($state); rolling back anyway"
+}
+
 # =============================================================================
 # How large a run of this suite is, declared rather than discovered
 # =============================================================================
@@ -1093,6 +1128,7 @@ test_audit_rollback_restores() {
     "$BINARY" apply --plugin audit-hardening --format json \
         > "$apply_json" 2>"$apply_err" || apply_status=$?
     log_info "The apply exited $apply_status (non-zero is expected in a container)"
+    wait_for_auditd_to_settle
 
     # ------------------------------------------------------------------------
     # The positive control: doing nothing must never pass

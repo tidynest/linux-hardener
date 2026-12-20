@@ -49,7 +49,7 @@ async fn a_plugin_that_overrides_neither_rollback_hook_does_nothing() {
     let context = Context::new();
     assert_eq!(
         plugin
-            .reload_after_rollback(&context)
+            .reload_after_rollback(&context, &[])
             .await
             .expect("the default hook does not fail"),
         None,

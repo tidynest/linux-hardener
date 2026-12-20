@@ -926,17 +926,12 @@ async fn a_live_apply_leaves_the_administrators_ruleset_loadable() {
             .collect::<Vec<_>>()
     );
 
-    let restored_paths: Vec<std::path::PathBuf> = rollback_result
-        .rollback_files
-        .iter()
-        .filter(|file| file.restore_success)
-        .map(|file| std::path::PathBuf::from(&file.restore_path))
-        .collect();
     let registry = hardener_plugins::create_plugin_registry();
     rollback_result.rollback_reloads = hardener_plugins::reconcile_plugins_after_rollback(
         &rollback_ctx,
         &registry,
-        &restored_paths,
+        &rollback_result.restored_paths(),
+        &rollback_result.removed_paths(),
     )
     .await
     .reloads;

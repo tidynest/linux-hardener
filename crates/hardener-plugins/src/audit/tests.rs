@@ -16,6 +16,7 @@
 use super::*;
 
 use hardener_core::{CommandOutput, MockExecutor, SystemExecutor};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// A backup that fails must stop the write. Overwriting a rules file this
@@ -536,7 +537,7 @@ async fn a_locked_audit_config_is_a_reported_skip_rather_than_a_failed_reload() 
     let ctx = Context::with_executor(executor);
 
     let reloaded = AuditHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect("a locked audit config is not a rollback failure");
 
@@ -584,7 +585,7 @@ async fn an_unlocked_audit_config_still_fails_a_refused_reload() {
     let ctx = Context::with_executor(executor);
 
     let error = AuditHardeningPlugin::new()
-        .reload_after_rollback(&ctx)
+        .reload_after_rollback(&ctx, &[])
         .await
         .expect_err("an unlocked host that refused the reload has genuinely failed");
 
@@ -894,7 +895,7 @@ fn a_compiled_file_the_reload_created_is_removed() {
     ];
 
     assert_eq!(
-        paths_the_reload_created(&before, &after),
+        compiled_paths_to_remove(&before, &after, &[]),
         vec![AUDIT_COMPILED_RULES],
         "the reload created the compiled rule set on a host that had none"
     );
@@ -915,7 +916,7 @@ fn a_compiled_file_the_distribution_ships_is_left_alone() {
     ];
 
     assert!(
-        paths_the_reload_created(&before, &after).is_empty(),
+        compiled_paths_to_remove(&before, &after, &[]).is_empty(),
         "a file present before the reload is not this function's to remove"
     );
 }
@@ -935,7 +936,7 @@ fn a_prev_copy_the_reload_wrote_is_removed_too() {
     ];
 
     assert_eq!(
-        paths_the_reload_created(&before, &after),
+        compiled_paths_to_remove(&before, &after, &[]),
         vec![AUDIT_COMPILED_RULES_PREV],
         "the .prev the reload wrote is as much its doing as the compiled file"
     );
@@ -956,8 +957,119 @@ fn a_file_the_reload_removed_is_not_resurrected() {
     ];
 
     assert!(
-        paths_the_reload_created(&before, &after).is_empty(),
+        compiled_paths_to_remove(&before, &after, &[]).is_empty(),
         "a path that disappeared across the reload is not one the reload created"
+    );
+}
+
+// The restore is not the only writer of /etc/audit while a rollback runs. On a
+// host where auditd will not start, systemd retries it on its own, and each
+// retry pulls in audit-rules.service, which runs `augenrules --load` again.
+// Measured on a booted Rocky 10: five such compiles in the second after one
+// failed `systemctl start auditd`. One landing after the restore removed .prev
+// but before it removed the hardening rules file compiles the hardened set and
+// writes a .prev, so the reading taken before the reload already shows one and
+// the first rule above keeps it. Twice in the cross-distribution suite on the
+// rhel container, 2026-08-19 and 2026-12-20. A path the restore removed is
+// owed absent whoever wrote it back.
+
+#[test]
+fn a_prev_a_concurrent_compile_wrote_during_the_restore_is_removed() {
+    let before = [
+        (AUDIT_COMPILED_RULES, true),
+        (AUDIT_COMPILED_RULES_PREV, true),
+    ];
+    let after = before;
+    let removed = [PathBuf::from(AUDIT_COMPILED_RULES_PREV)];
+
+    assert_eq!(
+        compiled_paths_to_remove(&before, &after, &removed),
+        vec![AUDIT_COMPILED_RULES_PREV],
+        "the checkpoint recorded no .prev, so one present after the reload goes, \
+         even though it was already there when the reload began"
+    );
+}
+
+#[test]
+fn a_removed_path_that_stayed_absent_needs_no_removal() {
+    let before = [
+        (AUDIT_COMPILED_RULES, true),
+        (AUDIT_COMPILED_RULES_PREV, false),
+    ];
+    let after = before;
+    let removed = [PathBuf::from(AUDIT_COMPILED_RULES_PREV)];
+
+    assert!(
+        compiled_paths_to_remove(&before, &after, &removed).is_empty(),
+        "nothing is on the host to remove"
+    );
+}
+
+#[test]
+fn a_compiled_file_the_restore_kept_is_not_removed_for_another_removal() {
+    // The rollback removed the hardening rules file, not either compiled
+    // file. A .prev an administrator's own `augenrules` run left is captured
+    // with its content and restored, so it is present on both readings, and
+    // a removal elsewhere in the same rollback must not reach it.
+    let before = [
+        (AUDIT_COMPILED_RULES, true),
+        (AUDIT_COMPILED_RULES_PREV, true),
+    ];
+    let after = before;
+    let removed = [PathBuf::from(AUDIT_RULES_PATH)];
+
+    assert!(
+        compiled_paths_to_remove(&before, &after, &removed).is_empty(),
+        "only a compiled path the restore itself removed is owed absent"
+    );
+}
+
+/// The rule above reaches the host only if the removed paths reach it, so
+/// this drives `reload_after_rollback` and reads the `rm` back. The same
+/// reload with an empty list is the control: the mock reports both compiled
+/// files present before and after, so without the list nothing is removed.
+#[tokio::test]
+async fn the_rollback_reload_removes_a_prev_the_restore_had_removed() {
+    async fn rm_calls(removed: &[PathBuf]) -> Vec<Vec<String>> {
+        let succeeded = CommandOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            exit_code: 0,
+        };
+        let executor = Arc::new(
+            MockExecutor::new()
+                .with_command_exists("augenrules", true)
+                .with_command_program("augenrules", succeeded.clone())
+                .with_command_program("rm", succeeded)
+                .with_path_exists(AUDIT_COMPILED_RULES, true)
+                .with_path_exists(AUDIT_COMPILED_RULES_PREV, true),
+        );
+        let ctx = Context::with_executor(executor.clone());
+        AuditHardeningPlugin::new()
+            .reload_after_rollback(&ctx, removed)
+            .await
+            .expect("augenrules succeeded");
+        executor
+            .log()
+            .commands_executed
+            .into_iter()
+            .filter(|(program, _)| program == "rm")
+            .map(|(_, args)| args)
+            .collect()
+    }
+
+    assert_eq!(
+        rm_calls(&[PathBuf::from(AUDIT_COMPILED_RULES_PREV)]).await,
+        vec![vec![
+            "-f".to_string(),
+            "--".to_string(),
+            AUDIT_COMPILED_RULES_PREV.to_string()
+        ]],
+        "a .prev the restore removed must be removed again after the reload"
+    );
+    assert!(
+        rm_calls(&[]).await.is_empty(),
+        "with nothing removed by the restore, a .prev present throughout is left alone"
     );
 }
 
