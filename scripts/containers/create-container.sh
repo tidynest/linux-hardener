@@ -90,6 +90,7 @@ All containers provide, and the 'verify' command checks rather than assumes:
   (checked as binaries: sshd, auditd, nft, systemctl, and ufw or firewall-cmd
    by distribution. arch-nftables and gentoo carry neither firewall tool,
    on purpose, so nftables is the backend selected.)
+  - A machine ID, which the tool derives its checkpoint key from
   - Project mounted at /project
   - Root password: test
   - Test user: testuser / test (passwordless sudo)
