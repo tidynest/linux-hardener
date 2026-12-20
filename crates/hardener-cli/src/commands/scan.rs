@@ -198,20 +198,21 @@ pub async fn run(opts: ScanOptions<'_>) -> Result<()> {
     )
     .await;
 
-    // Handle exit code flag. An incomplete scan exits non-zero too: a clean
-    // exit is a positive claim about the host, and a plugin that never ran
-    // has not earned it.
-    if opts.exit_code {
-        let has_findings = all_results
-            .iter()
-            .any(|(_, result)| !result.scan_findings.is_empty());
-        let incomplete = all_results.iter().any(|(_, result)| !result.scan_success);
-        if has_findings || incomplete {
-            std::process::exit(1);
-        }
+    if opts.exit_code && fails_exit_code(&all_results) {
+        std::process::exit(1);
     }
 
     Ok(())
+}
+
+/// Whether `--exit-code` exits 1: a finding survived the severity filter, or a
+/// plugin scan did not complete. An incomplete scan fails too: a clean exit is
+/// a positive claim about the host, and a plugin that never finished has not
+/// earned it. A plugin the config disabled is reported as skipped, not failed.
+fn fails_exit_code(results: &[(PluginMetadata, ScanResult)]) -> bool {
+    results
+        .iter()
+        .any(|(_, result)| !result.scan_findings.is_empty() || result.did_not_complete())
 }
 
 fn load_config(config_path: Option<&PathBuf>, mode: ScanMode) -> Result<HardenerConfig> {

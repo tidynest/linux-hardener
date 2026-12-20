@@ -109,6 +109,54 @@ fn enabled_plugins_list_narrows_the_selection_too() {
     assert_eq!(skipped.len(), plugins.len() - 1);
 }
 
+/// One entry as `run` assembles it, with no findings. `skipped` set gives the
+/// config-skip marker, which `run` builds with `scan_success: false`.
+fn exit_code_entry(
+    id: &str,
+    success: bool,
+    skipped: Option<SkipReason>,
+) -> (PluginMetadata, ScanResult) {
+    let metadata = hardener_plugins::create_plugin_registry()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|metadata| metadata.plugin_id.as_str() == id)
+        .unwrap();
+    let result = ScanResult {
+        scan_plugin_id: metadata.plugin_id.clone(),
+        scan_success: success,
+        scan_findings: Vec::new(),
+        scan_unchecked: Vec::new(),
+        scan_duration_us: 0,
+        scan_error: None,
+        scan_skipped: skipped,
+    };
+    (metadata, result)
+}
+
+#[test]
+fn a_plugin_skipped_by_config_does_not_fail_the_exit_code() {
+    // `hardener scan --exit-code` on a clean host whose config disables mac:
+    // the marker records a plugin that never ran, not one that failed, so a
+    // CI job must see 0.
+    let results = [
+        exit_code_entry("kernel-hardening", true, None),
+        exit_code_entry("mac-hardening", false, Some(SkipReason::DisabledByConfig)),
+    ];
+    assert!(!fails_exit_code(&results));
+}
+
+/// Meant to pass before the fix as well. It keeps a fix that stopped failing
+/// on incomplete scans altogether from passing the test above.
+#[test]
+fn a_plugin_scan_that_did_not_complete_still_fails_the_exit_code() {
+    let results = [
+        exit_code_entry("kernel-hardening", false, None),
+        exit_code_entry("mac-hardening", false, Some(SkipReason::DisabledByConfig)),
+    ];
+    assert!(fails_exit_code(&results));
+}
+
 #[test]
 fn scan_json_entry_carries_unchecked_key() {
     // The renderer contract Task 10's desktop parser depends on.

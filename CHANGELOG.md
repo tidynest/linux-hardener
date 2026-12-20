@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`scan --exit-code` no longer exits 1 because the config disables a
+  plugin.** Since 1.8.2 a disabled plugin rides in the results as a skip
+  marker, and the exit-code check counted that marker as a scan that did not
+  complete. A CI job on a host whose config disabled any plugin failed on
+  every run, findings or none. A disabled plugin is still reported as
+  skipped; a scan that ran and failed still exits 1.
+
 ## [1.11.0] - 2026-12-20
 
 ### Added

@@ -101,7 +101,8 @@ pub enum Command {
         #[arg(long)]
         audit: bool,
 
-        /// Exit with code 1 if findings exist (useful for CI/CD).
+        /// Exit with code 1 if findings exist or a plugin scan did not complete
+        /// (useful for CI/CD). A plugin the config disables does not count.
         #[arg(long)]
         exit_code: bool,
 

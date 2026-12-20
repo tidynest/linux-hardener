@@ -100,10 +100,7 @@ pub fn scan_results(format: &OutputFormat, results: &[(PluginMetadata, ScanResul
 
             // A marker already has its note above; this line is for a plugin
             // that ran and did not complete.
-            let failed = results
-                .iter()
-                .filter(|(_, r)| r.scan_skipped.is_none() && !r.scan_success)
-                .count();
+            let failed = results.iter().filter(|(_, r)| r.did_not_complete()).count();
             if failed > 0 {
                 println!(
                     "{}",
