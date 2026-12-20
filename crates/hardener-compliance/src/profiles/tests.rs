@@ -67,6 +67,14 @@ fn resolve_profile_matrix() {
             "rolling",
             ComplianceProfile::Generic,
         ),
+        // Major 10 outside the Red Hat family, so a resolver that ignored the
+        // family would answer Rhel10 here.
+        (
+            DistroFamily::Gentoo,
+            "gentoo",
+            "10.0",
+            ComplianceProfile::Generic,
+        ),
     ];
     for (family, name, version, expected) in cases {
         assert_eq!(

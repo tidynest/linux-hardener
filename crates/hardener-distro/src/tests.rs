@@ -61,6 +61,14 @@ fn test_family_mapping() {
         DistroFamily::Suse
     );
 
+    // Gentoo family: the ID alone. Derivatives set their own ID and are not
+    // accepted until ID_LIKE is read.
+    assert_eq!(
+        Distribution::map_to_family("gentoo").unwrap(),
+        DistroFamily::Gentoo
+    );
+    assert!(Distribution::map_to_family("funtoo").is_err());
+
     // Unknown should error
     assert!(Distribution::map_to_family("unknown").is_err());
 }
@@ -149,4 +157,12 @@ fn test_parse_os_release_shell_forms() {
     assert_eq!(fields.get("LONE").map(String::as_str), Some("'"));
     assert_eq!(fields.get("EMPTY").map(String::as_str), Some(""));
     assert!(!fields.keys().any(|key| key.starts_with('#')));
+}
+
+#[test]
+fn test_from_os_release_gentoo() {
+    let distro = Distribution::from_os_release(GENTOO_OS_RELEASE).unwrap();
+    assert_eq!(distro.distro_family, DistroFamily::Gentoo);
+    assert_eq!(distro.distro_name, "gentoo");
+    assert_eq!(distro.distro_version, "2.18");
 }

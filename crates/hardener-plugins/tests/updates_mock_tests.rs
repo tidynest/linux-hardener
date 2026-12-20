@@ -1,8 +1,9 @@
 //! Patch latency plugin tests using MockExecutor.
 //!
 //! The command output in these fixtures was captured from throwaway
-//! containers on 2026-11-24 and 2026-12-19: debian:13.0, ubuntu noble from
-//! April 2024, ubuntu:26.04, fedora:44, rockylinux:10.0 and opensuse/leap:16.0.
+//! containers on 2026-11-24, 2026-12-19 and 2026-12-20: debian:13.0, ubuntu
+//! noble from April 2024, ubuntu:26.04, fedora:44, rockylinux:10.0,
+//! opensuse/leap:16.0 and gentoo/stage3:systemd.
 //! Long listings are cut to their first lines, and each test counts the lines
 //! it holds. Where a fixture was written by hand and not captured, its comment
 //! says so.
@@ -14,6 +15,7 @@ use hardener_core::{
 };
 use hardener_plugins::UpdatesLatencyPlugin;
 use hardener_types::UncheckedBlocker;
+use hardener_types::time::{format_utc, from_unix_seconds};
 use std::sync::Arc;
 
 const PENDING: &str = "updates_security_pending";
@@ -30,6 +32,8 @@ const FEDORA: &str = "ID=fedora\nVERSION_ID=44\n";
 const ROCKY: &str = "ID=\"rocky\"\nVERSION_ID=\"10.0\"\n";
 const LEAP: &str = "ID=\"opensuse-leap\"\nVERSION_ID=\"16.0\"\n";
 const ARCH: &str = "ID=arch\n";
+/// Single-quoted, as gentoo/stage3:systemd writes it.
+const GENTOO: &str = "NAME='Gentoo'\nID='gentoo'\nVERSION_ID='2.18'\n";
 
 /// debian:13.0. One of the four names the security archive.
 const DEBIAN_SIMULATION: &str = "\
@@ -143,6 +147,15 @@ const LEAP_NO_SECURITY_PATCH: &str = "\
 </update-status>
 </stream>
 ";
+
+/// gentoo/stage3:systemd after `emerge-webrsync`, with two advisories written
+/// by hand for packages the image held below the fixed version. The heading
+/// "This system is affected by the following GLSAs:" went to stderr.
+const GLSA_AFFECTED: &str = "209912-01\n209912-02\n";
+
+const GENTOO_REPOSITORY: &str = "/var/db/repos/gentoo";
+const PORTAGEQ: [&str; 3] = ["get_repo_path", "/", "gentoo"];
+const GLSA_CHECK: [&str; 3] = ["-q", "-t", "all"];
 
 fn out(stdout: &str, exit_code: i32) -> CommandOutput {
     CommandOutput {
@@ -275,6 +288,34 @@ fn arch_host(log_tail: &str) -> MockExecutor {
     )
 }
 
+/// A Gentoo host whose repository holds an advisory beside the files every
+/// real `metadata/glsa` also holds, and whose `glsa-check` answers `glsa`.
+/// No snapshot stamp.
+fn gentoo_tree(glsa: CommandOutput) -> MockExecutor {
+    let advisories = format!("{GENTOO_REPOSITORY}/metadata/glsa");
+    host(GENTOO)
+        .with_command(
+            "portageq",
+            &PORTAGEQ,
+            out(&format!("{GENTOO_REPOSITORY}\n"), 0),
+        )
+        .with_directory(&advisories)
+        .with_file(&format!("{advisories}/LICENSE"), "")
+        .with_file(&format!("{advisories}/Manifest"), "")
+        .with_file(&format!("{advisories}/glsa-202512-01.xml"), "")
+        .with_command("glsa-check", &GLSA_CHECK, glsa)
+}
+
+/// As [`gentoo_tree`], with a snapshot taken `snapshot_age_days` ago, written
+/// the way `timestamp.chk` writes it.
+fn gentoo_host(glsa: CommandOutput, snapshot_age_days: i64) -> MockExecutor {
+    let taken = from_unix_seconds(NOW - snapshot_age_days * DAY).expect("in range");
+    gentoo_tree(glsa).with_file(
+        &format!("{GENTOO_REPOSITORY}/metadata/timestamp.chk"),
+        &format_utc(taken, "%a, %d %b %Y %H:%M:%S +0000\n"),
+    )
+}
+
 async fn scan_with(executor: MockExecutor, config: &PluginConfig) -> ScanResult {
     let ctx = Context::with_executor(Arc::new(executor));
     let result = UpdatesLatencyPlugin::new()
@@ -398,6 +439,119 @@ async fn leap_counts_the_patches_in_the_security_category() {
 async fn a_leap_host_with_no_security_patch_raises_no_finding() {
     let result = scan(leap_host(LEAP_NO_SECURITY_PATCH, 0)).await;
     assert!(result.scan_findings.is_empty());
+}
+
+#[tokio::test]
+async fn gentoo_counts_the_glsas_that_affect_it() {
+    let result = scan(gentoo_host(out(GLSA_AFFECTED, 6), 0)).await;
+    assert_eq!(value(&result, PENDING), Some("2"));
+    let finding = &result.scan_findings[0];
+    assert_eq!(finding.finding_severity, Severity::High);
+    assert_eq!(
+        finding.finding_remediation_steps,
+        ["Run: emerge --sync, then glsa-check -p affected"]
+    );
+}
+
+#[tokio::test]
+async fn a_gentoo_host_no_glsa_affects_is_silent() {
+    let result = scan(gentoo_host(out("", 0), 0)).await;
+    assert!(result.scan_findings.is_empty());
+    assert_eq!(blocker(&result, PENDING), None);
+    assert_eq!(blocker(&result, METADATA), None);
+}
+
+/// `glsa-check` answers "not affected" when it has no advisories to check,
+/// and a stage3 has no tree at all. `LICENSE` and the manifests are not
+/// advisories, so a directory of only those is empty too.
+#[tokio::test]
+async fn a_repository_without_advisories_is_not_a_clean_answer() {
+    let advisories = format!("{GENTOO_REPOSITORY}/metadata/glsa");
+    // Built twice rather than cloned: a clone shares the mock's stores, so
+    // adding the manifests to one would add them to both.
+    let bare = || {
+        host(GENTOO)
+            .with_command(
+                "portageq",
+                &PORTAGEQ,
+                out(&format!("{GENTOO_REPOSITORY}\n"), 0),
+            )
+            .with_command("glsa-check", &GLSA_CHECK, out("", 0))
+            .with_file(
+                &format!("{GENTOO_REPOSITORY}/metadata/timestamp.chk"),
+                "Sat, 19 Dec 2026 00:45:00 +0000\n",
+            )
+    };
+    let only_manifests = bare()
+        .with_directory(&advisories)
+        .with_file(&format!("{advisories}/LICENSE"), "")
+        .with_file(&format!("{advisories}/Manifest"), "");
+    for executor in [bare(), only_manifests] {
+        let result = scan(executor).await;
+        assert_eq!(value(&result, PENDING), None);
+        assert_eq!(blocker(&result, PENDING), Some(UncheckedBlocker::Unknown));
+    }
+}
+
+/// Exit 6 means affected and exit 0 means not, and the listing has to agree
+/// with the code before either is believed.
+#[tokio::test]
+async fn glsa_check_output_that_disagrees_with_its_exit_code_is_unchecked() {
+    for glsa in [out("", 6), out(GLSA_AFFECTED, 0), out("", 1)] {
+        let result = scan(gentoo_host(glsa, 0)).await;
+        assert_eq!(value(&result, PENDING), None);
+        assert_eq!(blocker(&result, PENDING), Some(UncheckedBlocker::Unknown));
+    }
+}
+
+#[tokio::test]
+async fn a_portage_tree_snapshot_eight_days_old_is_stale_and_seven_is_not() {
+    let result = scan(gentoo_host(out("", 0), 7)).await;
+    assert!(result.scan_findings.is_empty());
+    assert_eq!(blocker(&result, PENDING), None);
+
+    let result = scan(gentoo_host(out("", 0), 8)).await;
+    assert_eq!(value(&result, METADATA), Some("8 days"));
+    let finding = &result.scan_findings[0];
+    assert_eq!(finding.finding_severity, Severity::Medium);
+    assert_eq!(finding.finding_remediation_steps, ["Run: emerge --sync"]);
+    assert!(
+        finding
+            .finding_description
+            .contains("Portage tree snapshot")
+    );
+    // Nothing affected, from advisories over a week old, says nothing.
+    assert_eq!(blocker(&result, PENDING), Some(UncheckedBlocker::Unknown));
+}
+
+/// A tree synced from the developer repository carries no `timestamp.chk`,
+/// and a file can hold something that is not a time. Neither is a fresh tree.
+#[tokio::test]
+async fn a_snapshot_of_unknown_age_leaves_both_checks_unchecked() {
+    let stamp = format!("{GENTOO_REPOSITORY}/metadata/timestamp.chk");
+    for executor in [
+        gentoo_tree(out("", 0)),
+        gentoo_tree(out("", 0)).with_file(&stamp, "1797641100\n"),
+    ] {
+        let result = scan(executor).await;
+        assert!(result.scan_findings.is_empty());
+        assert_eq!(blocker(&result, METADATA), Some(UncheckedBlocker::Unknown));
+        assert_eq!(blocker(&result, PENDING), Some(UncheckedBlocker::Unknown));
+    }
+}
+
+/// Without the repository path there is nothing to date and nothing to count,
+/// and the path is configuration, so it is never guessed.
+#[tokio::test]
+async fn a_portageq_that_gives_no_path_leaves_both_checks_unchecked() {
+    for portageq in [out("", 1), out("\n", 0)] {
+        let executor =
+            gentoo_host(out(GLSA_AFFECTED, 6), 0).with_command("portageq", &PORTAGEQ, portageq);
+        let result = scan(executor).await;
+        assert!(result.scan_findings.is_empty());
+        assert_eq!(blocker(&result, METADATA), Some(UncheckedBlocker::Unknown));
+        assert_eq!(blocker(&result, PENDING), Some(UncheckedBlocker::Unknown));
+    }
 }
 
 #[tokio::test]
@@ -625,12 +779,16 @@ async fn a_systemctl_that_cannot_run_leaves_automatic_updates_unchecked() {
     assert_eq!(blocker(&result, AUTOMATIC), Some(UncheckedBlocker::Unknown));
 }
 
-/// Left to a person on the two families with no unattended route this tool
+/// Left to a person on the three families with no unattended route this tool
 /// has verified. Sudo would not change that, so no privileged re-run is
 /// offered.
 #[tokio::test]
-async fn automatic_updates_are_a_manual_item_on_arch_and_opensuse() {
-    for executor in [arch_host(""), leap_host(LEAP_NO_SECURITY_PATCH, 0)] {
+async fn automatic_updates_are_a_manual_item_on_arch_opensuse_and_gentoo() {
+    for executor in [
+        arch_host(""),
+        leap_host(LEAP_NO_SECURITY_PATCH, 0),
+        gentoo_host(out("", 0), 0),
+    ] {
         let result = scan(executor).await;
         assert_eq!(value(&result, AUTOMATIC), None);
         assert_eq!(
@@ -673,7 +831,7 @@ async fn a_clock_that_cannot_be_read_leaves_the_age_checks_unchecked() {
 /// zypper without `--no-refresh`.
 #[tokio::test]
 async fn a_scan_reads_the_local_cache_and_never_refreshes_it() {
-    let cases: [(MockExecutor, &[&str]); 5] = [
+    let cases: [(MockExecutor, &[&str]); 6] = [
         (
             apt_host(DEBIAN, DEBIAN_SIMULATION, 0),
             &[
@@ -712,6 +870,14 @@ async fn a_scan_reads_the_local_cache_and_never_refreshes_it() {
             ],
         ),
         (arch_host(""), &["date +%s"]),
+        (
+            gentoo_host(out(GLSA_AFFECTED, 6), 0),
+            &[
+                "date +%s",
+                "portageq get_repo_path / gentoo",
+                "glsa-check -q -t all",
+            ],
+        ),
     ];
     for (executor, expected) in cases {
         let executor = Arc::new(executor);
