@@ -586,7 +586,8 @@ off-platform is a control that cannot fail.
 python3 scripts/validate/validate_changelog_headings.py
 ```
 
-Checks that no release entry in `CHANGELOG.md` repeats a change-type heading.
+Checks that no release entry in `CHANGELOG.md` repeats a change-type heading,
+and that every `## [version]` heading carries the link git's tags call for.
 
 A second `### Fixed` under one `## [version]` hides its own entries from anyone
 who found the first, and a release whose notes are cut from the file publishes
@@ -599,6 +600,15 @@ Tests)`, two different sections rather than a duplicate pair, so matching on a
 normalised prefix would fail a file doing nothing wrong. Everything below the
 last release entry is ignored, so the link-reference definitions and the
 version-history summary are not read as part of the release above them.
+
+The link check reads those definitions. A tagged release compares against the
+tagged release below it, the oldest links its own tag, `[Unreleased]` compares
+the newest tag with HEAD, and a heading with no tag carries no link, because
+the URL would lead nowhere. Nothing wrote these lines: nine releases, 1.6.0 to
+1.11.0, shipped without one while `[Unreleased]` compared against v1.5.1, and
+the six 0.x links pointed at tags that never existed. A release fails the
+check from the moment its tag exists until its link is added, and a clone
+with no tags fails rather than passing on nothing.
 
 ### Markdown links
 

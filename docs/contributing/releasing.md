@@ -479,6 +479,9 @@ failing gate meant retracting a published tag rather than deleting a local one.
       already bumped by step 3d at the tag)
 - [ ] `packaging/debian/changelog`: fill the bullets of the top stanza step 3d
       inserted with a TODO header
+- [ ] `CHANGELOG.md`: add the `[X.Y.Z]` compare link at the foot and move
+      `[Unreleased]` to compare from `vX.Y.Z`. The CHANGELOG Headings
+      validator fails from the moment the tag exists until both are right
 - [ ] Publish to the AUR, following the note under [Version
       Locations](#version-locations)
 - [ ] AUR badge pair once that package is live, not before: the `aur` `message`

@@ -899,7 +899,7 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/validate/validate_doc_attachment.py` | Loose doc comment validator: an undocumented free function beside a long doc block |
 | `scripts/validate/validate_badges.py` | README badge validator |
 | `scripts/validate/validate_readme_claims.py` | README "Known limitations" validator: holds each bullet to the code that would make it false, four of six machine-checked and two registered as judgements |
-| `scripts/validate/validate_changelog_headings.py` | CHANGELOG heading validator: no release entry repeats a change-type heading |
+| `scripts/validate/validate_changelog_headings.py` | CHANGELOG heading validator: no release entry repeats a change-type heading, and every release heading links to the compare its tags call for |
 | `scripts/validate/validate_doc_links.py` | Markdown link validator: every link in a tracked `.md` must resolve for a reader who has only the repository, so a target that is missing or gitignored fails |
 | `scripts/validate/validate_doc_targets.py` | Doc sync target validator |
 | `scripts/validate/validate_file_map.py` | file-map.md accuracy validator |

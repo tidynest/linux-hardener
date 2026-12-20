@@ -8851,7 +8851,16 @@ Configuration file support with layered loading, compliance framework reporting 
 - **0.2.0** (2025-11-28): Compliance frameworks, PDF reports, configuration system
 - **0.1.0** (2025-11-25): Initial development release
 
-[Unreleased]: https://github.com/tidynest/linux-hardener/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/tidynest/linux-hardener/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/tidynest/linux-hardener/compare/v1.10.0...v1.11.0
+[1.10.0]: https://github.com/tidynest/linux-hardener/compare/v1.9.1...v1.10.0
+[1.9.1]: https://github.com/tidynest/linux-hardener/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/tidynest/linux-hardener/compare/v1.8.2...v1.9.0
+[1.8.2]: https://github.com/tidynest/linux-hardener/compare/v1.8.1...v1.8.2
+[1.8.1]: https://github.com/tidynest/linux-hardener/compare/v1.8.0...v1.8.1
+[1.8.0]: https://github.com/tidynest/linux-hardener/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/tidynest/linux-hardener/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/tidynest/linux-hardener/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/tidynest/linux-hardener/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/tidynest/linux-hardener/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/tidynest/linux-hardener/compare/v1.3.2...v1.4.0
@@ -8866,12 +8875,6 @@ Configuration file support with layered loading, compliance framework reporting 
 [1.0.3]: https://github.com/tidynest/linux-hardener/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/tidynest/linux-hardener/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/tidynest/linux-hardener/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/tidynest/linux-hardener/compare/v0.3.3...v1.0.0
-[0.3.3]: https://github.com/tidynest/linux-hardener/compare/v0.3.2...v0.3.3
-[0.3.2]: https://github.com/tidynest/linux-hardener/compare/v0.3.1...v0.3.2
-[0.3.1]: https://github.com/tidynest/linux-hardener/compare/v0.3.0...v0.3.1
-[0.3.0]: https://github.com/tidynest/linux-hardener/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/tidynest/linux-hardener/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/tidynest/linux-hardener/releases/tag/v0.1.0
+[1.0.0]: https://github.com/tidynest/linux-hardener/releases/tag/v1.0.0
 
 **Last Updated**: 2026-12-20
