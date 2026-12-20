@@ -91,25 +91,23 @@ declare -A CONTAINERS=(
     # backend installed and the plugin has to select it (#47). Every one of the
     # six above reaches ufw or firewalld instead, so the plugin's nftables path
     # and the differential suite's nftables oracle had no fixture that could
-    # exercise them.
+    # exercise them. Gentoo, below, now carries nftables alone as well.
     #
     # Deliberately NOT in DISTRO_ORDER. It is a second Arch rather than a
     # seventh distribution, and adding it there would change the container
     # count, the timings and the expected totals of every cross-distro runner
     # for a fixture that answers one question.
     [arch-nftables]="hardener-test-nftables"
-    # The one fixture whose PAM stack loads pam_passwdqc and not pam_pwquality
-    # (#200). NOT in DISTRO_ORDER either, for a different reason: the
-    # cross-distribution and differential suites have run on it (2026-12-20,
-    # all passing), the GUI and package suites have not, and putting it in the
-    # order would make it one of "the tested distributions" before they have.
-    # Run it with --distro gentoo.
+    # The one distribution whose PAM stack loads pam_passwdqc and not
+    # pam_pwquality (#200), and the one in the order with nftables as its only
+    # firewall backend. It joined DISTRO_ORDER once every suite had passed on
+    # it with --distro gentoo, all on 2026-12-20.
     [gentoo]="hardener-test-gentoo"
 )
 # Ubuntu sits beside Debian because it takes the Debian family's code path and
 # the same bootstrap. It is the newest entry and no run of any suite against it
 # is dated anywhere: a container existing is not a container that has been run.
-DISTRO_ORDER=(arch debian ubuntu fedora rhel opensuse)
+DISTRO_ORDER=(arch debian ubuntu fedora rhel opensuse gentoo)
 
 # =============================================================================
 # Binary identity

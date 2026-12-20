@@ -2,7 +2,7 @@
 # Create an isolated distribution container for safe root testing
 # Uses systemd-nspawn for full systemd support
 #
-# One script for all six test distributions. Container names are stable and
+# One script for all seven test distributions. Container names are stable and
 # relied upon by the test runners and docs:
 #   arch     -> hardener-test
 #   debian   -> hardener-test-debian
@@ -10,12 +10,10 @@
 #   fedora   -> hardener-test-fedora
 #   rhel     -> hardener-test-rhel
 #   opensuse -> hardener-test-opensuse
-# Plus one fixture variant, which is a second Arch rather than a seventh
+#   gentoo   -> hardener-test-gentoo
+# Plus one fixture variant, which is a second Arch rather than an eighth
 # distribution and is deliberately absent from DISTRO_ORDER:
 #   arch-nftables -> hardener-test-nftables
-# And one distribution the suites do not run on yet, absent from DISTRO_ORDER
-# for the same reason:
-#   gentoo -> hardener-test-gentoo
 #
 # Usage:
 #   sudo ./scripts/containers/create-container.sh <distro>        # Create container
@@ -24,7 +22,7 @@
 #   sudo ./scripts/containers/create-container.sh <distro> verify # Check the contract
 #
 # --no-confirm may be added in any position to answer the clean prompt, for the
-# recreate-then-measure loop that removes all six in sequence.
+# recreate-then-measure loop that removes all seven in sequence.
 
 set -euo pipefail
 
@@ -46,7 +44,7 @@ Usage: sudo $0 <distro> [command] [--no-confirm]
 
 Options:
   --no-confirm  Answer the 'clean' deletion prompt with yes. Intended for the
-                recreate-then-measure loop, where six containers are removed
+                recreate-then-measure loop, where seven containers are removed
                 in sequence and a baseline is worthless if any of them
                 survives. May appear in any argument position.
 
@@ -57,16 +55,14 @@ Distros:
   fedora    Fedora 44 (podman image export)           -> hardener-test-fedora
   rhel      Rocky Linux 10 (podman image export)      -> hardener-test-rhel
   opensuse  openSUSE Leap 16.0 (podman image export)  -> hardener-test-opensuse
+  gentoo    Gentoo, systemd stage3 (podman export)    -> hardener-test-gentoo
 
 Fixture variants:
   arch-nftables  Arch with ufw left out           -> hardener-test-nftables
                  Same bootstrap as arch. With no ufw and no firewalld,
                  nftables is the only backend the plugin can select, which is
-                 the path none of the six standard fixtures reaches (#47).
-  gentoo         Gentoo, systemd stage3            -> hardener-test-gentoo
-                 (podman image export). The one fixture whose PAM stack
-                 loads pam_passwdqc and not pam_pwquality (#200). No suite
-                 runs on it yet, so it is not one of the six.
+                 a path the arch, debian, ubuntu, fedora, rhel and opensuse
+                 fixtures never reach (#47). gentoo reaches it too.
 
 Commands:
   (none)    Create new test container
@@ -165,9 +161,10 @@ case "$DISTRO" in
         POST_CREATE_NOTE=""
         ;;
     arch-nftables)
-        # The same Arch bootstrap with ufw left out (#47). All six standard
-        # fixtures reach ufw or firewalld, so the plugin's nftables branch and
-        # the differential suite's nftables oracle had nothing to run against.
+        # The same Arch bootstrap with ufw left out (#47). The six standard
+        # fixtures of the time all reached ufw or firewalld, so the plugin's
+        # nftables branch and the differential suite's nftables oracle had
+        # nothing to run against. Gentoo has since joined with nftables alone.
         # With ufw absent and firewalld never installed on Arch, nftables is
         # the only backend `classify_installed` finds, so `detect_backend`
         # selects it whether or not it is active.

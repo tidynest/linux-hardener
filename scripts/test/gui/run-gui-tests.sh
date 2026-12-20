@@ -67,8 +67,7 @@ Web UI GUI Test Orchestrator for Linux Hardener
 Usage: sudo ./scripts/test/gui/run-gui-tests.sh [OPTIONS]
 
 Options:
-  --distro NAME     Run only one distro: any key of CONTAINERS in common.sh,
-                    gentoo included, which the default run leaves out
+  --distro NAME     Run only one distro: any key of CONTAINERS in common.sh
   --parallel        Run distros in parallel instead of serially (~6x speedup)
   --jobs N          Max parallel jobs (with --parallel; default: 5)
   --grep PATTERN    Run only tests whose title matches PATTERN
