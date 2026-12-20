@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**Last Updated**: 2026-08-16
+**Last Updated**: 2026-12-20
 
 Symptom-organised fixes for the most common problems. Installation steps live
 in the [installation guide](installation.md); the per-desktop polkit agent

@@ -1,6 +1,6 @@
 # Documentation index
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20
 
 Map of everything under `docs/`. Root-level files (`README.md`,
 `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`) follow GitHub convention

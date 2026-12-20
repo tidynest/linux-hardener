@@ -281,4 +281,4 @@ cargo update --workspace                     # Refresh only the workspace entrie
 cargo update                                 # Update every dependency in Cargo.lock
 ```
 
-**Last Updated**: 2026-11-18
+**Last Updated**: 2026-12-20

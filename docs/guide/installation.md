@@ -1,6 +1,6 @@
 # Installation Guide
 
-**Last Updated**: 2026-11-20
+**Last Updated**: 2026-12-20
 
 ## Requirements
 
