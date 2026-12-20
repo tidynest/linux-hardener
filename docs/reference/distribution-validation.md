@@ -6,8 +6,9 @@ This document tracks validation testing across supported Linux distributions.
 
 **Last measured full cross-distro validation:** 2026-12-20, on containers
 recreated immediately beforehand, by `release-readiness-root.sh` against
-`hardener 1.10.0 (6851005e)`, the commit the v1.11.0 bump sits on. Earlier
-the same day it read `8c897c2c`, and 2026-08-14 before that. This line read
+`hardener 1.11.1 (dbf67f7b)`, the v1.11.1 tag. Earlier the same day it read
+`6851005e` for v1.11.0 and `8c897c2c` before that, and 2026-08-14 before
+those. This line read
 2026-08-07 until 2026-08-15 while the Summary below already recorded the
 2026-08-14 run, which is the same defect shape as a summary contradicting its
 own table.
@@ -41,6 +42,25 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 ---
 
 ## Summary
+
+### 2026-12-20: the v1.11.1 release run, all seven clean
+
+Measured by `sudo ./scripts/test/release-readiness-root.sh` against
+`hardener 1.11.1 (dbf67f7b 2026-12-20)`, the commit the v1.11.1 tag names,
+from 18:51 to 20:22 CET, with every container recreated before each suite that
+uses one. All six suites ran in one invocation and no row is carried. Every
+count matches the v1.11.0 run below:
+
+- **cross-distribution**, under `--apply --booted`: 159 declared, 157 passed,
+  0 failed, 8 skipped on all seven.
+- **differential**, booted: arch and gentoo 98 of 98 with 10 unaskable, the
+  other five 100 of 100 with 8.
+- **package**, under `--apply`: 30 of 31 on gentoo and 29 of 31 on the other
+  six.
+- **gui**: 187 of 187 on all seven, 44 screenshots each, 3.8 to 4.2 minutes
+  each, on Playwright 1.61.1.
+- **polkit**: 9 of 13 passed, 4 skipped. **rollback**: 30 of 32 unbooted with
+  2 not asked, and 5 of 5 booted.
 
 ### 2026-12-20: the v1.11.0 release run, all seven clean
 
@@ -1358,7 +1378,8 @@ rather than measuring growth:
 | 2026-09-03 | 187 | 6 | superseded, for the console redesign (`feat/gui-console`, bundle stamping `5c5c712b`). The first execution of `T-DASH-12` (the Dashboard area map's eight tiles and the kernel tile's band). **The first sweep found two defects on arch and was then interrupted**: `T-DASH-05` timed out because at the suite's 1280x720 viewport the activity link sat below the fold inside a scroll box the viewport-capped page had squeezed to zero height once the area map made the Dashboard taller than the window, and `T-CONTRAST` on Daywatch read the theme select's visually hidden label at 1.70:1, dark ink on the ink rail. rhel completed on that bundle at 185 of 187 with exactly those two. Both fixed in `c4669a3d` (the Dashboard grows with its content and the main pane scrolls; the label wears `--ink-muted`); the re-run was green on all six in one sweep, 4.8 to 6.7 minutes each, 44 screenshots each, no re-run. Containers were not recreated for this run |
 | 2026-09-02 | 186 | 6 | superseded, for the rollback modal's lifecycle coverage (T-RBM-01..09, `faf0264e`, run at the #179 head with the bundle stamping `ce776d84`). **The first sweep read 185 of 186 on all six distributions**: T-RBM-04 failed everywhere with `window.__releaseRollback is not a function`, because the mock sleeps 150-350 ms before the `hold` arm installs the release function while the Restoring stage renders on the click, so the test called the release inside the sleep. An authoring error, the component behaved; fixed by waiting on the function (`08a59e56`), and the full serial sweep re-ran green on all six, 4.5 to 5.7 minutes each, 44 screenshots each. The eight other T-RBM cases passed first time. Containers were not recreated for this run (created 2026-08-31); the CLI suites were not run |
 | 2026-12-20 | 187 | 7 | superseded, the first with Gentoo in `DISTRO_ORDER`, against `8c897c2c`, every container recreated first by `release-readiness-root.sh`. All seven green in one sweep with no re-run, 4.1 to 4.4 minutes each and 44 screenshots each. The first sweep on Playwright 1.61.1, pinned there because 1.58.2 hangs unpacking its browser under Node 26, which Gentoo and Arch ship, and 1.62 and later refuse Node 18, which Ubuntu 24.04 ships. Gentoo has no prebuilt Chromium and runs on Playwright's own |
-| **2026-12-20** | **187** | **7** | **current**, the v1.11.0 release run against `6851005e`, every container recreated first. All seven green, 3.9 to 4.3 minutes each and 44 screenshots each, on Playwright 1.61.1. Run alone with `--only gui` after the first invocation refused a bundle older than `crates/hardener-types/src` |
+| 2026-12-20 | 187 | 7 | superseded, the v1.11.0 release run against `6851005e`, every container recreated first. All seven green, 3.9 to 4.3 minutes each and 44 screenshots each, on Playwright 1.61.1. Run alone with `--only gui` after the first invocation refused a bundle older than `crates/hardener-types/src` |
+| **2026-12-20** | **187** | **7** | **current**, the v1.11.1 release run against `dbf67f7b`, every container recreated first, in the same invocation as the other five suites. All seven green, 3.8 to 4.2 minutes each and 44 screenshots each, on Playwright 1.61.1. |
 
 The Fedora-only row is kept because it records a rule rather than a result: it
 was deliberately never written into the table, since a six-distribution row
