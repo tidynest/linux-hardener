@@ -1,3 +1,11 @@
+linux-hardener (1.11.1-1) unstable; urgency=medium
+
+  * TODO: the 1.11.1 release notes, mirroring CHANGELOG.md's
+    [1.11.1] section. Fill in before packaging; this is the
+    after-the-tag checklist item.
+
+ -- Eric Jingryd <tidynest@proton.me>  Sun, 20 Dec 2026 17:41:01 +0000
+
 linux-hardener (1.11.0-1) unstable; urgency=medium
 
   * Security: serde_json 1.0.157 for RUSTSEC-2026-0649 and

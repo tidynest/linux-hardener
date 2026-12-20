@@ -552,7 +552,7 @@ this page follows `main`.
 
 ### Releases
 
-**Version**: 1.11.0
+**Version**: 1.11.1
 
 Install a release unless you have a reason not to. Per-release detail is in
 [CHANGELOG.md](CHANGELOG.md), and anything a release fixed that your already

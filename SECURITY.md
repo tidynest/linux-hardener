@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-The current release is **1.11.0**. Only the current release series receives
+The current release is **1.11.1**. Only the current release series receives
 security fixes; there are no backports, so upgrade rather than pin.
 
 | Version           | Supported          | Notes                                                 |
