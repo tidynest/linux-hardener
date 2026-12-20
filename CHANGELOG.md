@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turns automatic updates on. On Arch and openSUSE the automatic updates
   check is a manual item. The findings map to no compliance control yet.
   Exceptions go under `[updates.exceptions]`, keyed by the finding id.
+- **The updates plugin reads Portage on Gentoo.** Gentoo was refused as an
+  unsupported distribution, so all three checks were unchecked. Pending
+  security updates are now the GLSAs that `glsa-check` finds affecting the
+  host, and the age of the package lists is the snapshot time of the Portage
+  tree. `glsa-check` answers "not affected" when it has no advisories to
+  check, so a repository holding none is reported as unchecked and not as
+  clean. Automatic updates are a manual item, because Gentoo ships no
+  unattended upgrade. Only the ID `gentoo` is accepted; derivatives that set
+  their own ID are not. No test suite runs on Gentoo yet.
 - **The PAM plugin manages pam_passwdqc where it replaces pam_pwquality
   (#200).** Gentoo loads pam_passwdqc by default, so the pwquality settings
   were reported as "not loaded" there and neither password policy changed

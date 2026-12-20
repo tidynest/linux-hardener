@@ -1212,8 +1212,9 @@ a root session.
 The `updates-latency` plugin has no directives. It scans and reports, and its
 apply records one skipped change and writes nothing, so `enabled` and
 `exceptions` are the only keys that do anything here. The seven day limit on
-the age of the package lists, and on the age of the last full upgrade on Arch,
-is fixed in the code and cannot be set from a config file.
+the age of the package lists, on the age of the last full upgrade on Arch, and
+on the age of the Portage tree snapshot on Gentoo, is fixed in the code and
+cannot be set from a config file.
 
 A host where nothing installs updates on purpose, because a person or another
 tool does it on a schedule, can record that as an exception:

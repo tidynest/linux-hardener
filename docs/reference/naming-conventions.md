@@ -553,6 +553,7 @@ pub enum DistroFamily {
     RedHat,
     Arch,
     Suse,
+    Gentoo,
 }
 
 pub enum ActionType {
@@ -1218,6 +1219,7 @@ pub enum DistroFamily {
     RedHat,
     Arch,
     Suse,
+    Gentoo,
 }
 
 // Methods (hardener-distro::Distribution):

@@ -829,9 +829,9 @@ file.
 
 | Check | Limit | Severity | Where the value comes from | What the guides say |
 |---|---|---|---|---|
-| `updates_security_pending` | No security update waiting. On Arch, the last full upgrade at most 7 days old | High | Maintainer's decision, 2026-12-19. Arch labels no package as a security update, so the date of the last `pacman -Syu` stands in for a count | Not compared with any guide yet. |
-| `updates_automatic_off` | Something installs security updates without a person | Medium | Maintainer's decision, 2026-12-19 | Not compared with any guide yet. Arch advises against unattended upgrades, which is why the check is a manual item there. |
-| `updates_metadata_stale` | Package lists at most 7 days old (`STALE_AFTER_DAYS`) | Medium | Maintainer's decision, 2026-12-19. The design guessed seven and the figure was confirmed, with no guide behind it | Not compared with any guide yet. |
+| `updates_security_pending` | No security update waiting. On Arch, the last full upgrade at most 7 days old. On Gentoo, no GLSA affecting the host | High | Maintainer's decision, 2026-12-19. Arch labels no package as a security update, so the date of the last `pacman -Syu` stands in for a count | Not compared with any guide yet. |
+| `updates_automatic_off` | Something installs security updates without a person | Medium | Maintainer's decision, 2026-12-19 | Not compared with any guide yet. Arch advises against unattended upgrades and Gentoo ships none, which is why the check is a manual item on both. |
+| `updates_metadata_stale` | Package lists at most 7 days old (`STALE_AFTER_DAYS`). On Gentoo, the Portage tree snapshot | Medium | Maintainer's decision, 2026-12-19. The design guessed seven and the figure was confirmed, with no guide behind it | Not compared with any guide yet. |
 
 None of the three findings carries a compliance mapping.
 
