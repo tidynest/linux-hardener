@@ -496,8 +496,8 @@ See `docs/plans/archive/2026-02-24-gui-cli-parity.md`: all 6 phases complete.
 
 - **11 Crates** (10 core + 1 Tauri app)
 - **9 Security Plugins**: Kernel, SSH, Firewall, PAM, Services, Audit, Permissions, MAC, Patch Latency
-- **2761 Passing Tests** (plus 46 skipped: root-, SSH- or backend-gated), measured
-  2026-12-20 with `cargo nextest run --workspace` at v1.11.0; re-measure before
+- **2763 Passing Tests** (plus 46 skipped: root-, SSH- or backend-gated), measured
+  2026-12-20 with `cargo nextest run --workspace`, one fix after v1.11.0; re-measure before
   quoting it, this number moves most weeks
 - **Multi-Distribution Support**: Debian, Red Hat, Arch, SUSE and Gentoo
   families, seven distributions tested
