@@ -20,13 +20,19 @@ fails even though every other row still cites plenty.
 It cannot check that the named test actually exercises the claim. That is a
 judgement, and it is made at review time; this only catches the mechanical half.
 
+The ledger's mutation narrative and the history of two of its rows moved to an
+archive file on 2026-12-20. The paths cited there are still read and checked for
+existence, so a path cited only in the moved text does not go unchecked. The
+row checks stay on the ledger alone, because the archive claims no coverage.
+
 Usage:
     ./scripts/validate/validate_evidence_ledger.py
 
 Exit codes:
     0: every capability row cites evidence, and every path cited anywhere exists
-    1: the ledger is missing, cites nothing, holds no capability row, holds a row
-       citing nothing, or cites a path that is gone
+    1: the ledger or its archive is missing, the ledger cites nothing, holds no
+       capability row or holds a row citing nothing, or either file cites a path
+       that is gone
 """
 
 import re
@@ -42,6 +48,10 @@ NC = "\033[0m"
 # the baseline readings, the mutation readings) are not, and counting those as
 # coverage would be the same vacuity in a subtler form.
 CLAIM_HEADER = "| Claim | Evidence | Command | Ceiling |"
+
+# Where the ledger's mutation narrative went. Its citations are checked with the
+# ledger's own.
+ARCHIVE = Path("docs/plans/archive/2026-12-20-mutation-testing-2026-08.md")
 
 # A citation: a repo-relative path in backticks, beginning with one of the four
 # prefixes the ledger's own "Adding a row" section requires.
@@ -126,9 +136,15 @@ def main() -> int:
         print("  and the file-wide count stays healthy on other rows' citations.")
         return 1
 
+    archive = root / ARCHIVE
+    if not archive.exists():
+        print(f"{RED}The ledger's archive is missing: {archive}{NC}")
+        return 1
+    refs |= set(REFERENCE.findall(archive.read_text()))
+
     missing = sorted(r for r in refs if not (root / r).exists())
     if missing:
-        print(f"{RED}Evidence referenced by the ledger that no longer exists ({len(missing)}):{NC}")
+        print(f"{RED}Evidence referenced by the ledger or its archive that no longer exists ({len(missing)}):{NC}")
         for m in missing:
             print(f"  - {m}")
         print()
@@ -136,7 +152,7 @@ def main() -> int:
         print("  cover. A missing file means the claim is now unbacked.")
         return 1
 
-    print(f"{GREEN}All {len(refs)} evidence references in the ledger exist, "
+    print(f"{GREEN}All {len(refs)} evidence references in the ledger and its archive exist, "
           f"cited by {len(rows)} capability rows{NC}")
     return 0
 
