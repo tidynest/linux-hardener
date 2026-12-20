@@ -770,6 +770,15 @@ pub struct ScanResult {
     pub scan_skipped: Option<SkipReason>,
 }
 
+impl ScanResult {
+    /// Whether the plugin ran and its scan did not complete. A skip marker
+    /// also carries `scan_success: false`, but its plugin never ran, so it is
+    /// not a failure.
+    pub fn did_not_complete(&self) -> bool {
+        self.scan_skipped.is_none() && !self.scan_success
+    }
+}
+
 /// A single security finding from a scan.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Finding {
