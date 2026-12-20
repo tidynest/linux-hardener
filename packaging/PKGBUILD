@@ -2,7 +2,7 @@
 pkgname=linux-hardener
 pkgver=1.11.1
 pkgrel=1
-pkgdesc="Linux security automation: scanning, hardening, and rollback across 8 domains"
+pkgdesc="Linux security automation: scanning, hardening, and rollback across 9 domains"
 arch=('x86_64')
 url="https://github.com/tidynest/linux-hardener"
 # The binaries embed Noto Sans, Martian Mono and IBM Plex Sans, which are

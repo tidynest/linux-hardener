@@ -1,6 +1,6 @@
 # Upgrading
 
-**Last Updated**: 2026-12-05
+**Last Updated**: 2026-12-20
 
 Some releases fixed defects that a hardened host keeps carrying after the
 upgrade. Installing a newer version repairs the tool, not the system it already
@@ -24,6 +24,8 @@ The full per-release history is in [CHANGELOG.md](../../CHANGELOG.md).
 - [1.5.1 and earlier: the package and the project are renamed](#151-and-earlier-the-package-and-the-project-are-renamed)
 - [1.5.1 and earlier: a remote checkpoint was filed under an account you never named](#151-and-earlier-a-remote-checkpoint-was-filed-under-an-account-you-never-named)
 - [1.10.0 and earlier: password expiry or lockout switched off read as compliant](#1100-and-earlier-password-expiry-or-lockout-switched-off-read-as-compliant)
+- [1.10.0 and earlier: re-applying PAM moves new passwords to yescrypt](#1100-and-earlier-re-applying-pam-moves-new-passwords-to-yescrypt)
+- [1.10.0 and earlier: a new plugin reports pending security updates](#1100-and-earlier-a-new-plugin-reports-pending-security-updates)
 
 ---
 
@@ -143,9 +145,9 @@ sudo cp /usr/etc/login.defs /etc/login.defs
 ```
 
 The tool cannot repair this for you, because an `/etc` file that already exists
-is edited rather than replaced. The scan does point you at it: 1.5.1 added a
-Medium finding naming the keys a short `/etc/login.defs` masks, and current
-`main` asks the same question of all four files rather than only that one.
+is edited rather than replaced. The scan does point you at it: 1.6.0 added a
+Medium finding naming the keys a short `/etc/login.defs` masks, and asks the
+same question of the other three files too.
 
 ### What each version does
 
@@ -153,7 +155,7 @@ Medium finding naming the keys a short `/etc/login.defs` masks, and current
 |---|---|
 | up to 1.5.0 | creates a short `/etc` file, masking the vendor copy. **This is the defect.** |
 | 1.5.1 | refuses the write, so nothing is masked and PAM hardening is declined instead |
-| current `main` | creates the `/etc` copy **from the vendor file** and edits the managed directives into it, so the host is hardened and the vendor settings survive |
+| 1.6.0 and later | creates the `/etc` copy **from the vendor file** and edits the managed directives into it, so the host is hardened and the vendor settings survive |
 
 If you are running 1.5.1 and your openSUSE host reports PAM hardening as
 declined, that is the release behaving as designed rather than a fault.
@@ -412,6 +414,64 @@ matters to you.
 `/etc/login.defs` only supplies defaults for accounts created after it changes.
 Existing accounts keep the ageing recorded in `/etc/shadow`; read it with
 `sudo chage -l <user>`.
+
+---
+
+## 1.10.0 and earlier: re-applying PAM moves new passwords to yescrypt
+
+**Affects** hosts not in FIPS mode whose `/etc/login.defs` sets
+`ENCRYPT_METHOD SHA512` and where every part of the password stack supports
+yescrypt. Other hosts are not moved.
+
+1.11.0 holds new passwords to `YESCRYPT` on such a host. After the upgrade the
+scan reports the move as a Low finding, and the next
+`sudo hardener apply -p pam-hardening` writes `ENCRYPT_METHOD YESCRYPT`.
+
+### Before re-applying: a host held to a DISA STIG
+
+The DISA STIGs require SHA-512. A host configured to a STIG without FIPS mode
+would be moved off it, and a STIG scan run afterwards would fail. The
+`--profile` that selects STIG identifiers in reports does not reach the plugin,
+so record an exception first:
+
+```toml
+[pam.exceptions.ENCRYPT_METHOD]
+value = "SHA512"
+allowed = true
+reason = "DISA STIG requires SHA-512"
+```
+
+The same exception keeps any other host on SHA-512 on purpose. See
+[password hashing](../reference/configuration.md#password-hashing-in-pam).
+
+### What the re-apply does not change
+
+`ENCRYPT_METHOD` decides how a password is hashed when it is next set. A stored
+hash keeps its scheme until then. `pam-stored-password-hashes` counts the
+accounts whose hash uses a weaker scheme than new passwords get. It needs root,
+and it prints a command that lists those accounts on the host itself.
+
+---
+
+## 1.10.0 and earlier: a new plugin reports pending security updates
+
+**Affects** every host. 1.11.0 adds a ninth plugin, `updates-latency`, which
+reports pending security updates as a High finding. It also reports package
+lists older than seven days and a host where nothing installs security updates
+automatically. A host that scanned clean before the upgrade can raise these,
+and `hardener scan --exit-code` then exits 1. The plugin only reports: `apply`
+changes nothing.
+
+If patching is handled elsewhere, turn the plugin off:
+
+```toml
+[global]
+disabled_plugins = ["updates-latency"]
+```
+
+Or accept single findings under `[updates.exceptions]`, keyed by the finding
+id; see the
+[configuration reference](../reference/configuration.md#updates-patch-latency-is-reported-never-changed).
 
 ---
 

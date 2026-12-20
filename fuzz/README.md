@@ -36,7 +36,8 @@ build resolves the toolchain from where it runs. The crate is detached
 from the root workspace on purpose: sanitizer builds have no business
 inheriting the release profile (LTO, strip).
 
-CI runs every target for a 60-second burst on every push (`fuzz-run` job),
+CI runs every target for a 60-second burst on every push and pull
+request to `main` or `master` (`fuzz-run` job),
 so the targets cannot silently rot and the invariants are executed, not
 only compiled. The job accumulates each target's corpus across runs
 through the Actions cache; locally, corpora and crash files are

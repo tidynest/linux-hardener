@@ -17,12 +17,14 @@ on the remote host.
 
 **`--ssh` is refused by the commands that cannot honour it**, exiting 2 before
 any connection is opened and naming themselves in the message. Those are
-`daemon`, `systemd`, `history`, `plugins` and the two checkpoint verbs that
-address a row by id, `show` and `delete`; each acts on the machine you are
-typing on. The daemon runs on this host and writes this host's database,
+`daemon`, `systemd`, `history`, `plugins`, `audit`, `exception`, `scope`, and
+every checkpoint verb except `list` and `create`; each acts on the machine you
+are typing on. The daemon runs on this host and writes this host's database,
 `systemd` manages this host's unit files, `history` reads this host's own scan
-history, `plugins` lists what is compiled into the binary, and the checkpoint
-database is this host's however many hosts it holds rows for. Every release up
+history, `plugins` lists what is compiled into the binary, `audit verify` reads
+this host's audit log, `exception` and `scope` edit this host's configuration
+file, and the checkpoint database is this host's however many hosts it holds
+rows for. Every release up
 to and including 1.5.1 accepted the flag on all of them, connected, said so
 unless `--quiet` had silenced the line, and then acted on this host anyway. Use
 `--host` to select a host within your history, and `hardener --ssh HOST scan` to
@@ -52,7 +54,9 @@ scan a remote.
 Remote hosts authenticate with an SSH key or agent only. There is no password
 code path anywhere in this tool, and the ssh layer it drives is invoked with
 `BatchMode=yes` and no stdin, so a host that will only accept a password fails
-at connect rather than prompting you for one.
+at connect rather than prompting you for one. You can still reach it over a
+connection you opened yourself, with `--ssh-control-path`; see
+[Hosts that ask for a second factor](#hosts-that-ask-for-a-second-factor).
 
 ## Quick Start
 
@@ -78,7 +82,7 @@ hardener --ssh root@server.example.com report --framework cis --report-format pd
 | --ssh-key FILE     | Path to SSH private key                            |    -    |
 | --ssh-timeout SECS | Connection timeout in seconds                      |   30    |
 | --ssh-no-verify    | Skip host key verification (insecure)              |  false  |
-| --ssh-control-path SOCKET | Run over a connection you opened yourself (ControlMaster socket), for a host that asks for a second factor. Needs --ssh; refused by `batch` |    -    |
+| --ssh-control-path SOCKET | Run over a connection you opened yourself (ControlMaster socket), for a host that asks for a password or a second factor. Needs --ssh; refused by `batch` |    -    |
 
 ### Host Format
 
@@ -160,8 +164,9 @@ no password prompt and no environment variable that supplies one. Underneath,
 the ssh master connection is launched with `BatchMode=yes` and its stdin closed,
 which disables every interactive authentication method at the ssh layer itself.
 A host that accepts passwords alone therefore fails at connect, immediately and
-without a prompt, and stays unscannable until you authorise a key in its
-`~/.ssh/authorized_keys`.
+without a prompt. To reach it without authorising a key, open the connection
+yourself, typing the password into `ssh`, and pass its socket with
+`--ssh-control-path`, as in the next section.
 
 ### Hosts that ask for a second factor
 
@@ -233,7 +238,7 @@ apply run on the host itself, which sets `PermitRootLogin no` everywhere the
 block does not reach. Use an address that does not move, a VPN or a jump host,
 rather than a laptop's.
 
-`batch`, the fleet screen and the desktop's remote screen open their own
+`batch` and the desktop's Hosts and Fleet Apply screens open their own
 connections and cannot use a socket yet, so they need the `Match` block.
 
 ## Common Use Cases
@@ -571,6 +576,9 @@ that prints it; read it with ordinary tools:
 sudo tail -n 20 /var/log/linux-hardener/audit.log
 ```
 
+`sudo hardener audit verify` checks that the hash chain still holds and names
+the first line that fails.
+
 **What was found, and when** is the scan history database, which is what the
 history subcommands read:
 
@@ -586,7 +594,7 @@ Current limitations of SSH remote scanning:
 | Limitation                      | Description                                                  |
 |---------------------------------|--------------------------------------------------------------|
 | No jump host support            | Cannot use bastion/jump hosts (yet)                          |
-| No password authentication      | Key or agent only; a password-only host fails at connect     |
+| No password authentication      | The tool never handles a password; a password-only host is reached over your own connection (`--ssh-control-path`), CLI only |
 | Second-factor hosts             | CLI only, over your own connection (`--ssh-control-path`) or a `Match` exemption; `batch` and the desktop need the exemption |
 | ssh config `Port` ignored       | `--port` is always sent and outranks the config file. The port only: a target naming no user has that user **resolved** from your config, through `ssh -G`, and that resolved account is what the checkpoint host key records |
 | Non-root sessions only half elevate | Only file writes go through `sudo`; other commands do not |
@@ -617,4 +625,4 @@ Planned for future releases:
 - Jump host / bastion support
 - Remote checkpoint storage option
 
-**Last Updated**: 2026-12-19
+**Last Updated**: 2026-12-20

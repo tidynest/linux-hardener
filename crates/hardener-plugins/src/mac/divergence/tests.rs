@@ -130,7 +130,7 @@ async fn the_ceiling_row_is_expected_and_names_the_issue() {
         .as_ref()
         .expect("a stated ceiling, not a probe that failed");
     assert!(
-        reason.contains("#18"),
+        reason.contains("#242"),
         "the demotion is only safe while it names the issue that ends it: {reason}"
     );
 }

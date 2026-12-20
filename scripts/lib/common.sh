@@ -105,8 +105,8 @@ declare -A CONTAINERS=(
     [gentoo]="hardener-test-gentoo"
 )
 # Ubuntu sits beside Debian because it takes the Debian family's code path and
-# the same bootstrap. It is the newest entry and no run of any suite against it
-# is dated anywhere: a container existing is not a container that has been run.
+# the same bootstrap. Its runs are dated in docs/reference/distribution-validation.md
+# beside the other distributions'.
 DISTRO_ORDER=(arch debian ubuntu fedora rhel opensuse gentoo)
 
 # =============================================================================

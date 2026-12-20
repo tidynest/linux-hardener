@@ -38,7 +38,7 @@ pub enum FindingCategory { Audit, Authentication, Cryptography, FileSystem, Kern
 pub enum ComplianceFramework { CIS, HIPAA, ISO27001, NIST, PCIDSS, STIG, GDPR, SOC2, NIST800171, FedRAMP }
 
 // Scan/Apply results
-pub struct ScanResult { scan_plugin_id, scan_success, scan_findings, scan_unchecked, scan_duration_us, scan_error }
+pub struct ScanResult { scan_plugin_id, scan_success, scan_findings, scan_unchecked, scan_duration_us, scan_error, scan_skipped }
 pub struct ApplyResult { apply_plugin_id, apply_success, apply_changes, apply_checkpoint_id, apply_error }
 pub struct Finding { finding_id, finding_title, finding_severity, ... }
 pub struct UncheckedCheck { unchecked_check_id, unchecked_title, unchecked_category, unchecked_reason, unchecked_blocker, unchecked_compliance }
@@ -64,14 +64,14 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 | File | Purpose | Key Exports/Functions |
 |------|---------|----------------------|
 | `src/main.rs` | Entry point, command routing | `main()` |
-| `src/cli.rs` | Clap argument definitions | `Cli`, `Command`, `BatchAction`, `CheckpointAction`, `DaemonAction`, `ExceptionAction`, `HistoryAction`, `SystemdAction`, `OutputFormat` |
-| `src/output.rs` | Output formatting utilities | `status()`, `info()`, `error()`, `warning()`, `scan_results()`, `scan_timings()`, `apply_results()`, `plugin_list()`, `checkpoint_list()`, `checkpoint_created()`, `checkpoint_details()`, `rollback_result()`, `validation_reports()` |
+| `src/cli.rs` | Clap argument definitions | `Cli`, `Command`, `BatchAction`, `CheckpointAction`, `DaemonAction`, `ExceptionAction`, `HistoryAction`, `SystemdAction`, `AuditAction`, `ScopeAction`, `GlobalFormat`, `ScanMode`, `SeverityFilter`, `SshRefusal`; re-exports `OutputFormat` from `hardener-compliance` |
+| `src/output.rs` | Output formatting utilities | `status()`, `info()`, `error()`, `warning()`, `scan_results()`, `scan_timings()`, `apply_results()`, `plugin_list()`, `checkpoint_list()`, `checkpoint_created()`, `checkpoint_deleted()`, `checkpoint_repair()`, `checkpoint_details()`, `audit_chain()`, `rollback_result()`, `validation_reports()` |
 | `src/commands/mod.rs` | Command module exports | - |
 | `src/commands/scan.rs` | Scan command implementation | `run()`, `persist_scan_session()` |
 | `src/commands/plugin_filter.rs` | Shared `--plugin` filter resolution, so `scan`, `apply` and `batch` agree on which names are valid and what order they run in. A filter entry naming no plugin is refused rather than dropped, which is what let `apply -p services` harden nothing and exit 0 | `matches()`, `validate()`, `expand()` |
 | `src/commands/apply.rs` | Apply command implementation | `run()` |
 | `src/commands/audit.rs` | `hardener audit verify`: walks the audit log's hash chain without opening a logger, and fails when it does not hold | `verify()` |
-| `src/commands/checkpoint.rs` | Checkpoint management | `list()`, `create()`, `show()`, `delete()`, `rollback()` |
+| `src/commands/checkpoint.rs` | Checkpoint management | `list()`, `create()`, `show()`, `delete()`, `repair()`, `rollback()` |
 | `src/commands/plugins.rs` | List plugins command | `run()` |
 | `src/commands/report.rs` | Compliance report generation | `run()` |
 | `src/commands/report_wizard.rs` | Interactive report wizard | `run()`. Every line it prints goes to stderr, where `dialoguer` puts its prompts; the single `writeln!` to stdout is the report body |
@@ -82,7 +82,7 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 | `src/ssh_config.rs` | SSH connection config helper | `SshConnectionConfig` |
 | `src/commands/state.rs` | Shared state initialisation (DB + signing key paths) | `get_checkpoint_manager()`, `get_audit_logger()`, `effective_user()` |
 | `src/commands/privilege.rs` | Shared privilege probe for mutating commands; asks the executor session (`id -u` / `sudo -n`) so `--ssh` targets gate correctly | `is_privileged()` |
-| `src/commands/exception.rs` | `hardener exception add`/`remove`: pins the value a live scan reports for a keyed finding, then writes or removes the exception table for it via `document`. `add` refuses a key the scan did not itself produce (`pin_from_findings`), so a crafted key over IPC can never reach the file. Also owns the writer every config write in the CLI goes through: `write_atomically` takes a `WriteAudit` and files the entry itself, so a caller cannot write `config.toml` without saying what to log | `AddOptions`, `RemoveOptions`, `WriteAudit`, `pin_from_findings()`, `add()`, `remove()`, `write_atomically()`, `exception_details()`. `add` and `remove` take their `AuditLogger` as a parameter: the no-argument pair they used to have was reached by five tests, which filed real exception entries into the audit log of whoever ran `cargo test` |
+| `src/commands/exception.rs` | `hardener exception add`/`remove`: pins the value a live scan reports for a keyed finding, then writes or removes the exception table for it via `document`. `add` refuses a key the scan did not itself produce (`pin_from_findings`), so a crafted key over IPC can never reach the file. Re-exports the writer every config write in the CLI goes through, `write_atomically` with its `WriteAudit`, from `hardener_core::config_write`, so `scope` still reaches it by way of this module | `AddOptions`, `RemoveOptions`, `pin_from_findings()`, `add()`, `remove()`, `exception_details()`, and re-exports of `WriteAudit` and `write_atomically()`. `add` and `remove` take their `AuditLogger` as a parameter: the no-argument pair they used to have was reached by five tests, which filed real exception entries into the audit log of whoever ran `cargo test` |
 | `src/commands/exception/document.rs` | Pure TOML-text edits of one `[<section>.exceptions."<key>"]` table, `toml_edit`-based so an operator's comments, formatting and unrelated sections survive the write untouched (the reason `save_scheduler_config` at `src-tauri/src/commands/scheduler.rs` already gives). No file IO, no scanning, no clap: those live in `exception.rs`. A freshly created `exceptions` table is marked implicit, so it contributes no empty `[<section>.exceptions]` header of its own | `upsert_exception()`, `remove_exception()` |
 | `src/commands/scope.rs` | `hardener scope exclude`/`include`: writes one `[compliance.not_applicable.<framework>."<control>"]` table through `toml_edit`, for the same reason `exception/document.rs` gives, and files one audit entry beside it. Validation runs before the write, because an exclusion raises a score by leaving its denominator: an unparseable framework id, an empty reason and, where a curated catalogue exists to check against, an unknown control id are all refused first. The verb exists for the audit entry rather than the write, since a hand edit of `config.toml` produces the same table and no record of who raised the score | `run_exclude()`, `run_exclude_to()`, `run_include()`, `run_include_to()`, `unknown_control_refusal()`, `inert_exclusion_advisory()`, `upsert_exclusion()`, `remove_exclusion()` |
 | `src/cli/tests.rs` | Unit tests for `src/cli.rs`, 41 tests of argument parsing | Test-only; `super` resolves to `crate::cli`, so its imports carried across unchanged |
@@ -115,7 +115,7 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 | `src/context.rs` | Execution context | `Context`, `PluginAuditEntry` |
 | `src/plugin_manager.rs` | Plugin orchestration | `PluginManager` |
 | `src/registry.rs` | Plugin registration | `PluginRegistry` |
-| `src/config.rs` | Configuration structs | `HardenerConfig`, `GlobalConfig`, `PluginConfig`, `PolicyException` |
+| `src/config.rs` | Configuration structs | `HardenerConfig`, `GlobalConfig`, `PluginConfig`, `PasswordPolicy`, `PolicyException` |
 | `src/config/scope.rs` | The `[compliance]` schema: controls declared not applicable to this system, so they leave the score's denominator rather than counting against it as `ManualReview`. Holds the review-interval table (twelve months for every framework, sourced per framework in the module header), the expiry arithmetic and the host-targeting predicate. Taking `ComplianceFramework` rather than an id string in `default_review_months` is deliberate: there is no wildcard arm, so an eleventh framework is a compile error instead of a silent default | `ScopeExclusion`, `ComplianceConfig`, `default_review_months()`, `review_deadline()`, `is_valid_on()`, `covers_host()` |
 | `src/config_loader.rs` | Config loading and merging | `ConfigLoader` |
 | `src/testing.rs` | MockPlugin builder for tests | `MockPlugin` |
@@ -124,7 +124,7 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 | `src/executor/local.rs` | Local file/command operations | `LocalExecutor` |
 | `src/executor/ssh.rs` | SSH remote operations | `SshExecutor`, `SshConfig` |
 | `src/inventory.rs` | Shared host-inventory persistence: the one definition of where `~/.config/linux-hardener/hosts.toml` lives, read and written by both the CLI `batch` command and the desktop backend. The `HostsConfig` it moves is defined in `hardener-types`, not here. Writing goes through `config_write`, so a host joining or leaving the fleet is atomic and recorded; the audit descriptor is mandatory because only the caller knows which it was | `default_path()`, `load()`, `save_audited()` |
-| `src/config_write.rs` | The one way this project writes a configuration file, and the one place it decides where this host's audit trail lives. `write_atomically` takes a `WriteAudit` and files the entry itself, so a config write that records nothing does not compile. Behind the `system` feature, since the audit log and the effective user are. Lives here rather than in `hardener-cli` because that crate is a binary and the desktop backend writes configuration too | `WriteAudit`, `write_atomically()`, `write_file_atomically()`, `read_or_empty()`, `effective_user()`, `audit_logger()`, `get_audit_logger()`, `logger_at()` |
+| `src/config_write.rs` | The one way this project writes a configuration file, and the one place it decides where this host's audit trail lives. `write_atomically` takes a `WriteAudit` and files the entry itself, so a config write that records nothing does not compile. Behind the `system` feature, since the audit log and the effective user are. Lives here rather than in `hardener-cli` because that crate is a binary and the desktop backend writes configuration too | `WriteAudit`, `write_atomically()`, `remove_file_audited()`, `read_or_empty()`, `effective_user()`, `audit_logger()`, `audit_log_path()`, `get_audit_logger()`, `logger_at()` |
 | `src/config/tests.rs` | Unit tests for `src/config.rs` | Test-only; `super` resolves to `crate::config` |
 | `src/config/scope/tests.rs` | Unit tests for `src/config/scope.rs`, 20 tests: the review interval over `ComplianceFramework::ALL` rather than over id strings, the expiry arithmetic including the deadline day itself, the four ways a date is missing or unparseable (each of which makes the exclusion invalid rather than perpetual), the host predicate in both directions and case-insensitively, the TOML round trip with and without the section present, and the calendar rules a library swap must keep: a date the calendar lacks is refused, unpadded numbers are accepted as chrono does, and a twelve month addition clamps to the last day of a short month | Test-only; `super` resolves to `crate::config::scope` |
 | `src/config_loader/tests.rs` | Unit tests for `src/config_loader.rs` | Test-only; `super` resolves to `crate::config_loader` |
@@ -168,7 +168,7 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/file_utils.rs` | File utilities | `update_file_atomically()`, `read_config_file()`, `set_config_directive()`, `create_timestamped_backup()` |
 | `src/binary_utils.rs` | Safe binary path resolution (CWE-426 prevention) | `resolve_binary()`, `TRUSTED_PATH` |
 | `src/text.rs` | Shortens text to a column's budget, ellipsis included in the count. Lived twice until 2026-08-25, and the two copies disagreed about whether the marker was charged against the budget, so a parameter named `max_chars` returned `max_chars + 3` in the PDF renderer | `truncate_string()` |
-| `src/executor/mod.rs` | Executor abstraction (trait + types) | `SystemExecutor`, `CommandOutput`, `FileMetadata` |
+| `src/executor/mod.rs` | Executor abstraction (trait + types) | `SystemExecutor`, `CommandOutput`, `FileMetadata`, `host_key_for()`, `host_keys_for()`, `session_host_key()`, `hostname_file_name()`, `session_is_root()` |
 | `src/executor/mock.rs` | Virtual filesystem for unit testing | `MockExecutor` |
 | `src/vendor_config.rs` | Resolves configuration a distribution layers across `/etc` and `/usr/etc`. `/usr/etc` is consulted only on absence positively confirmed at `/etc`, because an `/etc` file that exists but cannot be read is still the file the system obeys, and answering with the vendor copy would report a configuration that is not in force | `ConfigLayer`, `LayeredRead`, `read_layered()`, `vendor_path_for()` |
 | `src/error/tests.rs` | Unit tests for `src/error.rs` | Test-only; `super` resolves to `crate::error` |
@@ -231,10 +231,10 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/services/divergence.rs` | Services | What a service-minimisation rollback left running that its restored unit files do not name (#142). `reload_after_rollback` only runs `systemctl daemon-reload`; it never starts, stops or restarts anything, so a unit `apply` had stopped stays stopped once its files are put back. For each managed unit still installed, reads `systemctl is-enabled`/`is-active`'s printed word directly (never the exit status `is_service_enabled`/`is_service_active` use for the apply path), three-ways classified so a state the probe does not recognise, including the five non-`enabled` states `is-enabled` exits zero for, is Unverifiable rather than a guessed enabled/disabled claim. The reading is available on any booted host, but no container this project can build could force a real divergence: `bluetooth.service`, the one safe candidate, was measured 2026-08-10 to go `failed` rather than `active` when a forced start was attempted, so this probe has never fired against a real one. Marks enabled-but-stopped `divergence_expected` (#152: the reload never starts a unit); not-enabled-but-running stays unmarked. Report-only; writes nothing | `service_divergences()` |
 | `src/permissions/mod.rs` | FileSystem | Critical paths, SUID/SGID, world-writable. Where `/etc` holds nothing at all, `scan` reads the `/usr/etc` copy through `vendor_path_for()` and reports a violating vendor mode as a finding keyed on the `/etc` path, so the id stays `perm--etc-sudoers` while the title names the file in force. The vendor file is never written, so that finding's remediation is an install into `/etc`; `apply` is unchanged and still leaves a path absent from `/etc` alone | `PermissionCheck::VendorOnly`, `check_vendor_layer_permissions()`, `effective_directive()` |
 | `src/audit/mod.rs` | Audit | auditd rules for time, users, permissions |
-| `src/audit/divergence.rs` | Audit | What an audit rollback left the kernel's loaded rule set disagreeing with, on a host where that can be read at all (#142). Loading a kernel audit rule set is host-global, like an LSM policy, and `auditctl` cannot run in any container this project builds, measured twice (booted and unbooted) on 2026-08-10; even where it could, the comparison against a restored rules file is not implemented. Always reports one `Unverifiable` row naming #18, never `Diverged` and never an empty vector. That row is marked `divergence_expected` (#152): a stated ceiling rather than a probe that failed. Reporting only: shells out to `auditctl -l`, which lists the loaded rule set; nothing here loads, deletes or alters a rule | `audit_divergences()` |
+| `src/audit/divergence.rs` | Audit | What an audit rollback left the kernel's loaded rule set disagreeing with, on a host where that can be read at all (#142). Loading a kernel audit rule set is host-global, like an LSM policy, and `auditctl` cannot run in any container this project builds, measured twice (booted and unbooted) on 2026-08-10; even where it could, the comparison against a restored rules file is not implemented. Always reports one `Unverifiable` row naming #242, never `Diverged` and never an empty vector. That row is marked `divergence_expected` (#152): a stated ceiling rather than a probe that failed. Reporting only: shells out to `auditctl -l`, which lists the loaded rule set; nothing here loads, deletes or alters a rule | `audit_divergences()` |
 | `src/audit/never_task.rs` | Audit | The `never` rule on the audit task list as it sits in the files under `/etc/audit/rules.d/` (#204). The scan reads that rule from the kernel; the apply and the dry run read it from disk through this module, so the two cannot disagree about which line is which. Classifies a line as the stock rule Fedora and openSUSE ship or as one somebody customised, surveys every `*.rules` file but the plugin's own, and comments out only the stock line, keeping the original text behind a `#`. `is_never_task_rule()` in `mod.rs` asks the same classifier | `classify_never_task_line()`, `survey_never_task_rules()`, `estimate_never_task()`, `apply_never_task()` |
 | `src/mac/mod.rs` | MAC | SELinux/AppArmor status |
-| `src/mac/divergence.rs` | MAC | What a MAC rollback left enforcing that its restored files do not ask for, on a host where that can be read at all (#142). Loading an LSM policy is host-global, so no container on the development machine can be given MAC enforcement. A detected SELinux or AppArmor system reports one `Unverifiable` row naming #18, never `Diverged`: an empty vector means "everything checkable came back" in this codebase, and this probe has not earned that claim there. That row is marked `divergence_expected` too (#152). A host with no MAC system detected reports nothing at all, the same way `firewall/divergence.rs` treats no firewall backend installed: genuinely nothing installed is not a divergence | `mac_divergences()` |
+| `src/mac/divergence.rs` | MAC | What a MAC rollback left enforcing that its restored files do not ask for, on a host where that can be read at all (#142). Loading an LSM policy is host-global, so no container on the development machine can be given MAC enforcement. A detected SELinux or AppArmor system reports one `Unverifiable` row naming #242, never `Diverged`: an empty vector means "everything checkable came back" in this codebase, and this probe has not earned that claim there. That row is marked `divergence_expected` too (#152). A host with no MAC system detected reports nothing at all, the same way `firewall/divergence.rs` treats no firewall backend installed: genuinely nothing installed is not a divergence | `mac_divergences()` |
 | `src/updates/mod.rs` | Services | Patch latency, scan only. Three checks read from the local package cache through the executor, with no refresh: pending security updates (`apt-get -s upgrade`, `dnf -q -C check-update --security`, `zypper -n --no-refresh -x list-patches`), whether anything installs updates automatically (`apt-config dump` on Debian and Ubuntu, the dnf-automatic timers plus `apply_updates` on Fedora and Rocky, a manual item on Arch, openSUSE and Gentoo), and the age of the package lists against a seven day limit. A zero count from stale lists is reported as unchecked. Arch goes by the last full upgrade in `/var/log/pacman.log` and reports no list age. Gentoo counts the GLSAs `glsa-check -q -t all` lists, only once the repository `portageq` names holds advisories, and dates the tree by its `metadata/timestamp.chk`. `apply` records one skipped change, takes no checkpoint and writes nothing; `coverage()` is empty because no catalogue control is about patching |
 | `src/tests.rs` | Tests | Unit tests for the crate root | Test-only; reached the crate through `crate::` already, so no import changed |
 | `src/reload_tests.rs` | Tests | Unit tests for `reconcile_plugins_after_rollback()` in `src/lib.rs`, against four stub plugins rather than any real plugin's `scan`/`apply`/`validate` | Test-only; reached the crate through `crate::` already, so no import changed |
@@ -300,14 +300,14 @@ const KERNEL_PARAMS: &[KernelParameter] = &[
 | `src/lib.rs` | Module exports | Re-exports |
 | `src/checkpoint.rs` | Checkpoint types | `Checkpoint`, `CheckpointId`, `FileState`; re-exports `RollbackResult`, `FileRestoreResult`, `FileRestoreAction` from `hardener-types` |
 | `src/manager.rs` | Checkpoint operations | `CheckpointManager`, `create_checkpoint_metadata_only()`, `capture_directory_entry()`, `latest_named_for_host()` |
-| `src/audit.rs` | Audit logging | `AuditEntry`, `AuditLogger`, `ActionType` |
+| `src/audit.rs` | Audit logging | `AuditEntry`, `AuditLogger`, `ActionType`, `ActionResult`, `QueryFilter`, `ChainReport`, `ChainBreak`, `ChainBreakReason`, `AuditLogger::verify_chain()` |
 | `src/hash_chain.rs` | Tamper detection | `HashChain` |
 | `src/signing.rs` | Cryptographic signing | `CheckpointSigner` |
 | `src/db.rs` | Database schema | `init_db()` |
 | `src/scan_history.rs` | GUI scan session types | `ScanSessionId`, `ScanStatus`, `ScanSession` |
 | `src/scan_manager.rs` | GUI scan persistence | `ScanHistoryManager` |
-| `src/manager/tests.rs` | Unit tests for `src/manager.rs`, 54 of them | Test-only; `super` resolves to `crate::manager`, so imports carried across unchanged |
-| `src/checkpoint/tests.rs` | Unit tests for `FileState::restore_mode_string`, the mode a rollback hands to `chmod`, 4 of them | Test-only; `super` resolves to `crate::checkpoint`. Added 2026-08-27 to close a hole this crate could not see: narrowing the mask left all 146 of its tests green while every rollback stripped setuid, setgid and sticky |
+| `src/manager/tests.rs` | Unit tests for `src/manager.rs`, 55 of them | Test-only; `super` resolves to `crate::manager`, so imports carried across unchanged |
+| `src/checkpoint/tests.rs` | Unit tests for `FileState::restore_mode_string`, the mode a rollback hands to `chmod`, 5 of them | Test-only; `super` resolves to `crate::checkpoint`. Added 2026-08-27 to close a hole this crate could not see: narrowing the mask left all 146 of its tests green while every rollback stripped setuid, setgid and sticky |
 | `src/hash_chain/tests.rs` | Unit tests for `src/hash_chain.rs` | Test-only; same shape |
 | `src/audit/tests.rs` | Unit tests for `src/audit.rs` | Test-only; same shape. `recover_chain` and `QueryFilter::matches` are private, so `tests/audit_tests.rs` cannot reach them |
 | `src/scan_manager/tests.rs` | Unit tests for `src/scan_manager.rs` | Test-only; same shape. `current_timestamp` is private, so `tests/scan_manager_tests.rs` cannot reach it |
@@ -362,7 +362,7 @@ pub struct FileState {
 | `src/fonts/NotoSans-Bold.ttf` | Embedded font | Bold weight |
 | `src/fonts/LICENSE-noto-sans.txt` | SIL OFL 1.1 text for both Noto Sans weights, which every package installs beside its own licence | Noto Project Authors copyright line |
 | `src/generator/tests.rs` | Unit tests for `src/generator.rs` | Test-only; `super` resolves to `crate::generator`, so its imports carried across unchanged. They call `score` rather than `generate`, being about the scoring rules: `generate` would flatten first and add a stand-in for the plugin that declared their synthetic coverage and produced no result |
-| `src/scan_evidence/tests.rs` | Unit tests for `src/scan_evidence.rs`, 14 tests: the coverage an incomplete scan carries, a disabled plugin not reading as a failed one, a full scan contributing nothing, an absent plugin being reported unassessed, disabled against uncovered, the three blockers, a result from an unknown plugin, both directions of an unenumerable registry, the assessed set being a deduplicated union, a skip marker routing by its reason rather than through the failure arm, a marker for an unregistered plugin standing in for nothing, and a plugin both marked and passed as skipped yielding one stand-in | Test-only; ported from `hardener-plugins/src/scan_outcome/tests.rs` with the flatten. They build their inventory by hand, so the assertions do not move when the real eight plugins change what they declare |
+| `src/scan_evidence/tests.rs` | Unit tests for `src/scan_evidence.rs`, 14 tests: the coverage an incomplete scan carries, a disabled plugin not reading as a failed one, a full scan contributing nothing, an absent plugin being reported unassessed, disabled against uncovered, the three blockers, a result from an unknown plugin, both directions of an unenumerable registry, the assessed set being a deduplicated union, a skip marker routing by its reason rather than through the failure arm, a marker for an unregistered plugin standing in for nothing, and a plugin both marked and passed as skipped yielding one stand-in | Test-only; ported from `hardener-plugins/src/scan_outcome/tests.rs` with the flatten. They build their inventory by hand, so the assertions do not move when the real nine plugins change what they declare |
 | `src/profiles/tests.rs` | Unit tests for `src/profiles.rs` | Test-only; `super` resolves to `crate::profiles` |
 | `src/frameworks/iso27001/tests.rs` | Unit tests for `src/frameworks/iso27001.rs` | Test-only; `super` resolves to `crate::frameworks::iso27001` |
 | `src/output/test_support.rs` | Fixtures shared by the formatter test modules, split out of `src/output/mod.rs` | Test-only; that file *is* the module `output`, so this sits in the directory it already owns and the formatter tests still reach it as `crate::output::test_support` |
@@ -676,7 +676,7 @@ pub async fn invoke_scan(plugin_ids: Vec<String>, config_path: Option<String>) -
 pub async fn invoke_deep_scan(plugin_ids: Vec<String>, config_path: Option<String>) -> Result<Vec<ScanResult>, String>;  // pkexec, privileged
 pub async fn invoke_apply(plugin_ids: Vec<String>, config_path: Option<String>) -> Result<Vec<ApplyResult>, String>;
 pub async fn invoke_apply_dry_run(plugin_ids: Vec<String>, config_path: Option<String>) -> Result<Vec<ValidationReport>, String>;
-pub async fn invoke_rollback(checkpoint_id: String, config_path: Option<String>) -> Result<RollbackResult, String>;
+pub async fn invoke_rollback(checkpoint_id: String) -> Result<RollbackResult, String>;
 
 // Compliance reports
 pub async fn invoke_generate_report(frameworks: Vec<String>) -> Result<Vec<ComplianceReport>, String>;
@@ -703,6 +703,9 @@ pub async fn invoke_remote_scan(plugin_ids: Option<Vec<String>>) -> Result<Vec<S
 
 // Fleet scanning (read-only, multiple inventory hosts)
 pub async fn invoke_fleet_scan(host_names: Vec<String>, adhoc: Vec<String>, plugin_ids: Option<Vec<String>>) -> Result<Vec<FleetHostScan>, String>;
+pub async fn invoke_fleet_apply(hosts: Vec<String>, adhoc: Vec<String>, plugins: Vec<String>, execute: bool) -> Result<Vec<ApplyOutcome>, String>;
+pub async fn invoke_fleet_rollback(hosts: Vec<String>, adhoc: Vec<String>, plugins: Vec<String>, execute: bool) -> Result<Vec<RollbackOutcome>, String>;
+pub async fn invoke_get_host_history(host: String, limit: Option<u32>) -> Result<Vec<HostSessionInfo>, String>;
 
 // Scheduler
 pub async fn invoke_get_scheduler_config() -> Result<SchedulerUiConfig, String>;
@@ -712,6 +715,11 @@ pub async fn invoke_test_notification() -> Result<TestNotificationResult, String
 // Config file picker
 pub async fn invoke_validate_config(path: String) -> Result<ConfigSummary, String>;
 pub async fn invoke_pick_config_file() -> Result<Option<String>, String>;
+
+// Plugins and policy exceptions
+pub async fn invoke_list_plugins() -> Result<Vec<PluginMetadata>, String>;
+pub async fn invoke_add_policy_exception(plugin_id: String, exception_key: String, reason: String, approved_by: Option<String>, ticket: Option<String>, expires: Option<String>) -> Result<WrittenException, String>;
+pub async fn invoke_remove_policy_exception(plugin_id: String, exception_key: String) -> Result<(), String>;
 ```
 
 ---
@@ -828,6 +836,8 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `src-tauri/tauri.conf.json` | Tauri app configuration |
 | `src-tauri/build.rs` | Tauri build script |
 | `crates/hardener-ui/Trunk.toml` | Trunk WASM build configuration |
+| `src-tauri/Cargo.toml` | Desktop crate manifest (`linux-hardener-desktop`) |
+| `src-tauri/capabilities/default.json` | Main-window capability: grants each application command's `allow-*` permission explicitly, ordered by risk tier (SAM-039) |
 | `crates/hardener-ui/index.html` | WASM app entry HTML |
 
 ---
@@ -846,7 +856,7 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | File | Purpose |
 |------|---------|
 | `packaging/assets/linux-hardener.desktop` | XDG desktop entry for the GUI application |
-| `packaging/assets/config.toml.example` | Commented example configuration with all 8 plugin sections |
+| `packaging/assets/config.toml.example` | Commented example configuration with all 9 plugin sections |
 | `packaging/assets/hardener.1` | Unix man page (troff) for the `hardener` CLI |
 | `packaging/assets/com.tidynest.linux-hardener.policy` | Polkit policy for privileged desktop operations |
 
@@ -857,6 +867,9 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | File | Purpose |
 |------|---------|
 | `packaging/PKGBUILD` | AUR (Arch Linux) package build script |
+| `packaging/.SRCINFO` | The metadata the AUR reads in place of the PKGBUILD, checked by `validate_srcinfo.py` |
+| `packaging/docker/Dockerfile` | Two-stage build of a `FROM scratch` image carrying the static musl binary and its licences |
+| `packaging/docker/README.md` | How to build and run the Docker image |
 | `packaging/linux-hardener.spec` | RPM (Fedora/RHEL/openSUSE) spec file |
 | `packaging/debian/control` | Debian package metadata and dependencies |
 | `packaging/debian/rules` | Debian build instructions (debhelper) |
@@ -874,6 +887,23 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `.github/workflows/ci.yml` | GitHub Actions: check, test, clippy, fmt, security audit of both lockfiles, WASM check and lint, desktop check/clippy/test, root-gated integration tests, fuzz build, MSRV, build |
 | `.github/workflows/release.yml` | GitHub Actions: multi-target builds, GitHub releases on tag push |
 | `.github/workflows/advisories.yml` | GitHub Actions, weekly and by hand: `cargo audit` on both lockfiles between pushes |
+| `.github/workflows/codeql.yml` | GitHub Actions: CodeQL static analysis on push and pull request to `main` and weekly on Monday |
+| `.github/codeql/codeql-config.yml` | CodeQL paths: leaves out `crates/hardener-ui` and `src-tauri`, whose macro-heavy glue cannot resolve under build-mode none |
+| `.github/ISSUE_TEMPLATE/baseline-change.yml` | Issue form for proposing a different baseline value, with the source that backs it |
+| `.github/FUNDING.yml` | Sponsor links GitHub shows on the repository page |
+
+---
+
+## Fuzzing
+
+| File | Purpose |
+|------|---------|
+| `fuzz/Cargo.toml` | Detached cargo-fuzz workspace, outside the main workspace |
+| `fuzz/Cargo.lock` | The fuzz workspace's own lockfile, which CI audits separately |
+| `fuzz/rust-toolchain.toml` | Pins nightly for the sanitizer build cargo-fuzz spawns |
+| `fuzz/README.md` | What the targets cover and assert, and how to run them |
+| `fuzz/fuzz_targets/*.rs` | Five targets: `config_directives`, `nftables_include_line`, `pam_stack_parsing`, `ssh_include_resolution` and `vendor_path_for` |
+| `fuzz/tests/invariant_smoke.rs` | Runs the targets' asserted invariants on fixed inputs, without libfuzzer |
 
 ---
 
@@ -884,6 +914,11 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/README.md` | Comprehensive script documentation |
 | `scripts/lib/common.sh` | Shared colours, box-banner helper, `resolve_target_dir`, the distro/container name tables sourced by the test runners and container tooling, and the three binary-identity questions (`workspace_version`, `binary_version_line`, `first_source_newer_than`) that the release-readiness and CLI walk runners both ask before trusting a container's output |
 | `scripts/lib/parallel.sh` | Shared bounded-concurrency job pool for the `--parallel` cross-distro and Web UI GUI test runners |
+| `scripts/lib/sshd-privsep.sh` | Creates sshd's privilege separation directory in an unbooted container, sourced by every suite that reaches sshd there |
+| `scripts/build_identity.rs` | Shared build script: embeds `HARDENER_BUILD_IDENTITY` (git short SHA and build date) in the crates that show it |
+| `scripts/badges/README.md` | How the vendored README badges are rendered and regenerated |
+| `scripts/badges/generate.js`, `package.json` | Renders the badges offline with shields.io's `badge-maker` |
+| `scripts/badges/*.svg` | Logo inputs for the badges: `archlinux.svg`, `linux.svg`, `rust.svg` |
 | `scripts/screenshots/build.py` | Assembles the screenshot harness's `serve/` directory: a copy of the prebuilt `crates/hardener-ui/dist`, plus `gui-tests/tauri-mock.js` injected ahead of the WASM module so `is_tauri_available()` sees a runtime, plus an animation/transition killer so headless virtual time settles on a deterministic frame. Refuses when `dist/` is absent rather than serving an empty directory, since it cannot build the frontend and a missing one otherwise looks like a broken page |
 | `scripts/screenshots/serve.py` | Localhost SPA server on port 8137 for that directory: unknown paths fall back to `index.html`, so the Leptos client-side router resolves `/analysis`, `/fleet-apply` and the rest |
 | `scripts/screenshots/shoot.py` | Captures the seven static routes through `chromium --headless --screenshot`, trimmed to content height. Cannot reach a state behind a click, which is why `capture-docs.js` exists beside it |
@@ -917,13 +952,17 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/validate/validate_unit_state_reads.py` | Unit state read registry: every `systemctl is-enabled` call site declares whether it judges systemd's word or its exit status and why, with the declared answer cross-checked against whether the enclosing function reads `output.success()` |
 | `scripts/validate/validate_test_assertions.py` | Test assertion reachability across the whole tree: every test function must reach an assertion on every path through its body, so a test cannot exit 0 having asserted nothing while still counting towards the suite total. A `match` with every arm asserting, an `if`/`else` chain ending in a bare `else`, and a `for` over a table written at the site (in the header, or bound just above by a non-`mut` `let` or `const`) all satisfy it; an `if` with no `else`, a loop over a `let mut` binding, and a loop over a table declared in another file do not |
 | `scripts/validate/validate_contrast.py` | Colour contrast validator: the static half of contrast checking. Weighs every foreground and background pair `crates/hardener-ui/styles.css` declares together in one rule, across all seven themes, translucent fills included, each `rgba()` composited over every opaque `--bg-*` surface the theme declares and scored on the best of those ratios so that a failure holds whatever the real ancestor turns out to be. `--explain <selector>` prints every theme's figure for one pair instead of validating, and for an alpha background prints the spread from worst surface to best with each named, so a rendered reading from the browser half can be compared against what this file actually computes rather than against a number quoted from prose. Deliberately not every token against every surface. Disjoint from `gui-tests/tests/contrast.spec.js` only for OPAQUE declared fills, which this file weighs alone because they are fully determined on paper; a translucent fill is weighed by both, this one reporting the best surface available and the browser the one that actually painted. The boundary is `browserOwnsPairing` in `gui-tests/tests/contrast-math.js` |
+| `scripts/validate/validate_directory_modes.py` | Directory mode registry: every file that states a mode for the packaged directories agrees with the authority |
+| `scripts/validate/validate_gitignore.py` | Ignore rules: every documented claim that a path is ignored holds, and no file is both tracked and ignored without a reason |
+| `scripts/validate/validate_test_counts.py` | Test counts: the figures the evidence ledger states, held to the tree |
+| `scripts/validate/validate_version_locations.py` | Version sites: every file that states the current version matches `Cargo.toml` |
 | `scripts/validate/update_all_docs.py` | Batch documentation updater |
 | `scripts/release/release.sh` | Automated version bumping and release |
 | `scripts/dev/tauri-dev.sh` | Tauri development launcher |
 | `scripts/test/full-test-suite.sh` | Complete validation suite, 29 sections recording 159 checks on a booted container under `--apply`. `suite_section_sizes` declares what each section records and `require_expected_total` refuses a run of the wrong size |
 | `scripts/test/differential-suite.sh` | Differential harness: applies hardening, then asks `sshd -T`, `chage -l` and `stat -c %a` what the system enforces and compares that against `scan` (`--self-test` runs anywhere) |
 | `scripts/test/run-cross-distro-tests.sh` | Non-interactive cross-distro test orchestrator (`--differential` swaps in the differential suite) |
-| `scripts/test/root-test-suite.sh` | 36 root-level privilege tests |
+| `scripts/test/root-test-suite.sh` | Root-level privilege tests inside a container: 34 results on a read-only run and 37 with `--apply`, counted from its pass, fail and skip calls |
 | `scripts/test/ssh-ignored-suite.sh` | Boots the SSH fixture, reads the `export` line it prints, runs the three `#[ignore]` binaries that gate on `SSH_TEST_HOST` (`ssh_executor_tests`, `ssh_integration_tests`, `batch_ssh_integration`) and stops the machine; the tests gated on `NFTABLES_LIVE_APPLY_HOST` are skipped unless that variable is set, their names read from the test source at run time because they panic without it by design; one test thread per binary, since the tests share one sshd; wants a freshly created container |
 | `scripts/test/manual-verification-test.sh` | Interactive verification tests |
 | `scripts/containers/create-container.sh` | systemd-nspawn test containers for the seven test distributions (`arch`, `debian`, `ubuntu`, `fedora`, `rhel`, `opensuse`, `gentoo`) and the `arch-nftables` fixture |
@@ -935,7 +974,16 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/test/cli-walk/cli-walk-host.sh` | Runs the `unprivileged` tier against this host and refuses every other tier structurally, because `apply` on the development host is the one unrecoverable action available here |
 | `scripts/test/cli-walk/cli-walk-inner.sh` | Runs inside one container as root across the five phases (`pristine`, `mutate`, `applied`, `restore`, `restored`), resolving runtime ids between them from the CLI's own JSON |
 | `scripts/test/cli-walk/cli-walk-container.sh` | Recreates and walks every container in `DISTRO_ORDER` with a bounded job pool, then runs the `ssh` tier last and alone against the booted fixture, and writes the cross-distribution diff pointer |
-| `scripts/test/release-readiness-root.sh` | One root invocation for every suite an unprivileged session cannot start: the polkit matrix, then the cross-distro, differential, packaging and Web UI suites and the rollback readback. All six containers are destroyed and rebuilt before each suite that runs inside one, and the run refuses to start unless the musl binary matches the working tree by version, commit and modification time |
+| `scripts/test/run-all-tests-parallel.sh` | Master runner: unit, cross-distro and Web UI GUI tests in parallel, desktop tests after |
+| `scripts/test/run-package-tests.sh` | Package install runner: install, validate, functional test and uninstall in each nspawn container |
+| `scripts/test/test-package-install.sh` | Runs inside a container for `run-package-tests.sh`: mirrors the PKGBUILD install, then checks layout, modes and function |
+| `scripts/test/test-readiness-summary.sh` | Unprivileged unit test of the release-readiness summary's carry-forward |
+| `scripts/test/polkit/detect-polkit-agent.sh` | Detects the desktop, its polkit agent and whether pkexec can show a dialog |
+| `scripts/test/polkit/test-polkit-matrix.sh` | pkexec and polkit escalation checks across desktop environments |
+| `scripts/test/polkit/test-polkit.sh` | Per-desktop polkit entry point, plus the no-agent error path |
+| `scripts/containers/boot-ssh-test-container.sh` | Boots a test container with networking and sshd for the `#[ignore]` SSH tests |
+| `scripts/containers/nftables-fixture.sh` | Puts a test container into the state where the firewall plugin selects nftables |
+| `scripts/test/release-readiness-root.sh` | One root invocation for every suite an unprivileged session cannot start: the polkit matrix, then the cross-distro, differential, packaging and Web UI suites and the rollback readback. All seven containers are destroyed and rebuilt before each suite that runs inside one, and the run refuses to start unless the musl binary matches the working tree by version, commit and modification time |
 
 ---
 
@@ -964,6 +1012,7 @@ purpose-named directories.
 | `docs/guide/troubleshooting.md` | Symptom-organised fixes (GUI launch, polkit, timer, partial scans) |
 | `docs/guide/ssh-remote-scanning.md` | SSH remote scanning user guide |
 | `docs/guide/desktop-environment-compatibility.md` | Polkit agent matrix per desktop environment |
+| `docs/guide/upgrading.md` | Per-release notices for defects a hardened host keeps after upgrading, with how to check and fix |
 
 ### Example configurations (`docs/examples/`)
 
@@ -985,6 +1034,7 @@ purpose-named directories.
 | `docs/reference/evidence-ledger.md` | Per-capability evidence: what each claim's tests actually ask, the command that reproduces the reading, and the ceiling on what it can show |
 | `docs/reference/coverage-baseline.md` | Measured line coverage per crate and per file, what no test reaches at all, and the limitations of the measurement itself |
 | `docs/reference/what-is-not-proven.md` | The release's stated limits, written for an operator: where this tool may well be correct and nothing has ever checked |
+| `docs/reference/baseline-sources.md` | Every value the plugins check, its comparison and severity, and where it came from |
 
 ### Architecture (`docs/architecture/`)
 
@@ -1016,7 +1066,6 @@ purpose-named directories.
 | `docs/plans/archive/` | Completed or superseded plans and design docs |
 | `docs/security/external-audit-scope.md` | External audit scope (forward-looking) |
 | `docs/security/archive/2026-02-25-internal-audit/` | 2026-02-25 internal audit record (report, tracker, threat model, domain notes) |
-| `docs/archive/` | Historical one-off docs (frontend layout plan, GUI test plans, environment setup notes) |
 | `docs/assets/` | Logo and badge artwork |
 
 ---
@@ -1041,34 +1090,35 @@ evidence ledger records is 2810 and not this table's sum.
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
 | hardener-common | `error.rs`, `file_utils.rs`, `binary_utils.rs`, `text.rs`, `vendor_config.rs`, `executor/mod.rs`, `executor/mock.rs` | `common_types.rs`, `error_tests.rs`, `file_utils_tests.rs`, `common/mod.rs` | 139 |
-| hardener-compliance | `generator.rs`, `profiles.rs`, `frameworks/iso27001.rs`, `output/mod.rs`, and five of `output/`: `text.rs`, `json.rs`, `csv.rs`, `html.rs`, `pdf.rs` | `assessment_honesty.rs`, `config_tests.rs`, `framework_tests.rs`, `report_tests.rs` | 143 |
-| hardener-state | `db.rs`, `hash_chain.rs`, `signing.rs`, `manager.rs`, `checkpoint.rs` | `audit_tests.rs`, `checkpoint_system.rs`, `db_tests.rs`, `scan_manager_tests.rs`, `signing_tests.rs`, `common/mod.rs` || 168 |
+| hardener-compliance | `generator.rs`, `profiles.rs`, `scan_evidence.rs`, `config.rs`, `frameworks/iso27001.rs`, `output/mod.rs`, and five of `output/`: `text.rs`, `json.rs`, `csv.rs`, `html.rs`, `pdf.rs` | `assessment_honesty.rs`, `config_tests.rs`, `framework_tests.rs`, `report_tests.rs` | 143 |
+| hardener-state | `db.rs`, `hash_chain.rs`, `signing.rs`, `manager.rs`, `checkpoint.rs`, `audit.rs`, `scan_manager.rs` | `audit_tests.rs`, `checkpoint_system.rs`, `db_tests.rs`, `scan_manager_tests.rs`, `signing_tests.rs`, `common/mod.rs` | 168 |
 | hardener-distro | `lib.rs` | - | 9 |
 | hardener-scheduler | `config.rs`, `db.rs`, `json_store.rs`, `runner.rs`, `daemon.rs`, `systemd.rs`, `schedule.rs`, `notification/*.rs` | - | 131 |
-| hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and fourteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 359 |
+| hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and fifteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 359 |
 | hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1172 |
-| hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `executor/local.rs`, `executor/ssh.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 251 |
+| hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `context.rs`, `config_write.rs`, `executor/local.rs`, `executor/ssh.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 251 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 90 |
-| hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs` | - | 154 |
+| hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs`, `components/schedule_section.rs` | - | 154 |
 
 ### Executor and Mock Test Files
 
 Added with the executor abstraction in v0.3.0 and grown considerably since;
-counts measured the same way and on the same date as the table above.
+counts measured the same way as the table above, last re-counted on
+2026-12-20. No validator checks this table.
 
 | File | Purpose | Annotations |
 |------|---------|-------------|
 | `hardener-core/tests/inventory_shared_path.rs` | `load`/`save` against the shared inventory path | 3 |
 | `hardener-core/tests/mock_executor_tests.rs` | MockExecutor unit tests | 15 |
-| `hardener-core/tests/ssh_executor_tests.rs` | SshExecutor unit/integration tests | 17 |
-| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 563 |
+| `hardener-core/tests/ssh_executor_tests.rs` | SshExecutor unit/integration tests | 19 |
+| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 576 |
 | `hardener-plugins/tests/ssh_integration_tests.rs` | Plugin SSH integration tests | 14 |
 
 ---
 
 ## GUI Tests (Playwright + Desktop)
 
-**157 Playwright tests target the Web UI across every distro in `DISTRO_ORDER`, green on all six at 157 of 157 on 2026-08-20** against `hardener 1.5.1 (2bc8bd76)`, none failed, none skipped, none flaky, in 2.9 to 4.5 minutes each, one worker and no name filter. The readings behind that figure follow, and this paragraph led with the superseded 114 until 2026-08-16. The suite was previously green on all six on 2026-08-08, 114 of 114 each, in 1.7 to 2.4 minutes against the 600 s ceiling the whole investigation began with the suite exceeding. That reading replaces a 113 figure from 2026-06-29 which had gone stale in both directions: the suite had been rewritten, and it failed on all six on 2026-08-07 for reasons that were environmental rather than about the interface. Those are recorded in [distribution-validation.md](distribution-validation.md#gui-test-suite-2026-08-08) and in issue #48. **The 114 figure is itself now stale.** `gui-tests/tests/settings.spec.js` (T-SET-01..08, 8 tests) and the `gui-tests/output-dir.js` helper landed later, in `dddb7651`, and `hardening.spec.js` gained its `T-DIVG-*` divergence tests (`3b3dc293`) after the 2026-08-08 reading as well. `npx playwright test --list` reports **157 tests in 11 files**, which is the count the 2026-08-20 run executed; it supersedes the 156 of 2026-08-18, the 154 of 2026-08-16, the 114-of-114 result above and the 152-of-152 reading of 2026-08-15. The one added since is `T-DASH-11`, on the excluded annotation; the two before it were `T-FLEET-10` and `T-SCHED-07`, written on 2026-08-18 and run for the first time the same day. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 29 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings: unlike the 157, **no dated run of any of them is recorded anywhere in this repository**. They read 95 and 21 until 2026-08-16, and nothing had ever checked them. The `tauri-ux-test.sh` row in the table below read 49 until 2026-08-16, contradicting the 43 here and the 89 both figures sum to: that correction reached this paragraph and not the row.
+**187 Playwright tests in 12 files target the Web UI across every distro in `DISTRO_ORDER`, green on all seven at 187 of 187 on 2026-12-20**, the v1.11.1 release run. [distribution-validation.md](distribution-validation.md) keeps that reading current; what follows here is dated history. On 2026-08-20 the suite was green on all six at 157 of 157 against `hardener 1.5.1 (2bc8bd76)`, none failed, none skipped, none flaky, in 2.9 to 4.5 minutes each, one worker and no name filter. The readings behind that figure follow, and this paragraph led with the superseded 114 until 2026-08-16. The suite was previously green on all six on 2026-08-08, 114 of 114 each, in 1.7 to 2.4 minutes against the 600 s ceiling the whole investigation began with the suite exceeding. That reading replaces a 113 figure from 2026-06-29 which had gone stale in both directions: the suite had been rewritten, and it failed on all six on 2026-08-07 for reasons that were environmental rather than about the interface. Those are recorded in [distribution-validation.md](distribution-validation.md#gui-test-suite-2026-08-08) and in issue #48. **The 114 figure is itself now stale.** `gui-tests/tests/settings.spec.js` (T-SET-01..08, 8 tests) and the `gui-tests/output-dir.js` helper landed later, in `dddb7651`, and `hardening.spec.js` gained its `T-DIVG-*` divergence tests (`3b3dc293`) after the 2026-08-08 reading as well. `npx playwright test --list` reports **157 tests in 11 files**, which is the count the 2026-08-20 run executed; it supersedes the 156 of 2026-08-18, the 154 of 2026-08-16, the 114-of-114 result above and the 152-of-152 reading of 2026-08-15. The one added since is `T-DASH-11`, on the excluded annotation; the two before it were `T-FLEET-10` and `T-SCHED-07`, written on 2026-08-18 and run for the first time the same day. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings: unlike the 157, **no dated run of any of them is recorded anywhere in this repository**. They read 95 and 21 until 2026-08-16, and nothing had ever checked them. The `tauri-ux-test.sh` row in the table below read 49 until 2026-08-16, contradicting the 43 here and the 89 both figures sum to: that correction reached this paragraph and not the row.
 
 **The per-file rows in the table below no longer sum to the measured total.** Adding the id ranges each row states, with `themes.spec.js`'s 35 generated screenshots and `T-DIVG-03`'s two widths counted, gave 149 against the 154 of 2026-08-16 and gives 151 against the 156 of 2026-08-18. The 154 is the measured figure and the rows are hand-written, so it is the rows that have drifted, not the total. **Which rows is not recorded here because it was not measured**: re-derive them from `npx playwright test --list` rather than by arithmetic.
 
@@ -1080,7 +1130,7 @@ counts measured the same way and on the same date as the table above.
 | `gui-tests/playwright.config.js` | Playwright configuration (base URL, browser, timeouts) |
 | `gui-tests/tauri-mock.js` | Tauri IPC mock (`window.__TAURI__`) covering all IPC commands |
 | `gui-tests/spa-server.py` | SPA-aware HTTP server (port 8787, client-side routing) |
-| `gui-tests/run-tests.mjs` | Node.js Playwright test orchestrator (29 checks: keyboard nav, themes, ARIA, clipboard, TabBar). Runs headed against a live dev server on `127.0.0.1:1420`, so it is not part of the container suite and no dated run of it is recorded |
+| `gui-tests/run-tests.mjs` | Node.js Playwright test orchestrator (28 checks: keyboard nav, themes, ARIA, clipboard, TabBar). Runs headed against a live dev server on `127.0.0.1:1420`, so it is not part of the container suite and no dated run of it is recorded |
 | `scripts/test/gui/tauri-functional-test.sh` | Hyprland-based functional tests (46 tests: scan, apply, checkpoints, scheduler, remote, themes) |
 | `scripts/test/gui/tauri-ux-test.sh` | Hyprland-based UX tests (43 tests: keyboard nav, tab bars, detail panels, fullscreen, skip link) |
 | `gui-tests/debug-tabs.mjs` | Tab system debugging helper |

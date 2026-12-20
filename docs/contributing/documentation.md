@@ -5,10 +5,11 @@ Commands for validating and auto-updating project documentation.
 `scripts/validate/` holds the master runner `validate_all.py`, the auto-updater
 `update_all_docs.py`, the validators `validate_all.py` runs, and
 `validate_naming.py`, which is standalone and is what a hand-installed
-pre-commit hook runs, if there is one. The one check that is not Python lives
-elsewhere: version consistency is `scripts/release/release.sh --verify`, which
-`validate_all.py` shells out to, and it is why the run reports one more check
-than there are Python validators.
+pre-commit hook runs, if there is one. Two checks are shell scripts that live
+elsewhere: version consistency is `scripts/release/release.sh --verify`, and the
+readiness tooling check is `scripts/test/test-readiness-summary.sh`.
+`validate_all.py` shells out to both, which is why the run reports two more
+checks than there are Python validators.
 
 **No count is written here on purpose.** The figures read "twenty-three Python
 scripts, twenty validators, twenty-one checks" from 2026-08-08 until 2026-08-18,
@@ -46,7 +47,7 @@ Runs the individual validators listed below in sequence (all except the standalo
 ./scripts/validate/validate_all.py --quick
 ```
 
-Skips the slower validators (`validate_cli_docs.py` and `validate_compliance_docs.py`). Suitable for pre-commit checks where speed matters.
+Skips the five slower validators (`validate_cli_docs.py`, `validate_compliance_docs.py`, `validate_cross_document_facts.py`, `validate_contrast.py` and `validate_version_locations.py`). Suitable for pre-commit checks where speed matters.
 
 ### Auto-fix mode
 
@@ -138,10 +139,13 @@ parsed out of `metadata()` but nothing compares them either.
 ./scripts/validate/validate_tauri_docs.py
 ```
 
-Verifies that every `#[tauri::command]` function in `src-tauri/src/commands.rs`
-is documented in `docs/reference/file-map.md` with a matching signature, and that
+Verifies that every `#[tauri::command]` function in the `src-tauri/src/commands/`
+tree is documented in `docs/reference/file-map.md` with a matching signature, and that
 every `invoke_command()` call in `crates/hardener-ui/src/tauri_bindings.rs` names
-a command that actually exists.
+a command that actually exists. It also checks that every command is registered
+in the places that must know it: `generate_handler!` in `src-tauri/src/main.rs`,
+`COMMANDS` in `src-tauri/build.rs` and an `allow-<command>` grant in
+`src-tauri/capabilities/default.json`. Without the last, Tauri denies the call.
 
 ### Last Updated dates
 
@@ -425,6 +429,20 @@ pinned, which are the ones that have drifted. And the tests badge has no
 authority: its `+` makes it a floor rather than a count, and pinning it to a
 measured figure would make this gate depend on a full workspace test run.
 
+### README limitations
+
+```bash
+python3 scripts/validate/validate_readme_claims.py
+```
+
+Holds each bullet of README.md's "Known limitations" against the code that
+would make it false. A limitation is a claim of absence, and absence leaves no
+structure for the other validators to read: one bullet said `scan --format
+json` did not serialise per-plugin success for a month after the renderer
+learned the field. Each machine-checked predicate reads the code that produces
+the behaviour, and a bullet no parser can reach is registered as a judgement,
+so the summary counts it rather than skipping it.
+
 ### Policy exception sites
 
 ```bash
@@ -477,8 +495,8 @@ on whatever the prose still carries. Both of those gutting edits now die by name
 as does emptying one row's Evidence cell while its claim stays.
 
 The floor is derived from the document rather than written into the validator, so
-adding a row raises it with no edit here, and amending a citation as Phase 3 will
-have to leaves it alone. What it cannot check is whether the named test exercises
+adding a row raises it with no edit here, and amending a citation, as Phase 3
+did, leaves it alone. What it cannot check is whether the named test exercises
 the claim beside it; that judgement is made at review time, and this catches only
 the mechanical half.
 
@@ -580,6 +598,18 @@ the exact drift that happened. Where `makepkg` is absent that is reported as a
 reduced run rather than a pass, because a check that quietly skips itself
 off-platform is a control that cannot fail.
 
+### Directory modes
+
+```bash
+python3 scripts/validate/validate_directory_modes.py
+```
+
+Checks that every file stating a mode for the packaged directories agrees with
+`packaging/PKGBUILD`, and fails a tracked file that states one without being
+registered. When `/var/lib/linux-hardener` moved from 0755 to 0700, the
+packaging test that installs the directory and asserts its mode kept passing on
+the old value, because it took both from the same file.
+
 ### CHANGELOG headings
 
 ```bash
@@ -623,7 +653,7 @@ A link to a missing file is the obvious half. The half this exists for is
 invisible to the maintainer by construction: a link whose target sits on their
 disk but is gitignored. It opens in their editor, on every check they think to
 run, and 404s for everyone who clones. It had happened twice, both times into
-`docs/archive/`, which `.gitignore` lists file by file under the heading
+`docs/archive/`, which `.gitignore` ignores as a whole directory under the heading
 "Internal development documents (not for public repositories)".
 
 Relative targets are resolved against the linking file's own directory rather
@@ -769,7 +799,7 @@ Checks that every file stating the **current** version agrees with `Cargo.toml`,
 and fails any tracked file carrying a current-version marker that is not
 registered.
 
-`release.sh --verify` reads four such files; this reads thirteen. Historical
+`release.sh --verify` reads seven such files; this reads thirteen. Historical
 mentions, changelog headings and older debian stanzas are silent by design,
 since they are supposed to keep saying what they say after a bump. It overlaps
 Doc sync targets above and does not replace it: that check asks whether the
@@ -827,6 +857,19 @@ Dated readings are exempt on purpose, and that exemption is why the list cannot
 simply be widened to the whole corpus: a reading naming its own commit is
 supposed to keep saying what it says.
 
+### Readiness tooling
+
+```bash
+bash scripts/test/test-readiness-summary.sh
+```
+
+The second shell check `validate_all.py` runs, unprivileged and in about a
+second. It covers two properties of the root-only readiness batch in
+`scripts/test/release-readiness-root.sh`: a row a `--only` run did not exercise
+is carried from the previous summary and marked, but a carried PASS never counts
+toward the exit code, and every suite log names the binary it exercised. It
+extracts the functions it tests from the real script rather than copying them.
+
 ### Version consistency
 
 ```bash
@@ -834,9 +877,10 @@ supposed to keep saying what it says.
 ```
 
 Compares the workspace version in `Cargo.toml` against
-`docs/architecture/architecture.md`, `packaging/assets/hardener.1` and
-`src-tauri/tauri.conf.json`, and against nothing else: the packaging versions
-(`PKGBUILD`, the RPM spec, `debian/changelog`) are outside its reach. Also
+`docs/architecture/architecture.md`, `packaging/assets/hardener.1`,
+`src-tauri/tauri.conf.json`, the RPM spec, `packaging/debian/changelog` and the
+`**Current Version**` line of `docs/NEXT.md`. `PKGBUILD` and `.SRCINFO` are
+outside its reach on purpose, because they track the published AUR package. Also
 invoked by `validate_all.py`, as its first entry.
 
 **Last Updated**: 2026-12-20

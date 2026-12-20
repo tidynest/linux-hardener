@@ -339,8 +339,8 @@ require_suite_tables() {
 # five per-distribution logs of the 2026-08-01 --apply --booted run, section by
 # section, and all five distributions agreed on every section. The unbooted 12B
 # row and the two non-container rows are read off the code and have never been
-# measured, which is said out loud rather than left for somebody to assume. So is
-# section 5A's two, added 2026-08-21 and not yet met by a container: it records
+# measured, which is said out loud rather than left for somebody to assume.
+# Section 5A's two, added 2026-08-21, met a container on 2026-08-22. It records
 # the same pair on every distribution by construction, one heading per arm, which
 # is why no column here varies with the profile.
 suite_section_sizes() {
@@ -389,9 +389,8 @@ suite_section_sizes() {
 
     if [[ "$apply" == "true" ]]; then
         # Six per plugin over three plugins, where it was three per plugin. The
-        # nine that existed were measured on five hosts; the eighteen are
-        # derived from the section as it now stands and have not yet met a
-        # container.
+        # nine that existed were measured on five hosts, and the eighteen on
+        # all seven on 2026-12-20.
         printf '%s\n' "23 per-plugin lifecycle|18"
     fi
 
@@ -1052,7 +1051,7 @@ test_audit_rollback_restores() {
 
     if [[ ! -d "$audit_tree" ]]; then
         log_fail "Audit rollback: $audit_tree is absent, so no audit package is installed here"
-        log_info "  create-container.sh installs it on all six images, so a missing tree is a broken image"
+        log_info "  create-container.sh installs it on all seven images, so a missing tree is a broken image"
         log_info "  and not a host this check does not apply to"
         return
     fi
@@ -1334,7 +1333,7 @@ test_services_rollback_restores() {
 
     if ! systemctl list-unit-files "$unit_file" 2>/dev/null | grep -q "$unit_file"; then
         log_fail "Services rollback: $unit_file is not installed, so the plugin manages nothing here"
-        log_info "  create-container.sh installs bluez on all six images, so a missing unit"
+        log_info "  create-container.sh installs bluez on all seven images, so a missing unit"
         log_info "  is a broken image and not a host this check does not apply to"
         return
     fi
@@ -2469,11 +2468,11 @@ LISTING
 
     # The size of a run. 140 was counted off the five per-distribution logs of
     # the 2026-08-01 --apply --booted run, section by section, and all five
-    # agreed on every section; section 23 then grew by nine, which is derived
-    # rather than measured and has not yet met a container. The unbooted figure
-    # is derived too, which is said here so nobody reads it as evidence. So are
-    # the six the three added frameworks bring, three in section 5 and three in
-    # section 7: derived, and unmet by a container.
+    # agreed on every section. Section 23 then grew by nine, and the three added
+    # frameworks brought six, three in section 5 and three in section 7. Both
+    # were measured on all six at 5652bb45 on 2026-08-19, and the 159 they make
+    # with 5A on all seven on 2026-12-20. The unbooted figure is derived, which
+    # is said here so nobody reads it as evidence.
     #
     # The read-only figure is no longer among them. On 2026-08-22 a
     # `run-cross-distro-tests.sh` sweep with no --apply declared 117 and passed

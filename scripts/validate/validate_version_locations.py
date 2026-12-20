@@ -7,7 +7,7 @@ Exit codes:
 
 Why this exists
 ---------------
-`release.sh --verify` reads four files. Thirteen are registered here, and
+`release.sh --verify` reads six files. Thirteen are registered here, and
 fifty-three tracked files contain the version string. The gap is not
 theoretical:
 `docs/contributing/releasing.md` documents which sites are automatic and which
@@ -182,7 +182,7 @@ def check(root: Path) -> int:
         for e in errors:
             print(f"  {RED}✗{NC} {e}")
         print(
-            f"\n{YELLOW}release.sh --verify reads four of these. This reads "
+            f"\n{YELLOW}release.sh --verify reads six of these. This reads "
             f"all {len(SITES)}.{NC}"
         )
         return 1

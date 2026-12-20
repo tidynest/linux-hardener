@@ -12,7 +12,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 - Checkpoint/rollback functionality for safe changes
 - Compliance framework mapping (CIS, NIST, STIG, HIPAA, PCI-DSS, GDPR, ISO 27001:2022, SOC 2, NIST SP 800-171, FedRAMP)
 - Multiple interfaces: CLI, GUI (Tauri/Leptos), and programmatic APIs
-- Cryptographically signed audit logs and tamper-evident state management
+- Hash-chained audit log, checked by `hardener audit verify`, and Ed25519-signed checkpoints
 
 ---
 
@@ -33,6 +33,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 │   └─ Exception     │   └─ Scheduler       │                     │
 │   └─ History       │   └─ Settings        │                     │
 │   └─ Plugins       │                      │                     │
+│   └─ Audit         │                      │                     │
 │   └─ Daemon        │                      │                     │
 │   └─ Systemd       │                      │                     │
 └────────────────────┴──────────────────────┴─────────────────────┘
@@ -45,7 +46,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 │  ├─ HardeningPlugin trait (universal plugin interface)          │
 │  ├─ PluginRegistry (central plugin registry)                    │
 │  ├─ PluginManager (orchestration, dependency resolution)        │
-│  ├─ Context (execution context, system info, audit logging)     │
+│  ├─ Context (executor, checkpoint manager, audit logger)        │
 │  └─ Finding/ScanResult/ApplyResult types                        │
 └─────────────────────────────────────────────────────────────────┘
                               │
@@ -81,7 +82,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 │                         │     │ └─ Layered /etc + /usr/etc      │
 │                         │     │ hardener-distro                 │
 │                         │     │ ├─ Distribution detection       │
-│                         │     │ └─ Package managers             │
+│                         │     │ └─ DistroFamily mapping         │
 │                         │     │                                 │
 │                         │     │ hardener-compliance             │
 │                         │     │ ├─ Framework implementations    │
@@ -125,7 +126,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 
 | Crate | Purpose | Key Exports |
 |-------|---------|-------------|
-| `hardener-types` | WASM-compatible shared types (5 source files: `lib.rs`, `config_picker.rs`, `remote.rs`, `scheduler.rs`, `checkpoint.rs`; plus three `tests.rs` split out under issue #49) | `PluginId`, `Severity`, `Finding`, `ScanResult`, `UncheckedCheck`, `ApplyResult`, `ComplianceReport`, `RollbackResult`, `ValidationReport`, `ConfigSummary`, `RemoteHostProfile`, `RemoteConnectionStatus`, `RemoteConnectionInfo`, `HostsConfig`, `SchedulerUiConfig`, `NotificationUiConfig`, `TestNotificationResult`, `FleetHostScan`, `FleetHostStatus`, `SeverityTallies` |
+| `hardener-types` | WASM-compatible shared types (6 source files: `lib.rs`, `config_picker.rs`, `remote.rs`, `scheduler.rs`, `checkpoint.rs`, `time.rs`; plus four `tests.rs` files, following the split begun under issue #49) | `PluginId`, `Severity`, `Finding`, `ScanResult`, `UncheckedCheck`, `ApplyResult`, `ComplianceReport`, `RollbackResult`, `ValidationReport`, `ConfigSummary`, `RemoteHostProfile`, `RemoteConnectionStatus`, `RemoteConnectionInfo`, `HostsConfig`, `SchedulerUiConfig`, `NotificationUiConfig`, `TestNotificationResult`, `FleetHostScan`, `FleetHostStatus`, `SeverityTallies` |
 | `hardener-core` | Plugin framework, execution context, config | `HardeningPlugin`, `Context`, `PluginManager`, `HardenerConfig`, `ConfigLoader`, `LocalExecutor`, `SshExecutor` (re-exports `SystemExecutor` from hardener-common) |
 | `hardener-common` | Shared utilities, error types, executor abstraction, layered `/etc` + `/usr/etc` configuration resolution | `HardeningError`, `SystemExecutor`, `FileMetadata`, `CommandOutput`, `MockExecutor`, `ConfigLayer`, `LayeredRead`, `read_layered()`, `vendor_path_for()`, file utilities (re-exports types from hardener-types) |
 | `hardener-plugins` | 9 security plugin implementations | All plugin structs |
@@ -230,7 +231,11 @@ The GUI needs to display checkpoints created by both user-run and privileged (pk
 │   - ~/.local/share/linux-hardener/checkpoints.db (user database)       │
 │   - /var/lib/linux-hardener/checkpoints.db (system database)           │
 │                                                                        │
-│ Results are merged, deduplicated by ID, sorted by timestamp descending │
+│ Results are merged and deduplicated by ID, narrowed to this host's     │
+│ checkpoints (restorable_here), then sorted by timestamp descending.    │
+│ The CheckpointList it returns also says when the system database       │
+│ could not be read (system_unreadable) and how many rows belong to      │
+│ other hosts (other_host_count)                                         │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -244,29 +249,36 @@ The GUI needs to display checkpoints created by both user-run and privileged (pk
 
 Without dual-database reading, checkpoints created via `pkexec` would be invisible to the GUI.
 
-**Implementation** (`src-tauri/src/commands.rs`):
+**Implementation** (the path helpers in `src-tauri/src/commands/mod.rs`, the
+command in `src-tauri/src/commands/checkpoint.rs`):
 
 ```rust
-fn get_user_db_path() -> PathBuf {
+// commands/mod.rs
+fn get_user_db_path() -> std::path::PathBuf {
     dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("linux-hardener/checkpoints.db")
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("linux-hardener")
+        .join("checkpoints.db")
 }
 
-fn get_system_db_path() -> PathBuf {
-    PathBuf::from("/var/lib/linux-hardener/checkpoints.db")
+fn get_system_db_path() -> std::path::PathBuf {
+    std::path::PathBuf::from("/var/lib/linux-hardener/checkpoints.db")
 }
 
-pub async fn get_checkpoints() -> Result<Vec<CheckpointInfo>, String> {
+// commands/checkpoint.rs
+pub async fn get_checkpoints() -> Result<CheckpointList, String> {
     let mut entries: Vec<(Checkpoint, CheckpointManager)> = Vec::new();
-    // Each database is opened through create_checkpoint_manager, so a
-    // checkpoint is carried with the manager that can verify its signature.
-    // Read from user database
-    // ... push every checkpoint list_checkpoints() returns
-    // Read from system database, deduplicating on checkpoint_id
-    // ... push only ids the user database did not already supply
-    entries.sort_by_key(|(cp, _)| std::cmp::Reverse(cp.checkpoint_timestamp));
-    // ... map each entry to CheckpointInfo
+    // collect_checkpoints opens each database through create_checkpoint_manager,
+    // so a checkpoint is carried with the manager that can verify its
+    // signature, and it skips an id an earlier database already supplied.
+    collect_checkpoints(&get_user_db_path(), &mut entries).await;
+    let system_unreadable = collect_checkpoints(&get_system_db_path(), &mut entries).await
+        == DatabaseReach::Unreadable;
+    // Only this host's checkpoints: a rollback here could restore no other.
+    let (entries, other_host_count) =
+        restorable_here(entries, &host_key_for(&LocalExecutor::new()));
+    // ... sort newest first, verify each signature, map to CheckpointInfo
+    Ok(CheckpointList { checkpoints, system_unreadable, other_host_count })
 }
 ```
 
@@ -343,6 +355,7 @@ pub trait HardeningPlugin: Send + Sync {
     async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult>;
     fn reloads_for_path(&self, path: &Path) -> bool { false }
     async fn reload_after_rollback(&self, ctx: &Context, removed: &[PathBuf]) -> Result<Option<String>> { Ok(None) }
+    async fn divergences_after_rollback(&self, ctx: &Context, restored: &[PathBuf]) -> Vec<RollbackDivergence>;
     async fn validate(&self, ctx: &Context, config: &PluginConfig) -> Result<ValidationReport>;
 }
 ```
@@ -415,9 +428,11 @@ Abstraction for different firewall systems:
 pub trait FirewallBackend: Send + Sync {
     fn backend_name(&self) -> &str;
     fn systemd_unit(&self) -> &'static str;
+    async fn checkpoint_paths(&self, ctx: &Context) -> Result<Vec<String>>;
     async fn detect(&self, ctx: &Context) -> Result<bool>;
     async fn is_enabled(&self, ctx: &Context) -> Result<()>;
     async fn enable(&self, ctx: &Context) -> Result<()>;
+    async fn reload(&self, ctx: &Context) -> Result<()>;
     async fn apply_rules(&self, ctx: &Context, rules: &[Rule]) -> Result<Vec<Change>>;
     fn get_default_rules(&self) -> Vec<Rule>;
 }
@@ -433,11 +448,11 @@ pub trait FirewallBackend: Send + Sync {
 | `FirewallHardeningPlugin` | Network | Firewall enabled, and four baseline rules on a drop policy |
 | `KernelHardeningPlugin` | Kernel | 18 sysctls: ASLR, kernel pointer and log restrictions, ptrace scope, link protection, core dumps and IPv4 network settings |
 | `MacHardeningPlugin` | Kernel | SELinux/AppArmor status |
-| `PamHardeningPlugin` | Authentication | Password quality, lockout, reuse and ageing |
+| `PamHardeningPlugin` | Authentication | Password quality, lockout, reuse and ageing, and the hashing of new passwords. Writes pam_passwdqc's file where that module stands in for pam_pwquality |
 | `PermissionsHardeningPlugin` | FileSystem | Modes of 9 critical paths. Ownership and SUID/SGID binaries are not checked |
 | `ServicesHardeningPlugin` | Services | Five services a typical server does not need |
 | `SshHardeningPlugin` | Network | 8 sshd directives and 3 algorithm allow-lists |
-| `UpdatesLatencyPlugin` | Services | Pending security updates, the age of the package lists and whether automatic updates are on. Reports only |
+| `UpdatesLatencyPlugin` | Services | Pending security updates (on Gentoo, the GLSAs `glsa-check` finds affecting the host), the age of the package lists and whether automatic updates are on. Reports only |
 
 Every value these plugins check, with its comparison, severity and where it
 came from, is listed in
@@ -512,9 +527,10 @@ it is not the key's to narrow. Describing it as the key's own directory is what
 once licensed narrowing it to 0700, which left every unprivileged run unable to
 read the system config at all;
 unprivileged runs keep everything in the user data directory, where there is no
-privilege boundary to enforce that separation. `resolve_paths` and
-`audit_logger` in `hardener-cli/src/commands/state.rs` are the single place
-that decides.
+privilege boundary to enforce that separation. `resolve_paths` in
+`hardener-cli/src/commands/state.rs` decides the database and key paths, and
+`audit_log_dir` in `hardener-core/src/config_write.rs`, behind `audit_logger`
+and `audit_log_path`, decides the audit log's.
 
 | Component | Root location | Unprivileged location | Purpose |
 |-----------|---------------|-----------------------|---------|
@@ -591,6 +607,7 @@ CREATE TABLE scan_results (
     duration_us INTEGER NOT NULL,
     error_message TEXT,
     unchecked_json TEXT,   -- privilege-blocked/not-applicable checks (additive)
+    skipped_reason TEXT,   -- why a plugin ran no scan, e.g. disabled by config (additive)
     FOREIGN KEY(session_id) REFERENCES scan_sessions(id) ON DELETE CASCADE
 );
 -- scan_findings holds one row per finding, FK to scan_results(id) ON DELETE
@@ -613,7 +630,7 @@ CREATE TABLE scan_results (
 | CIS | 41 | Center for Internet Security Benchmarks (curated catalogue, `frameworks/cis.rs`) |
 | STIG | 22 | DISA Security Technical Implementation Guides (coverage-derived) |
 | NIST 800-53 | 19 | US Federal security controls (coverage-derived) |
-| PCI-DSS | 8 | Payment Card Industry standards (coverage-derived) |
+| PCI-DSS | 9 | Payment Card Industry standards (coverage-derived) |
 | HIPAA | 8 | Healthcare security requirements (coverage-derived) |
 | GDPR | 6 | EU data protection, Article 32 (coverage-derived) |
 | ISO 27001:2022 | 93 | ISO/IEC 27001:2022 Annex A controls, 4 themes (curated catalogue, `frameworks/iso27001.rs`) |
@@ -623,7 +640,9 @@ CREATE TABLE scan_results (
 
 **What the Controls column counts.** Only CIS and ISO 27001 still have a
 curated catalogue file, and their counts are that file's size: the full
-standard, whether or not this tool assesses a given control. Every other row
+standard, whether or not this tool assesses a given control. A report adds any
+covered control the file lacks, so a CIS report listed 44 on 2026-12-20: the
+41 here and 5.4.1.1 to 5.4.1.3. Every other row
 is **coverage-derived**, so its count is the number of distinct control ids in
 `hardener_plugins::compliance_coverage()` for that framework, which is exactly
 the set of controls the engine can assess. Those counts move whenever a plugin
@@ -687,6 +706,8 @@ pub struct HardenerConfig {
     pub mac: PluginConfig,
     pub permissions: PluginConfig,
     pub services: PluginConfig,
+    pub updates: PluginConfig,
+    pub compliance: ComplianceConfig,
 }
 
 pub struct PolicyException {
@@ -707,7 +728,7 @@ pub struct PolicyException {
 ## Security Features
 
 1. **Cryptographic Signatures**: Ed25519 signatures on all checkpoints
-2. **Hash Chain Audit Log**: SHA-256 chain makes tampering detectable
+2. **Hash Chain Audit Log**: SHA-256 chain makes tampering detectable. `hardener audit verify` walks it through `AuditLogger::verify_chain` and exits non-zero at the first entry that does not link, though a log cut short at the end still verifies
 3. **Privilege Separation**: Scan runs unprivileged, apply requires root
 4. **Atomic Operations**: File changes use atomic write patterns
 5. **Rollback Safety**: Full state restoration from any checkpoint (including directory permissions). Rollback is itself reversible: it snapshots the current state as a new signed checkpoint before restoring, and fails closed (refuses the rollback, writes nothing) if that snapshot cannot be taken. A checkpoint row that records a protected system path (`UNDELETABLE_ROLLBACK_PATHS`: account databases, `/etc/ssh`, `/etc/sudoers` and similar) as absent is never trusted to mean the file should be removed: if that path exists on the host, rollback refuses to delete it and reports it as skipped rather than guessing

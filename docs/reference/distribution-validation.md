@@ -26,13 +26,14 @@ of the time (Debian 12, Fedora 41, Rocky 9, openSUSE Leap 15.6).
 
 > **Why the SUSE target moved:** **openSUSE Leap 15.x reached end of life in
 > April 2026**, so the SUSE container is Leap 16.0. Family-based detection routes
-> every release in each family (Debian, Red Hat, Arch, SUSE) identically, so the
+> every release in each family (Debian, Red Hat, Arch, SUSE, Gentoo) identically, so the
 > version a container happens to carry is the version validated and not the
 > boundary of what is supported.
 
-> **What is historical here.** The release reading on `6851005e` that opens
-> the Summary is the current one. The earlier 2026-12-20 reading on `8c897c2c`
-> and the 2026-08-14 summary after it are kept as taken. This callout said 2026-08-07 until 2026-08-17, after the
+> **What is historical here.** The v1.11.1 release reading on `dbf67f7b` that
+> opens the Summary is the current one. The earlier readings, `6851005e` for
+> v1.11.0 and `8c897c2c` before it, are kept as taken, and so is the 2026-08-14
+> summary after them. This callout said 2026-08-07 until 2026-08-17, after the
 > opening line above had already been corrected to 2026-08-14: one copy moved and
 > this one did not, which is the defect this document keeps recording. Everything under [v1.1.0 Re-validation](#v110-re-validation-2026-06-28)
 > and every per-distro breakdown after it is a dated record kept for its failure
@@ -317,7 +318,7 @@ gap on the other three; both are recorded on issue #48.
 > skips are never recorded as checks at all. The full breakdown is under
 > [Expected Container Skips](#expected-container-skips-8-per-distro).
 
-> **The audit plugin's apply fails in a container, by design, on all six.**
+> **The audit plugin's apply fails in a container, by design, on all seven.**
 > There is no auditd to reload, so `augenrules --load` and `systemctl restart
 > auditd` both fail and the plugin reports the run unsuccessful having already
 > written `/etc/audit/rules.d/hardening.rules`. Section 12A applies that plugin
@@ -335,6 +336,9 @@ gap on the other three; both are recorded on issue #48.
 > - **Fedora** covers RHEL, CentOS, AlmaLinux, Oracle Linux
 > - **Rocky Linux** explicitly validates RHEL binary-compatible distributions (Rocky, AlmaLinux, CentOS Stream)
 > - **openSUSE** covers SLES (SUSE Linux Enterprise Server)
+> - **Gentoo** covers only itself: `map_to_family` matches the `gentoo` ID
+>   alone, and its derivatives set their own. Validated on the systemd stage3
+>   only, so OpenRC has not been run
 >
 > All distributions in a family map to the same `DistroFamily` enum and use identical hardener behaviour. The musl static binary works across all glibc versions.
 
@@ -464,6 +468,10 @@ in section 5 and three in section 7. Section 5A then added the last two, the
 profile label in a report heading, and every measurement recorded below predates
 it.
 
+**Measured at 159 declared, 157 passed, 0 failed, 8 skipped on all seven** on
+2026-12-20, at `dbf67f7b` for v1.11.1, every container recreated first. The
+[Summary](#summary) holds that run, and the readings below predate it.
+
 **Measured at 157 declared, 155 passed, 0 failed, 8 skipped on all six**, at
 `5652bb45` on 2026-08-19, every container recreated immediately beforehand.
 Each log records `Version: hardener 1.5.1 (5652bb45 2026-08-19)`, so the reading
@@ -512,7 +520,7 @@ cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
 # `DISTRO_ORDER` in `scripts/lib/common.sh`; it omitted `ubuntu` here until
 # 2026-08-19, and a loop short one distribution recreates five and leaves the
 # sixth to run --apply against the previous run's leftovers.
-for d in arch debian ubuntu fedora rhel opensuse; do
+for d in arch debian ubuntu fedora rhel opensuse gentoo; do
     sudo ./scripts/containers/create-container.sh "$d" clean --no-confirm
     sudo ./scripts/containers/create-container.sh "$d"
 done
@@ -545,7 +553,7 @@ rather than as a fault.
 ### Test Infrastructure
 
 - **Execution:** `systemd-nspawn --pipe` by default (non-interactive, no boot or login required), or `--boot --private-network` under `--booted`. The differential suite additionally gets `--private-network` on the `--pipe` path, because its kernel oracle needs the namespace and not the boot (#137); the full suite does not, since the flag also grants `CAP_NET_ADMIN` and no reading has been taken of that suite under it
-- **Binary:** Single musl-linked static binary (~13MB) deployed to all containers
+- **Binary:** Single musl-linked static binary (~16MB) deployed to all containers
 - **Safety:** 3-layer host protection:
   1. `systemd-nspawn` container isolation (filesystem, PID, network namespace)
   2. Container detection hard-exit in the hardener binary itself
@@ -596,11 +604,14 @@ The figures in that sample are the ones runs up to 2026-08-19 recorded. Section
 passed, 0 failed, 8 skipped (2 declared without a verdict, 6 never declared)`.
 The skip arithmetic is unaffected, neither new check being skippable. Measured
 in that shape on arch, debian, ubuntu, fedora and RHEL at `99723784`. The
-framework table then gained six more, and a clean run now reads `157 declared,
+framework table then gained six more, and a clean run read `157 declared,
 155 passed, 0 failed, 8 skipped (2 declared without a verdict, 6 never
 declared)`. **Measured in that shape on all six at `5652bb45`**, containers
 recreated first, which is the reading that turned the sentence this replaces
-from a derivation into a measurement.
+from a derivation into a measurement. Section 5A then added two more, and a
+clean run now reads `159 declared, 157 passed, 0 failed, 8 skipped (2
+declared without a verdict, 6 never declared)`, measured on all seven at
+`dbf67f7b` on 2026-12-20.
 
 A `--differential` run reports a fifth number instead. Its checks reconcile by
 construction, since a check it cannot determine is recorded as a failure rather
@@ -648,8 +659,8 @@ upon by the test runners.
 | Gentoo 2.18 (systemd stage3) | hardener-test-gentoo | podman image export, then `emerge --getbinpkg` | audit, nftables, bluez, sudo, jq; openssh and systemd come with the stage3. No firewall front end |
 
 **The Ubuntu container is built and has been run.** It joined `DISTRO_ORDER` on
-2026-08-07, so `create-container.sh` builds six images and every runner iterates
-six, and on the same day it ran the cross-distro suite under `--apply --booted`
+2026-08-07, so `create-container.sh` built six images and every runner iterated
+six until Gentoo joined, and on the same day it ran the cross-distro suite under `--apply --booted`
 and the differential suite, both passing with counts matching the other five.
 The dated tables lower down this file that predate 2026-08-07 record
 five-container runs and are left as taken.
@@ -685,7 +696,7 @@ matter and an oracle over it could only read the same "nothing to report" on
 every distribution. `bluetooth.service` is the fixture section 12B masks and then
 asserts a rollback unmasks.
 
-**Why `openssh-clients` is on the three podman-exported images.** It provides
+**Why `openssh-clients` is on the Fedora, Rocky and openSUSE images.** It provides
 `ssh -Q`, which is how the ssh plugin asks the host which algorithms it supports.
 Without it the allow-list intersection is empty, the plugin skips all three
 crypto directives as "leaving host default", and the crypto path is unreachable
@@ -716,8 +727,8 @@ sum to 159. Sections run in the order listed, which is not numeric order:
 | 2 | Scan All Plugins | 10 | Full scan, each of the 8 plugins in the suite's table individually, and a multi-plugin scan. `updates-latency` is not in the table yet and is reached only by the full scan |
 | 3 | Scan Filters | 8 | All 5 severity levels, --audit, --exit-code, --quiet |
 | 4 | Scan Output Formats | 5 | text and json rendered, csv and html refused at the parse, plus a JSON structure check |
-| 5 | Reports, All 10 Frameworks | 10 | cis, stig, nist, pci-dss, hipaa, gdpr, iso27001, soc2, 800-171, fedramp. The last three joined on 2026-08-19 and no matrix run has rendered them yet |
-| 5A | Report Profile Labels | 2 | The STIG and CIS headings name the identifier scheme this host is scored against, read off stdout. Section 5 above checks only the exit status, which a host scored against the wrong catalogue also returns. Two arms: the `rhel` container is Rocky Linux 10 and must carry `(DISA RHEL 10 STIG V1R1)` and `(CIS RHEL 10 Benchmark v1.0.1)`; the other five must carry `(RHEL 8 baseline IDs)` and an unlabelled CIS heading. Both arms are asserted, so a resolution that collapsed to one profile everywhere fails somewhere whichever way it collapsed. Two checks on every distribution, so the declared size does not vary with the container. Added 2026-08-21 and not yet met by a container |
+| 5 | Reports, All 10 Frameworks | 10 | cis, stig, nist, pci-dss, hipaa, gdpr, iso27001, soc2, 800-171, fedramp. The last three joined on 2026-08-19 and were first rendered on all six at `5652bb45` |
+| 5A | Report Profile Labels | 2 | The STIG and CIS headings name the identifier scheme this host is scored against, read off stdout. Section 5 above checks only the exit status, which a host scored against the wrong catalogue also returns. Two arms: the `rhel` container is Rocky Linux 10 and must carry `(DISA RHEL 10 STIG V1R1)` and `(CIS RHEL 10 Benchmark v1.0.1)`; the other six must carry `(RHEL 8 baseline IDs)` and an unlabelled CIS heading. Both arms are asserted, so a resolution that collapsed to one profile everywhere fails somewhere whichever way it collapsed. Two checks on every distribution, so the declared size does not vary with the container. Added 2026-08-21, first met by a container on 2026-08-22, and passed on all seven on 2026-12-20 |
 | 6 | Reports All Scenarios | 7 | server, workstation, government, healthcare, financial, gdpr, all |
 | 7 | Report Output Formats | 15 | text, json, csv, html and pdf for CIS, plus a PDF for each of the 10 frameworks |
 | 8 | Dry-Run All Plugins | 9 | --dry-run for the 8 plugins in the suite's table, plus --all |
@@ -923,7 +934,7 @@ The standard glibc-linked binary from Arch Linux fails on Debian due to GLIBC ve
 cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
 ```
 
-The musl binary is ~13MB and works across all glibc versions. **No copy into
+The musl binary is ~16MB and works across all glibc versions. **No copy into
 `target/release/` is needed**, and the `cp` that stood here until 2026-08-19
 failed on any machine whose cargo config puts the target directory outside the
 tree: the runner resolves it through `resolve_target_dir` and prefers the musl
@@ -1233,6 +1244,7 @@ To reproduce the full cross-distro validation from scratch:
    - `sudo ./scripts/containers/create-container.sh fedora` (Fedora 44 via podman export)
    - `sudo ./scripts/containers/create-container.sh rhel` (Rocky Linux 10 via podman export)
    - `sudo ./scripts/containers/create-container.sh opensuse` (openSUSE Leap 16.0 via podman export)
+   - `sudo ./scripts/containers/create-container.sh gentoo` (Gentoo 2.18 systemd stage3 via podman export, then `emerge --getbinpkg`)
 
    **Recreate rather than reuse.** `--apply` hardens every container it touches
    and nothing in the suite undoes the audit apply section 15 performs, so a
@@ -1443,9 +1455,8 @@ second 2026-08-27 sweep, which executed all 171. The three added that day,
 warning, its absence for a trusted path, and the dialog failure that used to
 reach only the browser console. The twelfth spec, added 2026-09-01, is
 `rollback-modal.spec.js` (T-RBM-01..09, the rollback modal's lifecycle around
-the divergence section T-DIVG already covered); it is authored and
-collection-counted, and the nine stand unexecuted until the next sweep, which
-is the same state `T-FLEET-11` stood in below.
+the divergence section T-DIVG already covered); the nine first ran on
+2026-09-02 and passed on all seven on 2026-12-20.
 **139 `test()` call sites produce 187 cases**, because three sites are
 parameterised and
 generate their cases at collection time: `themes.spec.js:200` produces 42
@@ -1454,10 +1465,10 @@ theme, and `hardening.spec.js:644` produces one per viewport width. Reading the
 runner rather than grepping the sources is therefore deliberate: a count of
 `test(` calls is 139 and understates the suite by 48.
 
-This is a **collection** count, and the sweep of 2026-08-22 has now executed
-all of it: `T-FLEET-11` was added with the fleet profile badge, stood unexecuted
-for a day, and ran green on all six distributions in the current row of the
-Reading table above. While it stood unexecuted the two numbers differed and
+This is a **collection** count, and the v1.11.1 release run of 2026-12-20
+executed all of it on all seven. `T-FLEET-11` was added with the fleet profile
+badge, stood unexecuted for a day, and ran green on all six distributions in
+the 2026-08-22 row of the Reading table above. While it stood unexecuted the two numbers differed and
 three registered sites read 165 against a tree of 166. **That red was correct
 and was left standing rather than edited away**, because a Reading row records
 what a run did and not what the tree holds; the only thing that could clear it
@@ -1474,10 +1485,10 @@ editing the thing it names, and nothing checks these three.
 | Spec | Test IDs | Tests | Description |
 |------|----------|-------|-------------|
 | `themes.spec.js` | T-THEME-01..09 | 9 + 42 | All seven themes verified. The 42 screenshot tests are generated as 6 states x 7 themes. The sixth state is the rollback modal, added 2026-08-21 so that `.modal` is captured in every theme rather than in one: it had been shot only as a by-product of `T-DIVG-03`'s geometry check, which parameterises over viewport width and not over theme, so sentinel - where `.restore-error` read 3.25 before `04930f71` - had no modal shot at any width. Each state applies its own theme rather than the loop applying one afterwards, because `.modal-backdrop` covers the theme selector once a modal is open |
-| `hardening.spec.js` | T-CONF-01..13, T-HIST-01..06 and 11..15, T-APPLY-01..04, T-DIVG-01..05 | 34 | Profiles, plugin toggles, preview, cancel; checkpoints, rollback, signature verification, unread sources, another host's checkpoints and an unreadable detail; the config picker's apply-tier warning and its dialog failure; what an executed apply produces; the rollback modal's divergence section. T-DIVG-03 runs once per viewport width, so this spec has 33 ids over 34 tests, and T-HIST-07..10 do not exist. This row read 29 with ids to T-HIST-13 while the file held 31, because adding a test moves a total the validator checks and a per-spec row it does not |
-| `rollback-modal.spec.js` | T-RBM-01..09 | 9 | The rollback modal's lifecycle around the divergence section T-DIVG covers: the Confirm preview and its kinds, Cancel proven not to have run anything (the mock's call log), the unreadable-preview arm, the Restoring stage with Escape held inert by `rollback_mode=hold`, the auth-cancel return, the hard-error banner, the reload section the mock never returned before 2026-09-01 (`#[serde(default)]` read its absence as empty), the `reloads_ok()` half of the header predicate posed by `rollback_mode=reload_failed`, and Done dismissing into a live history section. Authored 2026-09-01, first execution owed to the next sweep |
-| `analysis.spec.js` | T-FIND-01..12, T-COMP-01..08, T-EXC-01..05 | 25 | Findings grouping and detail expander, framework selection, report generation, the per-finding accept/remove exception controls |
-| `dashboard.spec.js` | T-DASH-01..11 | 11 | Score display, scan trigger, navigation, activity feed, the header subtitle's scanned state, and T-DASH-11 asserting that only a framework carrying exclusions gets the excluded annotation |
+| `hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..15, T-APPLY-01..04, T-DIVG-01..05 | 37 | Profiles, plugin toggles, preview, cancel; a blocked preview's summary and a cancelled password prompt; checkpoints, rollback, signature verification, unread sources, another host's checkpoints and an unreadable detail; the config picker's apply-tier warning and its dialog failure; what an executed apply produces; the rollback modal's divergence section. T-DIVG-03 runs once per viewport width, so this spec has 36 ids over 37 tests, and T-HIST-07..10 do not exist. This row read 29 with ids to T-HIST-13 while the file held 31, because adding a test moves a total the validator checks and a per-spec row it does not |
+| `rollback-modal.spec.js` | T-RBM-01..09 | 9 | The rollback modal's lifecycle around the divergence section T-DIVG covers: the Confirm preview and its kinds, Cancel proven not to have run anything (the mock's call log), the unreadable-preview arm, the Restoring stage with Escape held inert by `rollback_mode=hold`, the auth-cancel return, the hard-error banner, the reload section the mock never returned before 2026-09-01 (`#[serde(default)]` read its absence as empty), the `reloads_ok()` half of the header predicate posed by `rollback_mode=reload_failed`, and Done dismissing into a live history section. Authored 2026-09-01, first executed 2026-09-02 |
+| `analysis.spec.js` | T-FIND-01..15, T-COMP-01..08, T-EXC-01..05 | 28 | Findings grouping and detail expander, the plugins that produced no result and a plugin skipped by configuration, framework selection, report generation, the per-finding accept/remove exception controls |
+| `dashboard.spec.js` | T-DASH-01..12 | 12 | Score display, scan trigger, navigation, activity feed, the header subtitle's scanned state, T-DASH-11 asserting that only a framework carrying exclusions gets the excluded annotation, and T-DASH-12 asserting the area map's nine tiles and the band it takes from the scan |
 | `fleet.spec.js` | T-FLEET-01..11 | 11 | Fleet scan view, per-host results, row expander, delete confirmation, the expanded host's persisted history rail |
 | `fleet-apply.spec.js` | T-FAPPLY-01..09 | 9 | Fleet Apply mode toggle, selection, confirm modal |
 | `settings.spec.js` | T-SET-01..08 | 8 | Settings page |
@@ -1488,22 +1499,20 @@ editing the thing it names, and nothing checks these three.
 
 ### Per-Distro Notes
 
-Recorded on the previous container set. The Chromium package names and paths have
-not been re-checked against Debian 13, Fedora 44, Rocky 10 or Leap 16.0, and
-**Ubuntu has never been recorded here at all**: it joined `DISTRO_ORDER` on
-2026-08-07, after this table was taken, and the GUI suite has run green on it
-since without its Chromium path ever being written down. Nothing reads this
-table: `gui-test-inner.sh:225` walks a candidate list and takes the first usable
-binary, falling back to Playwright's own download, which is why seven
-distributions pass against a six-row table. The Gentoo row was added on
-2026-12-20 and is the only one recorded on the current container set.
+Read off the `[playwright]` line of each
+`test-results/release-readiness/gui/<distro>-webui.log` from the v1.11.1
+release run on 2026-12-20. Nothing reads this table: `gui-test-inner.sh` walks
+a candidate list in `run_playwright` and takes the first binary that answers
+`--version`, falling back to Playwright's own download, so a path that moves
+does not fail the suite.
 
 | Distribution | Chromium Path | Notes |
 |--------------|--------------|-------|
 | Arch Linux | `/usr/bin/chromium` | Standard package |
-| Debian 12 | `/usr/bin/chromium` | Standard package |
-| Fedora 41 | `/usr/lib64/chromium-browser/headless_shell` | Uses `chromium-headless` package |
-| Rocky Linux 9 | `/usr/bin/chromium-browser` | Requires EPEL + CRB repos, Node.js 20 module |
+| Debian 13 | `/usr/bin/chromium` | Standard package |
+| Ubuntu 24.04 | Playwright's own Chromium | Ubuntu's `chromium` is a stub for the snap and fails the `--version` probe, so `npx playwright install --only-shell chromium` fetches one |
+| Fedora 44 | `/usr/lib64/chromium-browser/headless_shell` | Uses `chromium-headless` package |
+| Rocky Linux 10 | `/usr/lib64/chromium-browser/headless_shell` | `chromium-headless` from EPEL, with CRB enabled. EL10 carries Node.js in AppStream, so no module is enabled |
 | Gentoo 2.18 | Playwright's own Chromium | No prebuilt Chromium. `gui-test-inner.sh` installs its libraries with `emerge --getbinpkg`, with four `package.use` lines copying the binary host's USE flags so nothing compiles, then runs `npx playwright install --only-shell chromium` |
 | openSUSE Leap 16 | `/usr/bin/chromium` | Requires `--gpg-auto-import-keys` for zypper, the `-default` Node metapackages rather than version-suffixed names, and a font package of its own: `chromium` pulls none |
 
@@ -1525,8 +1534,9 @@ containers serve whatever is already in `crates/hardener-ui/dist/`, and a stale
 bundle used to fail in the worst available way: the suite ran green against the
 previous interface, and a test written for the change failed as though the
 change were wrong. `run-gui-tests.sh` now **refuses to start** when anything
-under `crates/hardener-ui/src` or `styles.css` is newer than `dist/index.html`,
-and names the file that is ahead.
+under `crates/hardener-ui/src`, `styles.css` or `crates/hardener-types/src` is
+newer than `dist/index.html`, and names the file that is ahead. The readiness
+pre-flight watches the same three paths since 2026-12-20.
 
 ### Output Files
 
@@ -1534,10 +1544,12 @@ and names the file that is ahead.
 test-results/gui/
   arch-webui.log          # Full Playwright output from Arch container
   debian-webui.log        # Full Playwright output from Debian container
+  ubuntu-webui.log        # Full Playwright output from Ubuntu container
   fedora-webui.log        # Full Playwright output from Fedora container
-  rhel-webui.log          # Full Playwright output from Rocky 9 container
+  rhel-webui.log          # Full Playwright output from Rocky 10 container
   opensuse-webui.log      # Full Playwright output from openSUSE container
-  screenshots/webui/      # Theme screenshots (30 per distro)
+  gentoo-webui.log        # Full Playwright output from Gentoo container
+  screenshots/webui/      # Theme screenshots (44 per distro)
   gui-summary.txt         # Aggregated pass/fail summary
 ```
 

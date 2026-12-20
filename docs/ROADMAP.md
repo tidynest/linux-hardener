@@ -67,8 +67,7 @@ This document tracks the development progress and planned features for Linux Har
 
 ## Milestone history
 
-Every milestone in this section is delivered. The one row still marked partial,
-DE testing under v0.4.0 §D, names its issue.
+Every milestone in this section is delivered.
 
 ### v0.3.0: Remote & Automation ✅
 
@@ -214,7 +213,7 @@ DE testing under v0.4.0 §D, names its issue.
 |--------|---------|
 | `scripts/containers/create-container.sh` | Create/manage test containers (arch/debian/ubuntu/fedora/rhel/opensuse/arch-nftables/gentoo) |
 | `scripts/test/root-test-suite.sh` | Comprehensive root test suite |
-| `scripts/test/gui/run-gui-tests.sh` | Web UI Playwright test orchestrator (5 distros) |
+| `scripts/test/gui/run-gui-tests.sh` | Web UI Playwright test orchestrator (7 distros) |
 | `scripts/test/gui/gui-test-inner.sh` | Container inner script (HTTP + headless Playwright; dynamically generates index.html from dist/) |
 | `scripts/test/gui/run-tauri-gui-tests.sh` | Tauri desktop test orchestrator |
 | `scripts/test/gui/tauri-gui-test-inner.sh` | Container inner script for Tauri desktop tests |
@@ -464,7 +463,7 @@ User clicks "Apply"
 | Multi-host management | Manage multiple systems from one UI | Medium | ✅ Complete (Fleet scan + compliance scores + apply/rollback GUI + ad-hoc SSH targets + live per-host progress + per-host history all shipped). The compliance-count drill-down followed: the host panel renders the controls behind each score, issue #50, closed 2026-08-04 and shipped in v1.6.0 |
 | Historical trends | Track security posture over time | Low | ✅ Complete (CLI `history trends`; desktop renders a per-host scan-history timeline with a better/worse/same direction label, `commands::get_host_history` into `components::host_panel`) |
 | Alert notifications | Email/webhook on security regressions | Low | ✅ Complete (scheduler `notify_mode` regression alerts) |
-| DE testing | Test pkexec/polkit on GNOME, KDE, XFCE | Low | 🔄 Tooling shipped (`scripts/test/polkit/detect-polkit-agent.sh`, `test-polkit-matrix.sh`, the parametrised `test-polkit.sh <desktop>`, `docs/guide/desktop-environment-compatibility.md`); real GNOME/KDE/XFCE runs need live DE sessions, issue #18 |
+| DE testing | Test pkexec/polkit on GNOME, KDE, XFCE | Low | ✅ Complete. Tooling shipped (`scripts/test/polkit/detect-polkit-agent.sh`, `test-polkit-matrix.sh`, the parametrised `test-polkit.sh <desktop>`, `docs/guide/desktop-environment-compatibility.md`), and the real-session runs closed issue #18 on 2026-09-01. The readiness batch still skips the three interactive polkit tests, which no automated run reaches |
 
 ---
 
@@ -515,8 +514,9 @@ User clicks "Apply"
 
 ### v1.3.0 to v1.5.1: released, recorded in the changelog ✅
 
-Five releases landed between v1.2.0 and today and are deliberately not restated
-here, because [CHANGELOG.md](../CHANGELOG.md) is their single source:
+The six releases from v1.3.0 to v1.5.1, like every release since, are
+deliberately not restated here, because [CHANGELOG.md](../CHANGELOG.md) is
+their single source. The six were:
 **v1.3.0** (RHEL 10 profiles, the SOC 2 / 800-171 / FedRAMP frameworks,
 per-command Tauri ACLs, build identity in `--version`, and the
 docs/scripts/packaging restructure), **v1.3.1** (build-identity and PKGBUILD
@@ -526,6 +526,10 @@ across all eight plugins, honest unchecked reporting, remote privilege probing),
 **v1.5.0** (the GUI/UX redesign below, reversible rollback, and three security
 fixes), and **v1.5.1** (`scan --exit-code` fails on an incomplete scan,
 `scan --compliance` removed, and the openSUSE vendor-configuration fix).
+
+v1.11.0 added the ninth plugin, `updates-latency`, which reports how far
+behind on security updates a host is and changes nothing, and made Gentoo the
+seventh tested distribution.
 
 **v1.11.1 is the current release.** No count is given here on purpose: it
 changes with every commit, and the two figures that used to stand in this
@@ -608,7 +612,7 @@ report zero `ManualReview` for covered controls.
 
 | Item | Description | Priority | Status |
 |------|-------------|----------|--------|
-| Increase test coverage | Target 90%+ coverage | Low | Partial. The 90 per cent target is not met: `docs/reference/coverage-baseline.md` lists every file under 60 per cent and records `src-tauri/src/commands.rs` at 26.60 per cent. **No suite size is quoted here on purpose** - it moves with every commit, and the figure that stood in this sentence read 1991 from 2026-08-12, correct that day and two days later superseded by the 2054 the ledger measured. [evidence-ledger.md](reference/evidence-ledger.md) carries the current baseline and is the only place a count belongs |
+| Increase test coverage | Target 90%+ coverage | Low | Partial. The 90 per cent target is not met: `docs/reference/coverage-baseline.md` lists every file under 60 per cent and records `src-tauri/src/commands.rs`, since split into the `src-tauri/src/commands/` tree, at 26.60 per cent. **No suite size is quoted here on purpose** - it moves with every commit, and the figure that stood in this sentence read 1991 from 2026-08-12, correct that day and two days later superseded by the 2054 the ledger measured. [evidence-ledger.md](reference/evidence-ledger.md) carries the current baseline and is the only place a count belongs |
 | Consolidate `create_plugin_registry()` | Duplicated in CLI, report, Tauri | Low | ✅ Complete |
 | Consolidate test mock plugins | Duplicated in registry.rs and plugin_manager_tests.rs | Low | ✅ Complete |
 | Config file utilities | Duplicated parsing/backup in SSH and PAM plugins | Low | ✅ Complete |
@@ -711,7 +715,7 @@ The compliance module (`hardener-compliance`) is designed for reuse:
 ┌──────────────────────────────────────────────────────────┐
 │                     User Interfaces                      │
 ├─────────────────────────┬────────────────────────────────┤
-│   hardener-cli          │   hardener-ui (Tauri/Leptos)   │
+│   hardener-cli          │   linux-hardener-desktop       │
 │   - Terminal prompts    │   - GUI dialogs                │
 │   - Argument parsing    │   - Visual components          │
 └───────────┬─────────────┴───────────────┬────────────────┘
@@ -765,10 +769,11 @@ plugin-declared per-control coverage (Option B): an assessed control reports
 When working on new features:
 
 1. Create a feature branch from `main`
-2. Update ROADMAP.md with your progress
-3. Ensure all tests pass (`cargo test`)
-4. Run `cargo clippy` with no warnings
-5. Submit PR for review
+2. Track open work as a GitHub issue; this file names the issue rather than
+   restating the plan
+3. Run the checks in [CONTRIBUTING.md](../CONTRIBUTING.md) before you push,
+   including `cargo clippy --workspace --all-targets -- -D warnings`
+4. Submit PR for review
 
 ---
 

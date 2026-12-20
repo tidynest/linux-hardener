@@ -77,7 +77,8 @@ Rules worth knowing:
   whatever its own section says, and it merges by replacement only when the
   later source sets a non-empty list of its own.
 - Size limits: a config file may be at most 1 MiB, with at most 500 `directives`
-  and 200 exceptions per plugin section.
+  and 200 exceptions per plugin section, and at most 500 exclusions per framework
+  under `[compliance.not_applicable]`.
 
 ### Example files for a server and a desktop
 
@@ -158,6 +159,9 @@ Every section accepts the same three keys:
 | `directives` | table of string to string | `{}` | Overrides the target value for a built-in check, typically to something stricter than the baseline. Directives are clamped tighten-only: completely in `[kernel]`, `[ssh]`, `[pam]` and `[permissions]`, and in `[firewall]` on all four fields, `action` on its own terms and `port`, `source` and `protocol` against the direction the rule's action gives them. See below. |
 | `exceptions` | table of exception entries | `{}` | Policy exceptions; see below. |
 
+`[audit]`, `[mac]`, `[services]` and `[updates]` read no `directives`. An entry
+there loads and passes validation, and changes nothing.
+
 `[pam]` accepts a fourth key, `password_policy`, which chooses between the
 benchmark rules and NIST SP 800-63B-4; see
 [`[pam]` password policy](#pam-password-policy).
@@ -171,8 +175,8 @@ benchmark rules and NIST SP 800-63B-4; see
 
 `directives` and `exceptions`, together with `enabled` and the `[global]`
 plugin lists, take effect for `scan`, `apply`, `report`, the scheduler daemon,
-and all four `batch` subcommands, which evaluate remote hosts against the
-controller's config. `scan --audit` ignores the config entirely and always
+and every `batch` subcommand but `rollback`, which evaluate remote hosts
+against the controller's config. `scan --audit` ignores the config entirely and always
 evaluates the unmodified secure baseline.
 
 A plugin the config disables assesses nothing, so a compliance report lists
@@ -301,7 +305,9 @@ A config that fails validation is rejected with every invalid entry listed:
   `{`, `}`, `|`, `&`), newlines, or NUL bytes.
 - Kernel, SSH, firewall, and PAM values must match the expected format for
   their family (for example sysctl values must be integers, optionally
-  space-separated).
+  space-separated). SSH values may be at most 256 characters.
+- Directive keys are 1 to 128 characters of letters, digits, `.`, `_`, `/` and
+  `-`, and may not contain `..`.
 - Permission modes may not set SUID/SGID/sticky bits, may not be
   world-writable, and may not be zero.
 - `[ssh.directives] AuthenticationMethods` accepts only
@@ -561,8 +567,8 @@ the file, and the run does not report success. `/etc/pam.d` is never edited,
 for the reason given for `deny` and `remember`: a malformed stack edit can lock
 everyone out. Make the change through the tool that manages the stack where
 there is one (an authselect profile on Fedora and RHEL, pam-auth-update on
-Debian and Ubuntu, pam-config on openSUSE, and on Gentoo, which this project
-does not test, the `sha512` and `yescrypt` USE flags of `sys-auth/pambase`),
+Debian and Ubuntu, pam-config on openSUSE, and on Gentoo the `sha512` and
+`yescrypt` USE flags of `sys-auth/pambase`),
 or its next run may undo a hand edit. On openSUSE the `/usr/etc/login.defs`
 vendor copy is carried into `/etc` first, as for every other `login.defs`
 directive.
@@ -937,9 +943,10 @@ removes the forced change from one account (chage(1): "-1 as MAX_DAYS will
 remove checking a password's validity").
 
 **What no setting here can enforce.** pam_pwquality, the module this tool
-manages, judges one string at a time. It cannot tell a passphrase of truly
-random words from a phrase someone made up, and it has no notion of a word
-count, so the 15-character minimum makes room for long passphrases without
+manages on a host that does not load pam_passwdqc, judges one string at a
+time. It cannot tell a passphrase of truly random words from a phrase someone
+made up, and it has no notion of a word count, so the 15-character minimum
+makes room for long passphrases without
 being able to require them. Choosing the words at random, with dice or a
 generator over a published list, is what makes a passphrase strong. A different
 module, pam_passwdqc, can go further, and this tool does not manage that part
@@ -983,7 +990,7 @@ would reject the result.
 
 With it set, the plugin manages three settings together and writes them to its
 own drop-in, `/etc/ssh/sshd_config.d/00-hardener.conf`, which sshd reads before
-the files the six validated distributions ship (Arch switches
+every drop-in the tested distributions ship (Arch switches
 keyboard-interactive off in `99-archlinux.conf`, and a value in the main file
 would lose to it):
 
@@ -998,7 +1005,7 @@ for at least as much, `publickey,publickey,keyboard-interactive` for example,
 keeps its list, and only the two companion settings are written.
 
 The drop-in wins only where the main file's `Include` of `sshd_config.d` sits
-above its global lines, which is where the six validated distributions put it.
+above its global lines, which is where the other six tested distributions put it.
 Gentoo puts it at the foot of `/etc/ssh/sshd_config`, so a line in the main file
 is read before every drop-in, this one included. A normal apply there writes
 `KbdInteractiveAuthentication no` in place of the commented default, above that
@@ -1309,10 +1316,12 @@ turned back into a key, so use the line `scan` prints rather than the id from a
 JSON report.
 
 No line is printed for a finding that already rests on an exception, nor for
-the few findings an exception cannot be about. A PAM directive whose module is
-absent from the stack is reported as unenforced, but its value is already
-correct and simply reaches nothing, so there is no deviating value for an
-exception to document.
+the few findings an exception cannot be about. `PASS_MIN_DAYS` on a host whose
+shadow has no minimum password age, such as Arch, is one: the value in
+`/etc/login.defs` is already correct and simply reaches no account, so there is
+no deviating value for an exception to document. A PAM directive whose module
+is absent from the stack does take one, with the value `not enforced`; see
+[`[pam]` password policy](#pam-password-policy).
 
 ### Writing an exception without hand-editing the file
 
@@ -1432,7 +1441,9 @@ absence is only concluded from a file that was actually read.
 
 `apply` still writes such a file, because the value is right the moment the
 module is added, but it records the missing module as a failed change and the
-run does not report success. `apply --dry-run` says the same thing as a High
+run does not report success, unless a `not enforced` exception accepts the
+absence (see [`[pam]` password policy](#pam-password-policy)). `apply --dry-run`
+says the same thing as a High
 issue, so the preview and the apply agree. Adding a module to `/etc/pam.d` is
 not something this tool does: that step is yours. `/etc/login.defs` is
 unaffected, because shadow-utils reads it directly with no module loaded.
@@ -1640,6 +1651,7 @@ audits such a declaration, and warns that it cannot take effect.
 | `HARDENER_ENABLED_PLUGINS` | Comma-separated plugin IDs; overrides `[global] enabled_plugins`. Unknown IDs are rejected. |
 | `HARDENER_DISABLED_PLUGINS` | Comma-separated plugin IDs; overrides `[global] disabled_plugins`. Unknown IDs are rejected. |
 | `HARDENER_SMTP_PASSWORD` | SMTP password for scheduler email notifications (never stored in the config file). |
+| `HARDENER_WEBHOOK_*`, `HARDENER_AUTH_*` | Expanded as `${NAME}` inside webhook `headers` values. No other variable is expanded there. |
 | `HARDENER_DECORATIONS` | Desktop window frame override. `0` hides the title bar and its min/max/close controls; any other value shows them. When unset, the frame is hidden automatically on tiling Wayland compositors (Hyprland, Sway, river, niri, Wayfire, labwc) and kept on floating desktops such as GNOME and KDE. |
 
 ```bash
@@ -1708,6 +1720,11 @@ The data directory is `/var/lib/linux-hardener/` when running as root and
 `~/.local/share/linux-hardener/` otherwise. Note this scan-history database is
 separate from the checkpoint database (`checkpoints.db`).
 
+The system unit that `hardener systemd install` writes sets
+`ProtectSystem=strict` and `ProtectHome=read-only`, and lets the service write
+only under `/var/lib/linux-hardener`. A `database_path` or `json_output_dir`
+outside that directory makes every scheduled run of that unit fail.
+
 A root scan opens and writes whatever database this key names, so the file a
 root run takes its `[scheduler]` section from decides that. Keep such a file
 owned by root, with `database_path` unset or in a directory only root can
@@ -1718,7 +1735,7 @@ the app to the root CLI, and a root run that keeps your `HOME` or
 `~/.config/linux-hardener/config.toml`, as described above. On 1.9.1 and
 earlier this matters more, because their bundled SQLite can return stale
 process memory from a planted database and `-wal` pair (RUSTSEC-2026-0459). See
-[SECURITY.md](../../SECURITY.md#rustsec-2026-0459-bundled-sqlite---fixed-after-191)
+[SECURITY.md](../../SECURITY.md#rustsec-2026-0459-bundled-sqlite---fixed-in-1100)
 for what to do until you upgrade.
 
 ### [scheduler.notifications]
@@ -1736,8 +1753,12 @@ Email (`[scheduler.notifications.email]`): `enabled` (default `false`),
 Webhooks (`[scheduler.notifications.webhooks]`): `enabled` (default `false`)
 plus one `[[scheduler.notifications.webhooks.endpoints]]` block per endpoint
 with `name` and `url`, both **required**, plus `format` (`generic`, `slack`, or
-`discord`; default `generic`) and optional `headers` (values support
-`${ENV_VAR}` expansion).
+`discord`; default `generic`) and optional `headers`. A header value expands
+`${NAME}` only for a variable whose name starts with `HARDENER_WEBHOOK_` or
+`HARDENER_AUTH_`; any other variable becomes an empty string, with a warning in
+the log. The daemon does not send to a `url` that is not `http` or `https`, or
+that names or resolves to a loopback, private, link-local or unspecified
+address, and logs a warning instead.
 
 The desktop offers a single webhook and writes it as one endpoint named
 `desktop`. Saving from the desktop merges its form over the `[scheduler]`

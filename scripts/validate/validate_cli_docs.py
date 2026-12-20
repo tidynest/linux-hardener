@@ -23,10 +23,11 @@ that. An audit on 2026-08-12 read both by hand: `cli.md` was clean across 1135
 lines, and the man page carried ten defects, two of which an operator would act
 on. The narrowness was the whole story, since nothing had ever looked.
 
-README.md documents by example and is held to a weaker standard: a command
-absent from it is a warning, because the file is a tour rather than a
-reference. `cli.md` and the man page are references, are complete today, and a
-gap in either is an error.
+README.md documents by example and is held to a weaker standard: a missing
+subcommand example or global flag is a warning, because the file is a tour
+rather than a reference. A command absent from it is still an error. `cli.md`
+and the man page are references, are complete today, and a gap in either is an
+error.
 
 Reading the man page needs its markup taken seriously. Subcommands appear in an
 `.RI [ a | b | c ]` alternation under the `.B` line rather than beside the

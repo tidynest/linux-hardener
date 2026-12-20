@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**Last Updated**: 2026-08-16
+**Last Updated**: 2026-12-20
 
 Symptom-organised fixes for the most common problems. Installation steps live
 in the [installation guide](installation.md); the per-desktop polkit agent
@@ -20,8 +20,11 @@ pacman -Q gtk3 webkit2gtk-4.1
 # Fedora
 rpm -q gtk3 webkit2gtk4.1
 
-# Debian/Ubuntu
+# Debian 13, Ubuntu 24.04 and later
 dpkg -l libgtk-3-0t64 libwebkit2gtk-4.1-0
+
+# Debian 12, Ubuntu 22.04
+dpkg -l libgtk-3-0 libwebkit2gtk-4.1-0
 ```
 
 Install the missing package with your distribution's package manager, then
@@ -104,7 +107,7 @@ fstab guidance instead. Harden the mount rather than the mode - add mask
 options to the /boot line in `/etc/fstab`, for example `fmask=0077,dmask=0077`,
 then remount. The same handling covers msdos, exfat, ntfs, ntfs3, iso9660 and
 udf mounts, which with vfat is the whole of `NON_POSIX_FSTYPES` at
-`crates/hardener-plugins/src/permissions/mod.rs:202`. `ntfs3` was missing from
+`crates/hardener-plugins/src/permissions/mod.rs`. `ntfs3` was missing from
 this list until 2026-08-16; it is the in-kernel NTFS driver and the one a
 current kernel actually mounts with.
 
@@ -182,8 +185,11 @@ Set `enabled = true` in the `[scheduler]` section of the config file; see the
 
 ## Fleet or batch SSH scans fail to authenticate
 
-Remote hosts authenticate with an SSH key or agent only - there is no password
-path. When a connection fails on authentication the error names the underlying
+Remote hosts authenticate with an SSH key or agent only, and this tool never
+handles a password. A host that asks for one is reached over a connection you
+opened yourself; see
+[the SSH guide](ssh-remote-scanning.md#hosts-that-ask-for-a-second-factor).
+When a connection fails on authentication the error names the underlying
 reason and appends a hint to load a key, for example
 `(no usable SSH key - load one with ssh-add or configure a key file for this
 host)`; genuine network failures (refused, timeout, no route) keep their own
@@ -196,6 +202,33 @@ file for the host in the inventory, or start the GUI from a shell where
 `echo $SSH_AUTH_SOCK` is non-empty. Ad-hoc `user@host[:port]` targets with
 spaces or commas are rejected at entry, so a malformed target never reaches the
 connection attempt.
+
+## SSH connect fails with `Permission denied (keyboard-interactive)`
+
+The host accepted the key and then asked for a password or a second factor,
+which a connection this tool opens cannot answer. The error says so and names
+`--ssh-control-path`. Either open the connection yourself and pass its socket,
+or exempt the automation account with a `Match` block on the host. `batch` and
+the desktop cannot use a socket, so they need the `Match` block. Both routes
+are in the
+[SSH guide](ssh-remote-scanning.md#hosts-that-ask-for-a-second-factor).
+
+## The second factor is refused on a stock Arch install
+
+Arch's systemd package installs `/etc/ssh/sshd_config.d/20-systemd-userdb.conf`,
+which sets `AuthorizedKeysCommand`. The apply cannot see who logs in that way,
+so it hardens everything but the second factor and fails, naming the reason. If nobody logs in through `userdbctl`, record that you accept it, then
+apply again:
+
+```toml
+[ssh.exceptions."second-factor-unlisted-keys"]
+value = "AuthorizedKeysCommand"
+allowed = true
+reason = "No account logs in through userdbctl"
+```
+
+The checks the second factor runs are in the
+[configuration reference](../reference/configuration.md#ssh-a-key-then-the-account-password).
 
 ## Apply fails over SSH with "Failed to determine metadata"
 

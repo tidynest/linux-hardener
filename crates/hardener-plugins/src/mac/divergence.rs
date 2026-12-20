@@ -5,7 +5,7 @@
 //! machine can be given MAC enforcement: the kernel there exposes
 //! `capability,landlock,lockdown,yama,bpf` and nothing else. This probe is
 //! therefore written to be honest about what it cannot read rather than to
-//! measure something unreachable, and it is #18 that turns it into a
+//! measure something unreachable, and it is #242 that turns it into a
 //! measurement on a real VM.
 //!
 //! A host with no MAC system detected at all is a different case from either
@@ -58,7 +58,7 @@ pub(super) async fn mac_divergences(
     // not inherit a sentence written for `Found`.
     const CEILING_REASON: &str = "a stated ceiling rather than a probe that failed: loading an LSM policy is \
          host-global, so no container this project can build can be given MAC \
-         enforcement to disagree about. #18 turns this into a measurement";
+         enforcement to disagree about. #242 turns this into a measurement";
 
     let (subject, reason, expected) = match plugin.detect_mac_system(ctx).await {
         MacDetection::Found(MacSystem::SELinux) => (
@@ -95,7 +95,7 @@ pub(super) async fn mac_divergences(
     vec![row(
         subject,
         DivergenceState::Unverifiable,
-        format!("{reason}. See #18."),
+        format!("{reason}. See #242."),
         expected,
     )]
 }
