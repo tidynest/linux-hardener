@@ -264,7 +264,7 @@ open an issue with the **Propose a baseline change** form. It asks for:
   setting is not checked today
 - The guide, version and rule or section that backs it, with a link
 - What changes on each validated distribution (Arch, Debian, Ubuntu, Fedora,
-  RHEL or Rocky, openSUSE)
+  RHEL or Rocky, openSUSE, Gentoo)
 - Who could be locked out or what could break, and whether rollback undoes it
 - Which compliance controls would move between Pass and Fail
 - Whether it should be the default for everyone, or a stricter value people

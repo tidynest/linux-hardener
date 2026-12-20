@@ -399,7 +399,7 @@ User clicks "Apply"
 | Rocky Linux | Red Hat | 9 | 123 | 123 | 0 | 6 | ✅ Complete |
 | openSUSE | SUSE | Leap 15.6 | 123 | 123 | 0 | 6 | ✅ Complete |
 
-> **Note on family coverage**: Each validated distribution covers its entire family. Debian covers Ubuntu/Mint/Pop!_OS/elementary; Fedora covers RHEL/CentOS/Rocky/Alma/Oracle Linux; openSUSE covers SLES; Arch covers Manjaro/EndeavourOS/Garuda. All distributions in a family use identical hardener code paths.
+> **Note on family coverage**: Each validated distribution covers its entire family. Debian covers Ubuntu/Mint/Pop!_OS/elementary; Fedora covers RHEL/CentOS/Rocky/Alma/Oracle Linux; openSUSE covers SLES; Arch covers Manjaro/EndeavourOS/Garuda. All distributions in a family use identical hardener code paths. Gentoo, tested since 2026-12-20, is a family of its own: only the ID `gentoo` is accepted, so a derivative that sets its own ID covers nothing.
 
 **Validation Requirements**:
 

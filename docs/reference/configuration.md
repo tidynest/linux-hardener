@@ -915,9 +915,9 @@ written after `config=` on that line beats the file. So a line with no
 each reported as a step for you to take by hand, and the run does not report
 success. A host that loads both modules keeps the pwquality settings and its
 passwdqc settings are not checked. The settings were measured with `pwqcheck`
-from passwdqc 2.1.0 in the `gentoo/stage3` image on 2026-12-19. Gentoo is not
-among the distributions every test suite runs on. The cross-distribution and
-differential suites have run there, and the differential suite's
+from passwdqc 2.1.0 in the `gentoo/stage3` image on 2026-12-19. Gentoo has
+been among the distributions every test suite runs on since 2026-12-20, and
+the differential suite's
 `weak-password-refused` row confirms through `chpasswd` that these settings
 make PAM refuse a weak password.
 
