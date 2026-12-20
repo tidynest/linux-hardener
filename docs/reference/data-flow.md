@@ -15,10 +15,12 @@ This document describes the data flow for all major operations in the system.
 4. [Rollback Flow](#4-rollback-flow)
 5. [Compliance Report Flow](#5-compliance-report-flow)
 6. [GUI/Tauri Flow](#6-guitauri-flow)
-7. [SSH Remote Scanning Flow](#7-ssh-remote-scanning-flow)
-8. [Scheduled Scanning Flow](#8-scheduled-scanning-flow)
-9. [Systemd Unit Generation Flow](#9-systemd-unit-generation-flow)
-10. [Desktop Fleet Scan Flow](#10-desktop-fleet-scan-flow)
+7. [Hash Chain Integrity](#7-hash-chain-integrity)
+8. [File Locations Summary](#8-file-locations-summary)
+9. [SSH Remote Scanning Flow](#9-ssh-remote-scanning-flow)
+10. [Scheduled Scanning Flow](#10-scheduled-scanning-flow)
+11. [Systemd Unit Generation Flow](#11-systemd-unit-generation-flow)
+12. [Desktop Fleet Scan Flow](#12-desktop-fleet-scan-flow)
 
 ---
 
@@ -198,7 +200,7 @@ could not be read is reported as an `UncheckedCheck` rather than as an absence.
 │  ├─ Verify the executor session is privileged                │
 │  │   (id -u == 0 or passwordless sudo; --ssh aware)          │
 │  ├─ Create PluginRegistry                                    │
-│  ├─ Initialize CheckpointManager                             │
+│  ├─ Initialise CheckpointManager                             │
 │  │   └─ Opens/creates SQLite DB (root context):              │
 │  │      /var/lib/linux-hardener/checkpoints.db               │
 │  └─ Create Context with checkpoint manager                   │
@@ -332,7 +334,7 @@ a checkpoint or a skip is never counted as a hardening change.
 │  │   A symlink stores its TARGET and no content; a read_link │
 │  │   that cannot answer refuses the capture rather than      │
 │  │   recording "not a link"                                  │
-│  ├─ For directories: capture_directory_entry() (metadata only)│
+│  ├─ For directories: capture_directory_entry(), metadata only│
 │  │   └─ file_content: None, permissions/uid/gid from stat()  │
 │  ├─ For files: Read content + stat() for metadata            │
 │  │   • st_mode (permissions)                                 │
@@ -370,7 +372,7 @@ a checkpoint or a skip is never counted as a hardening change.
          ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  Sign Checkpoint                                             │
-│  ├─ Serialize checkpoint metadata                            │
+│  ├─ Serialise checkpoint metadata                            │
 │  ├─ Load Ed25519 private key (root context):                 │
 │  │   /etc/linux-hardener/signing.key                         │
 │  └─ Sign with ed25519_dalek                                  │
@@ -557,11 +559,11 @@ a checkpoint or a skip is never counted as a hardening change.
 │   checks (scan_evidence::flatten), then scores them          │
 │  ├─ Profile translation (config.profile, default generic):   │
 │  │   findings' mappings, coverage, and curated catalogue all │
-│  │   pass through profiles::translate - rhel10 renders DISA  │
+│  │   pass through profiles::translate, rhel10 renders DISA   │
 │  │   RHEL 10 STIG V1R1 / CIS v1.0.1 ids; unsourced ids drop  │
 │  ├─ Build control catalogue:                                 │
 │  │   • CIS / ISO 27001: curated catalogue (full standard)    │
-│  │   • STIG/NIST/PCI/HIPAA/GDPR/SOC2/800-171/FedRAMP:       │
+│  │   • STIG/NIST/PCI/HIPAA/GDPR/SOC2/800-171/FedRAMP:        │
 │  │     derived from coverage (single id scheme, only         │
 │  │     assessed controls)                                    │
 │  └─ For each control:                                        │
@@ -679,8 +681,8 @@ a checkpoint or a skip is never counted as a hardening change.
 **Skipped plugins travel in the results (2026-08-30):** a plugin the
 configuration disables produces no scan, and its absence used to render
 exactly like a clean one. Every scan path now carries one marker entry per
-skipped plugin - `ScanResult` with `scan_skipped: Some(DisabledByConfig)`
-and nothing else - so the reason survives the wire and the persisted
+skipped plugin, `ScanResult` with `scan_skipped: Some(DisabledByConfig)`
+and nothing else, so the reason survives the wire and the persisted
 session: `hardener scan --format json` emits the entries (the "Skipped by
 config" stderr line prints nothing under `--format json`), the desktop's
 `run_scan` appends them after its refusal check, `run_deep_scan` passes the
@@ -696,7 +698,7 @@ and an absence the payload does not explain names an investigation.
 checks, `SecurityScore` (components/security_score.rs) renders an inline
 honesty line beneath the score bar on the Dashboard, naming the count. Its
 "Run with sudo" button calls `invoke_deep_scan`, which invokes
-`run_deep_scan` (src-tauri/src/commands/scan.rs) - a pkexec-elevated sibling of
+`run_deep_scan` (src-tauri/src/commands/scan.rs), a pkexec-elevated sibling of
 `run_scan` that shells out to `hardener scan --format json` as root exactly
 like `run_apply` does for applies, so results match `sudo hardener scan`.
 The returned `Vec<ScanResult>` replaces `AppState.scan_results` and a
@@ -705,8 +707,8 @@ Report generation (`generate_compliance_report` and
 `export_compliance_report`) sources findings and unchecked checks from the
 latest persisted completed scan session (`latest_or_fresh_findings` in
 src-tauri/src/commands/compliance.rs); both `run_scan` and `run_deep_scan` persist
-their session before returning, so the regenerated report - and the score
-derived from it - reflects the deep scan's privileged results, resolving
+their session before returning, so the regenerated report, and the score
+derived from it, reflects the deep scan's privileged results, resolving
 covered-but-unchecked controls to Pass or Fail instead of ManualReview.
 When no completed session exists (fresh install) or the history database
 cannot be read, report generation falls back to a fresh unprivileged
@@ -850,7 +852,7 @@ flag for the latter.
 
 ---
 
-## Hash Chain Integrity
+## 7. Hash Chain Integrity
 
 The audit log uses a hash chain for tamper detection:
 
@@ -894,14 +896,14 @@ short at the end still verifies, and the entry count is the only hint.
 
 ---
 
-## File Locations Summary
+## 8. File Locations Summary
 
 | Data | Location | Format |
 |------|----------|--------|
 | Checkpoint DB | root: `/var/lib/linux-hardener/checkpoints.db`; unprivileged: `~/.local/share/linux-hardener/checkpoints.db` | SQLite |
 | Signing Keys | root: `/etc/linux-hardener/signing.key`; unprivileged: `~/.local/share/linux-hardener/signing.key`. A `signing.pub` sits beside each one, and a reader that cannot read the private key uses it to verify without signing | Ed25519 |
 | Audit Log | root: `/var/log/linux-hardener/audit.log`; unprivileged: `~/.local/share/linux-hardener/audit.log` | JSONL hash chain |
-| Scan History DB | root: `/var/lib/linux-hardener/scheduler.db`; unprivileged: `~/.local/share/linux-hardener/scheduler.db` | SQLite (scheduler, host-aware; see section 8) |
+| Scan History DB | root: `/var/lib/linux-hardener/scheduler.db`; unprivileged: `~/.local/share/linux-hardener/scheduler.db` | SQLite (scheduler, host-aware; see section 10) |
 | User Config | `~/.config/linux-hardener/config.toml` | TOML |
 | Host Inventory | `~/.config/linux-hardener/hosts.toml` | TOML |
 | System Config | `/etc/linux-hardener/config.toml` | TOML |
@@ -914,7 +916,7 @@ short at the end still verifies, and the entry count is the only hint.
 
 ---
 
-## 7. SSH Remote Scanning Flow
+## 9. SSH Remote Scanning Flow
 
 **Command:** `hardener --ssh user@hostname --ssh-key ~/.ssh/id_ed25519 scan`
 
@@ -927,7 +929,7 @@ short at the end still verifies, and the entry count is the only hint.
          ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  hardener-cli/src/main.rs                                    │
-│  ├─ Parse SSH args (--ssh, --ssh-key, --port, etc.)         │
+│  ├─ Parse SSH args (--ssh, --ssh-key, --port, etc.)          │
 │  └─ Create SshConnectionConfig from CLI args                 │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -1036,7 +1038,7 @@ elevates, and it elevates exactly when the executor's own `write_file` does.
 
 ---
 
-## 8. Scheduled Scanning Flow
+## 10. Scheduled Scanning Flow
 
 **Trigger:** Cron schedule, systemd timer, or manual `hardener daemon run-once` command
 
@@ -1092,7 +1094,7 @@ elevates, and it elevates exactly when the executor's own `write_file` does.
 │  ├─ Convert Finding → ScanFinding                            │
 │  │   ├─ plugin_id, finding_id, severity                      │
 │  │   ├─ title, description, current/recommended values       │
-│  │   └─ compliance_mappings: "CIS:1.5.1", "NIST:AC-6"       │
+│  │   └─ compliance_mappings: "CIS:1.5.1", "NIST:AC-6"        │
 │  └─ Return Vec<ScanFinding>                                  │
 └────────┬─────────────────────────────────────────────────────┘
          │
@@ -1111,8 +1113,8 @@ elevates, and it elevates exactly when the executor's own `write_file` does.
          ▼
 ┌──────────────────────────────────────────────────────────────┐
 │  JsonStore::write(session_id, export_payload)                │
-│  ├─ Filename: scan_{YYYYMMDD_HHMMSS}_{session_id[..8]}.json   │
-│  ├─ Serialize JSON with:                                     │
+│  ├─ Filename: scan_{YYYYMMDD_HHMMSS}_{session_id[..8]}.json  │
+│  ├─ Serialise JSON with:                                     │
 │  │   host, timestamp, min_severity, plugins_scanned,         │
 │  │   findings (full details), plugin_errors                  │
 │  ├─ Write to config.storage.json_output_dir                  │
@@ -1151,7 +1153,7 @@ elevates, and it elevates exactly when the executor's own `write_file` does.
          │
          ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  NotificationDispatcher::dispatch(summary)                    │
+│  NotificationDispatcher::dispatch(summary)                   │
 │  ├─ Check severity threshold (config.min_severity)           │
 │  ├─ EmailNotifier: SMTP via lettre (if configured)           │
 │  │   └─ Send HTML email with severity counts and findings    │
@@ -1170,27 +1172,9 @@ pub enum TriggerType {
     Manual,     // CLI command
     Systemd,    // Systemd timer
 }
-
-/// Summary returned after scan completion.
-pub struct ScanSummary {
-    pub session_id: String,
-    pub host: String,
-    pub plugins_scanned: Vec<String>,
-    pub total_findings: usize,
-    pub critical_count: usize,
-    pub high_count: usize,
-    pub medium_count: usize,
-    pub low_count: usize,
-    pub info_count: usize,
-    pub json_path: Option<String>,
-    pub json_hash: Option<String>,
-    pub had_errors: bool,
-    /// Set only when this scan regressed against the host's previous one;
-    /// omitted from JSON otherwise. Carries the previous scan's start time and
-    /// total, plus a per-severity delta where positive means worse.
-    pub regression: Option<RegressionInfo>,
-}
 ```
+
+`ScanSummary` and the `Daemon` struct are listed in [file-map.md](file-map.md).
 
 ### Database Tables (hardener-scheduler)
 
@@ -1256,18 +1240,6 @@ never interchangeable, and the desktop proves it by reading both: the
 opens `scheduler.db` through `scheduler_db_path` so it sees the history
 `batch scan` wrote.
 
-### Daemon Structure
-
-```rust
-pub struct Daemon {
-    daemon_config: SchedulerConfig,
-    daemon_runner: Arc<ScanRunner>,
-    daemon_scheduler: Option<JoinHandle<()>>,
-    daemon_shutdown_tx: Option<broadcast::Sender<()>>,
-    daemon_scan_in_progress: Arc<AtomicBool>,
-}
-```
-
 ### Daemon Lifecycle
 
 ```
@@ -1315,7 +1287,7 @@ pub struct Daemon {
 
 ---
 
-## 9. Systemd Unit Generation Flow
+## 11. Systemd Unit Generation Flow
 
 **Command:** `hardener systemd generate` or `hardener systemd install`
 
@@ -1341,7 +1313,7 @@ pub struct Daemon {
 │  SystemdGenerator::generate_service()                        │
 │  └─ Returns .service unit content:                           │
 │      [Unit]                                                  │
-│      Description=Linux Hardener...                    │
+│      Description=Linux Hardener...                           │
 │      After=network.target                                    │
 │                                                              │
 │      [Service]                                               │
@@ -1397,7 +1369,9 @@ two name the same hour only on a host whose time zone is UTC.
 | `linux-hardener.service` | Runs `hardener daemon run-once` (Type=oneshot) |
 | `linux-hardener.timer` | Triggers service on schedule |
 
-## 10. Desktop Fleet Scan Flow
+---
+
+## 12. Desktop Fleet Scan Flow
 
 **User Action:** Select hosts on the Hosts page and click "Scan Selected"
 
@@ -1431,7 +1405,7 @@ two name the same hour only on a host whose time zone is UTC.
          │
          ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  scan_fleet() - generic bounded-concurrent orchestrator      │
+│  scan_fleet(), generic bounded-concurrent orchestrator       │
 │  ├─ tokio::sync::Semaphore cap 8 (bounded parallelism)       │
 │  ├─ Per-host output slots pre-filled (panic-safe ordering)   │
 │  ├─ Input order preserved in result Vec                      │
@@ -1463,7 +1437,7 @@ two name the same hour only on a host whose time zone is UTC.
 │    host_name: "web-01",                                      │
 │    status: FleetHostStatus::Ok,                              │
 │    tallies: SeverityTallies {                                │
-│      critical: 2, high: 5, medium: 3, low: 1, info: 0       │
+│      critical: 2, high: 5, medium: 3, low: 1, info: 0        │
 │    },                                                        │
 │    scan_results: Vec<ScanResult>, // full findings           │
 │    compliance: Vec<FleetFrameworkPosture>, // derived below  │
@@ -1525,7 +1499,7 @@ impl SeverityTallies {
 
 /// Per-framework compliance posture for a fleet host: the summary, plus one
 /// verdict per control so the count can be drilled into. The findings behind
-/// each verdict are NOT here - they already travel in
+/// each verdict are NOT here. They already travel in
 /// `FleetHostScan::scan_results`, and `ControlOutcome` says how to join the two.
 pub struct FleetFrameworkPosture {
     pub framework: ComplianceFramework,
