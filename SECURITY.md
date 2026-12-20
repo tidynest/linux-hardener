@@ -203,30 +203,8 @@ The project follows these security practices:
 
 ## Security Hardening This Tool Provides
 
-### Kernel Hardening
-- ASLR enforcement
-- ptrace restrictions
-- dmesg restrictions
-- Core dump restrictions
-- Module loading restrictions
-
-### Network Hardening
-- SSH configuration security
-- Firewall rule management
-- IP forwarding controls
-- ICMP restrictions
-
-### Authentication Hardening
-- PAM configuration
-- Password policies
-- Login attempt limits
-- Account lockout
-
-### System Hardening
-- Service minimisation
-- File permission auditing
-- Mandatory Access Control (SELinux/AppArmor)
-- Audit daemon configuration
+The checks each plugin makes are listed under
+[What it checks](README.md#what-it-checks) in the README.
 
 ## Compliance Standards
 
@@ -275,57 +253,14 @@ advisories against this project, see the section above.
 
 ### RUSTSEC-2026-0459 (bundled SQLite) - Fixed in 1.10.0
 
-**What it is.** SQLite before 3.54.0 can hand back uninitialised memory when it
-opens a database together with a `-wal` (write-ahead log) file whose page size
-differs from the database's (CVE-2026-119375). A crafted pair of files makes
-ordinary queries return stale bytes from the process's memory. Version 1.9.1
-and earlier compile in SQLite 3.46.0 from `libsqlite3-sys` 0.30.1, through
-`sqlx` and its `sqlite` feature, so updating the host's own SQLite package does
-not change them.
-
-**The fix.** The workspace now builds on `sqlx` 0.9.1 and `libsqlite3-sys`
-0.40.0, which bundles SQLite 3.54.1. No earlier `sqlx` release accepted a fixed
-`libsqlite3-sys`, so the advisory was accepted in `.cargo/audit.toml` and
-`deny.toml` until 0.9.1 came out; both entries are gone now. Release 1.10.0 is
-the first one built from that tree. An installed 1.9.1 or older binary still
-carries SQLite 3.46.0 until it is upgraded.
-[Issue #188](https://github.com/tidynest/linux-hardener/issues/188) tracked the
-upgrade.
-
-**Who is exposed on 1.9.1 and earlier.** Only a process that opens a database
-and `-wal` that someone less trusted could have written. The checkpoint
-database, which holds
-the files rollback restores, is always `/var/lib/linux-hardener/checkpoints.db`
-for root and your own data directory otherwise, and no database is read over
-SSH. The scan history database is the one exception. A root run takes its
-location, `[scheduler] storage.database_path`, from a config file, and that
-file can be one you, the desktop user, are able to write, in two ways:
-
-- The desktop's deep scan hands the root CLI whatever config file is chosen in
-  the app, which may be your own `~/.config/linux-hardener/config.toml`.
-- A root run that keeps your `HOME` or `XDG_CONFIG_HOME`, such as
-  `sudo -E hardener scan`, or `su` without `--login` in a session that sets
-  `XDG_CONFIG_HOME`, reads the `[scheduler]` section from your
-  `~/.config/linux-hardener/config.toml` before `/etc/linux-hardener/config.toml`.
-  The rest of the configuration is never read from there under root; this one
-  section is.
-
-So software running as your user could choose, and plant, the pair a root scan
-opens. Whether memory leaked that way could be read back has not been tested.
-
-**What to do.** Upgrade to 1.10.0 or newer. Until you can, on a machine where
-software you do not fully trust runs under your desktop account:
-
-- Run the desktop's deep scan with the config field empty, or with a file under
-  `/etc/linux-hardener/`. pkexec gives the root CLI root's own home and does not
-  pass on your `XDG_CONFIG_HOME`, so it then reads only root's own and the
-  system config.
-- Run the CLI as root with a clean environment: plain `sudo` or `su --login`,
-  not `sudo -E`, and without `HOME` or `XDG_CONFIG_HOME` in sudoers' `env_keep`.
-- Keep any config file that root reads owned by root, with `database_path`
-  unset or in a directory only root can write. On its own this only protects
-  against a mistaken path, not against software that can edit the file, which
-  is why the two points above come first.
+1.9.1 and earlier compile in SQLite 3.46.0, which can hand back uninitialised
+memory when it opens a database together with a crafted `-wal` file
+(CVE-2026-119375). Updating the host's own SQLite package does not change them.
+The one way in is the scan history database, whose location a root run can take
+from a config file the desktop user can write. **Upgrade to 1.10.0 or newer.**
+Until you can, run the desktop's deep scan with the config field empty, and run
+the root CLI with plain `sudo` or `su --login`, not `sudo -E`. The full notes
+are in the [1.10.0 changelog](CHANGELOG.md#1100---2026-12-04).
 
 A smaller, separate case: an ordinary-user CLI run keeps its checkpoint
 database in `./.linux-hardener` under the working directory (the desktop app

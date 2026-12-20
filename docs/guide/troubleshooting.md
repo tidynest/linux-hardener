@@ -228,7 +228,7 @@ reason = "No account logs in through userdbctl"
 ```
 
 The checks the second factor runs are in the
-[configuration reference](../reference/configuration.md#ssh-a-key-then-the-account-password).
+[configuration reference](../reference/ssh-second-factor.md#ssh-a-key-then-the-account-password).
 
 ## Apply fails over SSH with "Failed to determine metadata"
 

@@ -659,7 +659,7 @@ pub enum DaemonAction {
     /// The daemon reads the `schedule` key of `[scheduler]` in UTC.
     Start,
 
-    /// Run a single scan immediately without starting the daemon,
+    /// Run a single scan immediately without starting the daemon.
     RunOnce,
 
     /// Show daemon status and recent scan history.

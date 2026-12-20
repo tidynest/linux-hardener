@@ -58,10 +58,7 @@ paru -S linux-hardener
 This installs both the `hardener` CLI and the `linux-hardener-desktop` GUI.
 
 **Already have `linux-system-hardener`? Run the command above; nothing moves
-you across on its own.** The AUR is not a sync database, so `-Syu` never reads
-the new package's `replaces` and you would sit on the old one indefinitely,
-frozen at 1.5.1. Installing `linux-hardener` explicitly does work: your package
-manager offers to remove the old package as part of it.
+you across on its own** ([why](docs/guide/upgrading.md#151-and-earlier-the-package-and-the-project-are-renamed)).
 
 ### Everything else
 
@@ -72,20 +69,9 @@ A static binary and an install from source are covered in the
 ### Docker, for a read-only audit
 
 A `FROM scratch` image holding only the static binary and its licence texts
-can audit the host without being able to change it:
-
-```bash
-docker build -f packaging/docker/Dockerfile -t linux-hardener .
-
-docker run --rm --pid=host \
-  -v /etc:/etc:ro -v /var/log:/var/log:ro -v /usr/lib:/usr/lib:ro \
-  linux-hardener scan --format json
-```
-
-`apply` is unsupported in a container by design: it would need `--privileged`
-plus host namespaces, which defeats the isolation. Checks that need
-`systemctl` or D-Bus degrade to tool-unavailable findings rather than guessing.
-Details in [`packaging/docker/README.md`](packaging/docker/README.md).
+can audit the host without being able to change it. `apply` is unsupported in
+a container by design. The build and run commands are in the
+[installation guide](docs/guide/installation.md#run-with-docker-scan-and-report-only).
 
 ### From source
 
@@ -267,7 +253,7 @@ The finding prints the command that copies the file into `/etc` for you. See the
   <img src="docs/assets/screenshots/analysis-findings.png" alt="Security Analysis: findings grouped by severity" width="49%">
 </p>
 
-<p align="center"><sub>The real Leptos/WASM interface on the Midnight Teal theme, captured at 1.8.2 (2026-09-03, the console redesign) against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The build string in the footer names the commit the bundle was built from, which necessarily precedes the tag: committing the images changes the commit, so a screenshot cannot display the hash of the commit that carries it. The fixture is <code>gui-tests/tauri-mock.js</code>, held to the Rust types by <code>validate_gui_mock_fixtures.py</code> and driven by the 187-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>, along with the states these five do not reach: the finding detail expander, the per-control compliance view, the checkpoint timeline and its rollback confirmation, the expanded host panel, and the two Scheduler notes that appear only while scheduled scanning is off.</sub></p>
+<p align="center"><sub>The real Leptos/WASM interface on the Midnight Teal theme, captured at 1.8.2 (2026-09-03, the console redesign) against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 187-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these five do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
 
 ---
 

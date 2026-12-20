@@ -463,7 +463,7 @@ it on by default, so it has no row below. Where it is on, the plugin holds
 `KbdInteractiveAuthentication` and `UsePAM` at `yes` instead of the
 `KbdInteractiveAuthentication no` in the table, and `PasswordAuthentication`
 stays at `no`;
-[`[ssh]`: a key, then the account password](configuration.md#ssh-a-key-then-the-account-password)
+[`[ssh]`: a key, then the account password](ssh-second-factor.md#ssh-a-key-then-the-account-password)
 describes it.
 
 <!-- baseline-table: ssh -->
@@ -523,7 +523,7 @@ stack, and the `faillock.conf` and `pwhistory.conf` values only when their
 modules are. Where a module is missing, the plugin reports the setting as not
 enforced. `apply` still writes the file and fails the run, unless a `not
 enforced` exception accepts the absence (see
-[configuration.md](configuration.md#pam-password-policy)). `PASS_MIN_DAYS` on
+[pam.md](pam.md#pam-password-policy)). `PASS_MIN_DAYS` on
 Arch, whose shadow build has no minimum password age, is reported as not
 enforced too. The
 table in the code is `PAM_DIRECTIVES` in
@@ -552,7 +552,7 @@ above and adds two, and leaves `maxrepeat`, `PASS_MIN_DAYS`, `PASS_WARN_AGE`,
 `deny` and `remember` as they are. The tables in the code are `NIST_RULES` and
 `NIST_ONLY_ROWS` in `crates/hardener-plugins/src/pam/policy.rs`. It was added
 for [#190](https://github.com/tidynest/linux-hardener/issues/190), and
-[`[pam]` password policy](configuration.md#pam-password-policy) describes how
+[`[pam]` password policy](pam.md#pam-password-policy) describes how
 it is chosen and what a report says about it.
 
 Every value here has a recorded source: the comments in `policy.rs`, which
@@ -637,7 +637,7 @@ from the ones above:
   its new passwords use: `YESCRYPT_COST_FACTOR` under yescrypt and
   `SHA_CRYPT_MIN_ROUNDS` under SHA-512.
 
-[Password hashing in `[pam]`](configuration.md#password-hashing-in-pam)
+[Password hashing in `[pam]`](pam.md#password-hashing-in-pam)
 describes the behaviour in full. The guides column below repeats what that
 section and the comments in `hashing.rs` record. The STIG rules themselves were
 not read again for this page, so no rule identifier is quoted.
@@ -646,9 +646,9 @@ not read again for this page, so no rule identifier is quoted.
 
 | Setting | Default | Comparison | Severity | Where the value comes from | What the guides say |
 |---|---|---|---|---|---|
-| `ENCRYPT_METHOD` | `YESCRYPT` | ranked, weakest first: `DES`, `MD5`, `SHA256`, `BCRYPT`, `BLOWFISH`, `SHA512`, `YESCRYPT`, `GOST_YESCRYPT` | High | Project choice, made for #191 (2026-11-15). The code comment on the order says why bcrypt ranks below SHA-512: it reads only the first 72 bytes of a password | The DISA STIGs for RHEL 8, 9 and 10 and Ubuntu 24.04 require SHA-512, as configuration.md records, which is why a SHA-512 finding on a host held to yescrypt carries no compliance mapping and no STIG rule is mapped. NIST SP 800-53 Rev 5 IA-5(1)(d) asks for "an approved salted key derivation function"; counting yescrypt or SHA-512 towards it is this project's judgement, not NIST's. |
+| `ENCRYPT_METHOD` | `YESCRYPT` | ranked, weakest first: `DES`, `MD5`, `SHA256`, `BCRYPT`, `BLOWFISH`, `SHA512`, `YESCRYPT`, `GOST_YESCRYPT` | High | Project choice, made for #191 (2026-11-15). The code comment on the order says why bcrypt ranks below SHA-512: it reads only the first 72 bytes of a password | The DISA STIGs for RHEL 8, 9 and 10 and Ubuntu 24.04 require SHA-512, as pam.md records, which is why a SHA-512 finding on a host held to yescrypt carries no compliance mapping and no STIG rule is mapped. NIST SP 800-53 Rev 5 IA-5(1)(d) asks for "an approved salted key derivation function"; counting yescrypt or SHA-512 towards it is this project's judgement, not NIST's. |
 | `YESCRYPT_COST_FACTOR` | `5` | at least | Medium | Code comment in `hashing.rs`: 5 is "the cost every consumer uses when nothing names one", those consumers being libxcrypt, shadow and `pam_unix` | No guide read for this page names a yescrypt cost. |
-| `SHA_CRYPT_MIN_ROUNDS` | `100000` | at least | Medium | No source recorded in the code (2026-11-15). The value equals the 100000 rounds configuration.md says the DISA STIGs require | The DISA STIGs for RHEL 8, 9 and 10 and Ubuntu 24.04: SHA-512 with 100000 rounds, as configuration.md records. sha512crypt's own default is 5000. |
+| `SHA_CRYPT_MIN_ROUNDS` | `100000` | at least | Medium | No source recorded in the code (2026-11-15). The value equals the 100000 rounds pam.md says the DISA STIGs require | The DISA STIGs for RHEL 8, 9 and 10 and Ubuntu 24.04: SHA-512 with 100000 rounds, as pam.md records. sha512crypt's own default is 5000. |
 
 Overrides can raise `YESCRYPT_COST_FACTOR` to at most 11 and
 `SHA_CRYPT_MIN_ROUNDS` to at most 9999999, the largest values the code comments

@@ -23,6 +23,7 @@ The full per-release history is in [CHANGELOG.md](../../CHANGELOG.md).
 - [1.5.0 and earlier: rollback did not restore systemd unit files](#150-and-earlier-rollback-did-not-restore-systemd-unit-files)
 - [1.5.1 and earlier: the package and the project are renamed](#151-and-earlier-the-package-and-the-project-are-renamed)
 - [1.5.1 and earlier: a remote checkpoint was filed under an account you never named](#151-and-earlier-a-remote-checkpoint-was-filed-under-an-account-you-never-named)
+- [1.5.1 and earlier: `custom_directives` had no effect](#151-and-earlier-custom_directives-had-no-effect)
 - [1.10.0 and earlier: password expiry or lockout switched off read as compliant](#1100-and-earlier-password-expiry-or-lockout-switched-off-read-as-compliant)
 - [1.10.0 and earlier: re-applying PAM moves new passwords to yescrypt](#1100-and-earlier-re-applying-pam-moves-new-passwords-to-yescrypt)
 - [1.10.0 and earlier: a new plugin reports pending security updates](#1100-and-earlier-a-new-plugin-reports-pending-security-updates)
@@ -215,23 +216,20 @@ Fixed in **1.5.1**.
 ## 1.5.1 and earlier: the package and the project are renamed
 
 **Affects** everyone, and **it needs one action from you**: installing the new
-package. This line said "no action" until 2026-08-29 and was wrong.
+package.
 
 The project answered to two names. The repository and the package were
 `linux-system-hardener`; every path on your host, the systemd units, the polkit
 actions and the desktop entry were already `linux-hardener`. They are now one
 name, `linux-hardener`, written "Linux Hardener".
 
-**Nothing on your host moves.** That is why this direction was chosen over the
-other one. `/etc/linux-hardener`, `/var/lib/linux-hardener`,
+**Nothing on your host moves.** `/etc/linux-hardener`, `/var/lib/linux-hardener`,
 `/var/log/linux-hardener` and `~/.config/linux-hardener` are unchanged, and so
 are your checkpoints, your signing key, the units and the polkit actions. The
 command is still `hardener`.
 
 **You have to install the new package yourself. Nothing moves you across.**
-
-That is the whole of the action needed, and this section said the opposite
-until 2026-08-29:
+That is the whole of the action needed:
 
 ```bash
 # Arch
@@ -249,6 +247,21 @@ of installing the new one. That is the rename working, not a mistake: the new
 package carries `replaces`/`conflicts` on Arch, `Replaces`/`Breaks` in the deb
 and `Obsoletes` in the rpm, and all three are honoured when you install it.
 Say yes; declining aborts the install rather than leaving you with both.
+
+**What that metadata does not do is find you.** An upgrade sweep reads it from
+a *repository*, and there is no repository serving this project on any
+distribution. On Arch the AUR is not a sync database, so `pacman -Syu` never
+sees the new package's `replaces` and an AUR helper only checks your installed
+packages against the AUR by name. The deb and the rpm are files you download
+and install, so `apt upgrade` and `dnf upgrade` have nothing to read either.
+
+**If you do nothing, you stay on `linux-system-hardener` indefinitely.** It is
+frozen at 1.5.1 and gets no further updates.
+
+If you installed from source or from a git clone, the repository moved to
+`https://github.com/tidynest/linux-hardener`. The old address redirects, so an
+existing clone keeps working, and `git remote set-url` is tidiness rather than
+repair.
 
 ### Back up `/etc/linux-hardener/config.toml` first if you edited it
 
@@ -281,26 +294,6 @@ and there is nothing in it you must change: the per-user configuration at
 `hosts.toml` is owned by any package, so an upgrade cannot touch either. Every
 release from 1.6.0 onward carries `backup=`, so this applies to crossing 1.5.1
 and to nothing after it.
-
-**What that metadata does not do is find you.** An upgrade sweep reads it from
-a *repository*, and there is no repository serving this project on any
-distribution. On Arch the AUR is not a sync database, so `pacman -Syu` never
-sees the new package's `replaces` and an AUR helper only checks your installed
-packages against the AUR by name. The deb and the rpm are files you download
-and install, so `apt upgrade` and `dnf upgrade` have nothing to read either.
-
-The practical consequence, and the reason this is worth a paragraph: **if you
-do nothing, you stay on `linux-system-hardener` indefinitely.** It is frozen at
-1.5.1 and gets no further updates, and nothing will tell you that 1.6.0 exists.
-
-**On Arch the new package arrived with 1.6.0.** The AUR does not redirect the
-way the git remotes do, so the new name had to be submitted as a fresh package
-rather than pushed. The rpm and deb were renamed earlier.
-
-If you installed from source or from a git clone, the repository moved to
-`https://github.com/tidynest/linux-hardener`. The old address redirects, so an
-existing clone keeps working, and `git remote set-url` is tidiness rather than
-repair.
 
 ---
 
@@ -342,6 +335,21 @@ have stays valid and verifiable. Only its filing moved.
 
 ---
 
+## 1.5.1 and earlier: `custom_directives` had no effect
+
+**Affects** any `config.toml` that sets a `custom_directives` table.
+
+Earlier releases accepted and validated a
+`custom_directives` table that no plugin ever read, so anything set there had
+no effect. It has been removed rather than implemented. A file that still
+names it loads unchanged, because the key is simply ignored, but the table
+can be deleted. If it holds a directive the plugin does support, move that
+entry into `directives`, where it will take effect.
+
+Removed in **1.6.0**.
+
+---
+
 ## 1.10.0 and earlier: password expiry or lockout switched off read as compliant
 
 **Affects** hosts whose `/etc/login.defs` sets `PASS_MAX_DAYS` to `-1` or `0`,
@@ -375,7 +383,7 @@ whether yours was deliberate. If you set `PASS_MAX_DAYS -1` because you do not
 want forced password changes, you have two ways to keep it:
 
 - Choose the `nist-800-63b` password policy described in
-  [configuration.md](../reference/configuration.md#pam-password-policy), which
+  [pam.md](../reference/pam.md#pam-password-policy), which
   accepts `-1`. It still reports it as an Info departure that fails the CIS,
   DISA STIG and PCI DSS controls, which require a maximum age.
 - Or stay on the default policy and record the deviation as a policy exception
@@ -442,7 +450,7 @@ reason = "DISA STIG requires SHA-512"
 ```
 
 The same exception keeps any other host on SHA-512 on purpose. See
-[password hashing](../reference/configuration.md#password-hashing-in-pam).
+[password hashing](../reference/pam.md#password-hashing-in-pam).
 
 ### What the re-apply does not change
 

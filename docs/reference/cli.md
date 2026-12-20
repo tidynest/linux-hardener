@@ -110,22 +110,6 @@ and names itself in the refusal:
 - `audit verify`, which reads an audit log on this host. A remote host keeps
   its own log, and that one is verified on that host.
 
-Every release up to and including 1.5.1 accepted the flag on all of those,
-opened the connection, announced it unless `--quiet` had silenced that line,
-and then acted on this host regardless. The flag's only effect there was that
-an unreachable target stopped the command, so it could refuse work and never
-redirect it.
-
-`daemon` is separate again: it resolves the `[scheduler]` section through its own
-path search rather than the loader, so the merge rules that apply to `[global]`
-do not apply to it, and the first file found wins outright. `-C` is honoured:
-naming a path puts it at the **front** of that search rather than replacing it,
-so a named file carrying no `[scheduler]` section falls through to your user and
-system config exactly as if it had not been named (`load_scheduler_config` in
-`commands/daemon.rs`). This sentence said the named path *replaced* the search
-until 2026-08-20, contradicting both the section above and
-[configuration.md](configuration.md#scheduler), which had it right.
-
 ---
 
 ## Plugin Names
@@ -137,7 +121,7 @@ These names are used with `--plugin` in `scan` and `apply`:
 | `kernel` | Sysctl hardening (ASLR, ptrace, symlink protection, network) |
 | `ssh` | SSH daemon configuration |
 | `firewall` | Firewall rules (nftables, firewalld, ufw backends) |
-| `pam` | PAM password quality and aging policies |
+| `pam` | PAM password quality and ageing policies |
 | `service` | Unnecessary service minimisation |
 | `permissions` | File and directory permission auditing |
 | `audit` | Audit daemon (auditd) rule configuration |
@@ -335,19 +319,13 @@ empty one.
 The firewall backend's own reload is the least uniform of the six.
 `firewall-cmd --reload` and `ufw reload` are exactly what they say. nftables
 first runs `nft destroy table inet linux_hardener` to remove the table the
-apply installed; if that fails, `nft list table` is asked whether the table
-is genuinely gone before the rollback is allowed to continue, because an nft
-older than 1.0.6 (RHEL 9.0, among the versions this tool supports) refuses
-the `destroy` subcommand outright regardless of what the table holds. Once
-the table is confirmed gone, `nft -f` loads whichever file
-`nftables.service` actually reads on this host, probed rather than assumed:
-`/etc/nftables.conf` on Arch and Debian, `/etc/sysconfig/nftables.conf` on
-Fedora and RHEL, `/etc/nftables/rules/main.nft` on openSUSE. None of the
-three ever starts a unit; nftables is the only one of the three that can
-disable one, running `systemctl disable nftables` when the probed file is
-confirmed absent and the unit carries no `ConditionPathExists` guarding that
-same file, so a `Type=oneshot` unit left with nothing to load is not left to
-fail at every boot after.
+apply installed, then `nft -f` loads whichever file `nftables.service` actually
+reads on this host, probed rather than assumed; see
+[`[firewall]` on nftables](configuration.md#firewall-on-nftables). Where the
+probed file is confirmed absent and the unit carries no `ConditionPathExists`
+guarding it, nftables runs `systemctl disable nftables`, so
+a `Type=oneshot` unit left with nothing to load is not left to fail at every
+boot after.
 
 **Exit codes:** `0` = every file restored and every reload succeeded; `1` = the
 rollback did not fully succeed, which now covers two distinct cases the message
@@ -357,16 +335,9 @@ the previous configuration and needs attention even though the disk is correct.
 A reload the host genuinely cannot perform is not counted as a failure: a
 kernel audit configuration locked with `-e 2` is reported as restored but not
 loaded until the next reboot, and exits `0`. nftables has its own version of
-this, for a different reason than it used to. The probed boot file is
-checkpointed and restored like any other path now, so a rollback puts it back
-exactly as it stood before the apply; on a host where the very first apply
-created it, openSUSE typically, since `/etc/nftables/rules/main.nft` does not
-exist on a stock install, that restore correctly leaves the file absent, and
-the reload is then skipped rather than asking `nft` to load a file that is
-not there. The `nft destroy table inet linux_hardener` described above still
-runs first regardless, so the table the apply installed is gone from the
-running kernel whether or not the file-level reload that follows finds
-anything left to do.
+this. Where the first apply created the boot file, as on a stock openSUSE, the
+restore leaves the file absent and the reload is skipped. The table the apply
+installed is still removed from the running kernel.
 
 ---
 
@@ -589,7 +560,7 @@ The value pinned into the exception is not typed on the command line: it is
 read from the current scan of `PLUGIN_ID`, from the finding whose exception key
 matches `KEY`. A key the scan did not produce is refused by name, which is also
 the input validation for a caller reaching this over IPC rather than a
-terminal - a crafted key can never match a live finding.
+terminal, so a crafted key can never match a live finding.
 
 Worked example, a host with no SELinux or AppArmor installed:
 
@@ -607,8 +578,7 @@ $ hardener scan --plugin mac-hardening
 ```
 
 Under `--format json`, `add` prints the written row rather than a sentence.
-The field order is alphabetical, not insertion order: `serde_json::to_value`
-is backed by a `BTreeMap` without the `preserve_order` feature.
+Fields are in alphabetical order.
 
 ```json
 {"approved_by":null,"expires":null,"key":"mac-present","path":"/etc/linux-hardener/config.toml","reason":"no MAC system on this image","section":"mac","ticket":null,"value":"None"}
@@ -647,10 +617,9 @@ other line of `config.toml` as it was, and writes an audit entry.
 An `exception` documents a deviation the engine found. A `scope` exclusion
 covers a control the engine cannot assess at all, such as an ISO 27001 Annex A
 control about premises on a host with no premises. **The two are not
-interchangeable: an exclusion can never mute a failing control.** The report
-generator decides a live finding, an unchecked control and an assessed control
-before it looks at exclusions, so an exclusion can only ever convert a control
-that would otherwise read Manual Review.
+interchangeable: an exclusion can never mute a failing control.** See
+[`[compliance]`](configuration.md#compliance) for why, and for when an
+exclusion stops applying.
 
 **It refuses `--ssh`**, like `exception`, because it edits this host's own
 configuration file. Unlike `exception`, that file is also the policy the
@@ -673,7 +642,7 @@ hardener scope exclude <FRAMEWORK> <CONTROL> --reason <REASON> [OPTIONS]
 | `--reason <TEXT>` | Why the control does not apply. Required: an exclusion raises the score by leaving its denominator, and an unexplained one raises it for no stated cause | |
 | `--approved-by <NAME>` | Who approved it | none |
 | `--ticket <REF>` | Approval ticket or issue reference | none |
-| `--review-by <DATE>` | Date the exclusion must be reviewed again (ISO 8601) | the framework's own interval, below |
+| `--review-by <DATE>` | Date the exclusion must be reviewed again (ISO 8601) | twelve months; see [the interval](configuration.md#the-interval-comes-from-the-framework-owner) |
 | `--host <HOST>` | A host the exclusion covers, repeatable. Matched against a saved profile's name, hostname, `user@host:port` target, or that target with the port dropped (`user@host`), case-insensitively | every host |
 
 `approved_date` is always written, and is not a flag. Without it the config
@@ -699,30 +668,6 @@ report time, so no catalogue exists at the moment of the write, and an exclusion
 for one of them cannot take effect whatever it names, which the warning above
 already says.
 
-### The review interval comes from the framework owner
-
-`--review-by` defaults to **twelve months** for every framework. Four publish
-an interval that bears on a scope determination and the rest publish none,
-naming a change trigger instead:
-
-| Framework | Basis for twelve months |
-|---|---|
-| PCI DSS | Req 12.5.2, explicit. **Service providers must set six months by hand** under 12.5.2.1; the tool cannot know which an operator is, so it does not guess |
-| FedRAMP | CA-2, annual independent assessment |
-| SOC 2 | Type II observation period, scoping re-decided per engagement |
-| NIST 800-171 | 32 CFR 170.22, annual affirmation of continuing compliance. The three-year figure often quoted is the certification assessment cycle, which is a different obligation |
-| ISO 27001, NIST 800-53, HIPAA, GDPR, CIS, STIG | No published interval. Twelve months is this project's default, not a framework requirement |
-
-The date is a backstop rather than the mechanism. Six of the ten frameworks
-name a change trigger instead of an interval, in near-identical language, and
-the machine-detectable one is that a plugin has gained the ability to assess an
-excluded control. That supersedes the declaration on the next scan without
-waiting for the review date, because the engine's answer beats a human's
-estimate of what the engine cannot do.
-
-An exclusion whose `review_by` has passed, or which carries no parseable date
-at all, returns the control to Manual Review. It never returns it to Pass.
-
 ### scope include
 
 ```
@@ -745,7 +690,7 @@ hardener report [FLAGS]
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `-s`, `--scenario <SCENARIO>` | Use case preset: `server`, `workstation`, `government`, `healthcare`, `financial`, `gdpr`, `all`. **`all` is all ten frameworks.** See the note below. | `server` |
+| `-s`, `--scenario <SCENARIO>` | Use case preset: `server`, `workstation`, `government`, `healthcare`, `financial`, `gdpr`, `all`. **`all` is all ten frameworks.** | `server` |
 | `--framework <FRAMEWORK>` | Specific framework: `cis`, `stig`, `nist`, `pcidss`, `hipaa`, `gdpr`, `iso27001`, `soc2`, `800-171`, `fedramp` | |
 | `--profile <PROFILE>` | Compliance ID profile: `generic`, `rhel10` | auto-detect |
 | `--report-format <FORMAT>` | Report format: `text` (or `txt`), `json`, `csv`, `html`, `pdf`. This is the only flag that reaches the CSV, HTML and PDF formatters, none of which the global `--format` renders | `text`, or `json` under `--format json` |
@@ -794,26 +739,6 @@ hardener report --framework stig --profile rhel10   # Force RHEL 10 STIG V1R1 ID
 hardener report --interactive                # Step-by-step wizard
 hardener report --scenario all --output report.json --report-format json
 ```
-
-**`--scenario all` is all ten frameworks**, because `Scenario::All` in
-`crates/hardener-compliance/src/config.rs` returns `ComplianceFramework::ALL`
-rather than a list of its own. A framework added to `ALL` reaches this scenario
-without a second edit.
-
-**It rendered nine until 2026-08-18**, omitting ISO 27001 while
-`Scenario::name()` returned "All Frameworks", and
-`crates/hardener-compliance/tests/config_tests.rs` asserted the length was nine,
-so the suite pinned the omission rather than catching it. The hand-written list
-was a second copy of `ALL` and drifted the way a second copy does. Recorded
-because a report that silently omits a framework is indistinguishable from one
-where that framework had nothing to say.
-
-**The desktop fleet table is a different decision and still scores nine.**
-`FLEET_FRAMEWORKS` in `src-tauri/src/commands.rs` omits ISO 27001 deliberately:
-it is a column rather than a report, and ISO 27001's measured ceiling is 11.8
-per cent, so the column could never leave the critical band however well a host
-is hardened. Per-host ISO 27001 remains available through `--framework
-iso27001`.
 
 ---
 
