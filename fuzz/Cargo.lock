@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-common"
-version = "1.11.0"
+version = "1.11.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-core"
-version = "1.11.0"
+version = "1.11.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-distro"
-version = "1.11.0"
+version = "1.11.1"
 dependencies = [
  "hardener-common",
  "serde",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-plugins"
-version = "1.11.0"
+version = "1.11.1"
 dependencies = [
  "async-trait",
  "hardener-common",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-state"
-version = "1.11.0"
+version = "1.11.1"
 dependencies = [
  "ed25519-dalek",
  "hardener-common",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "hardener-types"
-version = "1.11.0"
+version = "1.11.1"
 dependencies = [
  "jiff",
  "serde",
