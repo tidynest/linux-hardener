@@ -131,7 +131,7 @@ sudo ./scripts/containers/create-container.sh arch clean         # Remove contai
 | `rhel` (Rocky Linux, RHEL-compatible) | `hardener-test-rhel` |
 | `opensuse` | `hardener-test-opensuse` |
 | `arch-nftables` (fixture variant, not in `DISTRO_ORDER`) | `hardener-test-nftables` |
-| `gentoo` (systemd stage3, not in `DISTRO_ORDER`; only the cross-distribution suite has run on it, with `--distro gentoo`) | `hardener-test-gentoo` |
+| `gentoo` (systemd stage3, not in `DISTRO_ORDER`; the cross-distribution and differential suites have run on it, with `--distro gentoo`) | `hardener-test-gentoo` |
 
 **The Ubuntu container is the newest entry and is now validated like the rest.**
 It takes the Debian family's code path and the same `debootstrap` bootstrap,
@@ -836,6 +836,16 @@ the same reason a filter that matches nothing is not a pass: absence concluded
 from nothing scores a host this run never looked at. `pwscore` being absent is a
 real answer rather than a skip, since no libpwquality means no
 `pam_pwquality.so` either.
+
+A stack that loads `pam_passwdqc.so` and no `pam_pwquality.so`, as stock
+Gentoo's does, reads as `passwdqc`, and the pair asks that module instead. The
+first reading wants the tool's `pam-passwdqc-enforce` and `pam-passwdqc-min`
+met, counting a row the tool left unchecked as unmet. The second creates a
+short-lived probe account and asks PAM itself through `chpasswd`, which runs
+the stack's password-change path as root, and `enforce=everyone` covers root.
+`pwqcheck` is not asked: it refused `abc` on stock Gentoo too, where
+`enforce=none` lets PAM accept it after a warning, so it cannot see the one
+setting that turns passwdqc from advice into a rule.
 
 ### The preview an operator approved, against the apply that followed
 
