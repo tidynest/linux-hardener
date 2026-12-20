@@ -1333,7 +1333,9 @@ vendor_survival_probe_readings() {
     local field scheme home mode session_umask octal='^[0-7]{3,4}$'
     # A here-string rather than a pipe: chpasswd's own status is what matters,
     # and a pipeline reports its last stage's.
-    if ! chpasswd <<<"$DIFF_PROBE_USER:$DIFF_PROBE_PASSWORD"; then
+    # stdout discarded: pam_passwdqc prints its advice there, a suggested
+    # password included, and this function's stdout is the capture.
+    if ! chpasswd <<<"$DIFF_PROBE_USER:$DIFF_PROBE_PASSWORD" >/dev/null; then
         echo "FATAL: chpasswd failed for the probe account" >&2
         return 1
     fi
@@ -2417,10 +2419,15 @@ firewall_ruleset_snapshot() {
         echo "  iptables said: ${ipt_out:-(nothing)}" >&2
         return 1
     fi
+    # `if`, never a bare `&&`: a guard that evaluates false as the block's last
+    # line is the block's status, and pipefail makes it the function's. On
+    # Gentoo, which ships no iptables, that discarded a good nft reading and
+    # returned 1 with no message. grep's no-match is status 1 and not a
+    # failure; anything above that is.
     {
-        (( nft_rc == 0 )) && printf '%s\n' "$nft_out"
+        if (( nft_rc == 0 )); then printf '%s\n' "$nft_out"; fi
         echo "=== iptables policies ==="
-        (( ipt_rc == 0 )) && grep '^-P' <<< "$ipt_out"
+        if (( ipt_rc == 0 )); then grep '^-P' <<< "$ipt_out" || (( $? == 1 )); fi
     } | sed -E 's/counter packets [0-9]+ bytes [0-9]+ ?//; s/ # handle [0-9]+//; s/[[:space:]]+$//'
 }
 
@@ -7288,6 +7295,30 @@ password required pam_unix.so" pam_pwquality.so
     CHECKS_FAILED=$pwquality_saved_failed
     rm -rf "$pwquality_fixture"
     PWQUALITY_STACK_FILES=("${pwquality_saved_files[@]}")
+
+    # === The firewall ruleset snapshot ===
+    #
+    # One view missing must still yield the other. Gentoo ships nft and no
+    # iptables, and the snapshot returned 1 there without a word, because its
+    # last line was a `&&` guard that evaluated false and pipefail carried that
+    # out as the function's status. Every image before it had both tools.
+    # shellcheck disable=SC2329  # called indirectly, through the snapshot
+    nft() { printf 'table inet linux_hardener {\n}\n'; }
+    # shellcheck disable=SC2329  # called indirectly, through the snapshot
+    iptables() { echo "iptables: command not found" >&2; return 127; }
+    check_status 0 "nft alone is a snapshot, not a failure" firewall_ruleset_snapshot
+    check_eq "$(firewall_ruleset_snapshot | head -1)" "table inet linux_hardener {" \
+        "and the snapshot carries what nft said"
+    # shellcheck disable=SC2329  # called indirectly, through the snapshot
+    nft() { echo "nft: command not found" >&2; return 127; }
+    # shellcheck disable=SC2329  # called indirectly, through the snapshot
+    iptables() { printf -- '-P INPUT DROP\n-A INPUT -i lo -j ACCEPT\n'; }
+    check_eq "$(firewall_ruleset_snapshot | tail -1)" "-P INPUT DROP" \
+        "iptables alone is a snapshot too, keeping only the policies"
+    # shellcheck disable=SC2329  # called indirectly, through the snapshot
+    iptables() { echo "iptables: command not found" >&2; return 127; }
+    check_status 1 "neither view is a refusal" firewall_ruleset_snapshot
+    unset -f nft iptables
 
     # === The permissions oracle ===
     #
