@@ -339,10 +339,14 @@ check_gui_artefacts() {
     #
     # The rule is the GUI runner's own, deliberately: two definitions of "the
     # bundle is current" is how they come to disagree, and the runner's is the
-    # one that decides.
+    # one that decides. Keep these paths equal to NEWER_SOURCE in
+    # scripts/test/gui/run-gui-tests.sh: hardener-types was missing here until
+    # 2026-12-20, so a types-only change passed pre-flight and the GUI suite
+    # refused the bundle mid-run.
     local newer
     newer=$(find "$PROJECT_DIR/crates/hardener-ui/src" \
                  "$PROJECT_DIR/crates/hardener-ui/styles.css" \
+                 "$PROJECT_DIR/crates/hardener-types/src" \
         -newer "$PROJECT_DIR/crates/hardener-ui/dist/index.html" -print -quit 2>/dev/null)
     if [[ -n "$newer" ]]; then
         GUI_ARTEFACTS_PRESENT=false
