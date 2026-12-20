@@ -624,13 +624,14 @@ result and every per-distribution difference is in
 [distribution-validation.md](distribution-validation.md). Four families, not
 five: Fedora and Rocky are both RedHat. `DistroFamily` in
 `crates/hardener-distro/src/lib.rs` has a fifth variant, Gentoo, added on
-2026-12-20 for the updates plugin. Three suites have run on Gentoo, on
+2026-12-20 for the updates plugin. Every suite has run on Gentoo, on
 2026-12-20. The cross-distribution suite passed read-only, 117 of 117, and
 under `--apply --booted`, 159 declared, 157 passed, 0 failed and the same 8
 skips as the other six. The differential suite, booted, passed 98 of 98 with
 10 rows unaskable, the same ten Arch declares. The GUI suite passed 187 of 187
 on Playwright's own Chromium, since Gentoo has no prebuilt one. The package
-suite has not run there.
+suite passed 30 of 31 under `--apply`, the skip being the desktop binary, which
+was not built, as in the last run on the other six.
 
 **Twenty distribution identifiers are accepted, and six distributions have
 been run.** `Distribution::map_to_family` in
@@ -651,11 +652,10 @@ dated result in [distribution-validation.md](distribution-validation.md). Linux
 Mint, Pop!\_OS, elementary, RHEL proper, CentOS, AlmaLinux, Oracle Linux,
 Manjaro, EndeavourOS, Garuda, openSUSE Tumbleweed and SLES are still accepted on
 family routing alone, and so is whichever of `opensuse` and `opensuse-leap` the
-Leap container does not present, both being in the allowlist, and so is
-`gentoo`, which has run the cross-distribution, differential and GUI suites
-and not the package one. That is
-thirteen identifiers no suite has ever run, the six every suite has, and
-Gentoo between them.
+Leap container does not present, both being in the allowlist. `gentoo` is
+not among them: every suite has run on it with `--distro gentoo`, though it is
+not yet in their default run. That is thirteen identifiers no suite has ever
+run, the six every default run covers, and Gentoo.
 
 **No hardware variation is covered and no kernel variation is covered.** Every
 container is `systemd-nspawn`, which shares the host's kernel, so six
