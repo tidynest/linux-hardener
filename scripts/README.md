@@ -1,6 +1,6 @@
 # Project Scripts
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21
 
 This directory contains utility scripts for the Linux Hardening Tool project.
 
@@ -57,6 +57,7 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 | **Tauri GUI tests** | `sudo ./scripts/test/gui/run-tauri-gui-tests.sh` |
 | **Desktop tests (host)** | `./scripts/test/run-desktop-tests.sh` |
 | **SSH ignored tests (booted fixture)** | `./scripts/test/ssh-ignored-suite.sh` |
+| **Fresh login after apply (#238)** | `sudo bash -c './scripts/test/login-check-suite.sh'` |
 | **PARALLEL: All tests** | `sudo ./scripts/test/run-all-tests-parallel.sh --apply` |
 | **PARALLEL: All + desktop** | `sudo ./scripts/test/run-all-tests-parallel.sh --apply --desktop` |
 | **PARALLEL: All + kitty** | `sudo ./scripts/test/run-all-tests-parallel.sh --apply --kitty` |
@@ -815,6 +816,58 @@ sudo ./scripts/containers/create-container.sh arch
 ```
 
 **Exit status**: the first failing binary's, after all three have run and the machine is stopped.
+
+---
+
+### Login Check Suite
+
+**Script**: `login-check-suite.sh`
+
+**Purpose**: Proves on real sshd, on every distribution in `DISTRO_ORDER`, that
+an apply over SSH notices a login it broke (#238). Each distribution's container
+is recreated and booted with the SSH fixture, then three cases run with the host
+build of `hardener`:
+
+- **negative**: a `DenyUsers root` drop-in is written but not loaded, so the
+  baseline login works and the apply's own sshd restart loads it. The apply must
+  exit non-zero and name the failed login and its checkpoint. This is the case
+  that shows the check can go red.
+- **refused**: sshd, and Ubuntu's `ssh.socket`, are stopped with a timer
+  restarting them 3 s later, and the apply runs through an ssh master opened
+  first. The baseline login meets a refused port and must retry until sshd is
+  back. A probe confirms the port really was refused, so the case cannot pass on
+  an sshd that never went down. A baseline that gave up prints "does not work before the
+  apply" before the apply starts, and the case fails on that line: the verdict
+  after the apply reads the same whether or not the retry happened.
+- **positive**: `apply --plugin ssh --plugin firewall` exits 0 and reports a
+  login that works.
+
+Between cases `/etc/ssh` is restored from a snapshot taken after setup, so the
+next apply has real work: an apply that changes nothing makes no after-check.
+The whole directory, because the SSH plugin writes the main `sshd_config` as
+well as its drop-in. The fixture's `MaxAuthTries 10` is removed at setup: it
+sorts before the plugin's drop-in, so the plugin reported that change as failed
+and every apply exited 1. Each restart the suite makes runs `systemctl
+reset-failed` first: a quick apply restarts sshd often enough to hit systemd's
+start limit (5 in 10 s), after which sshd will not start at all. The
+key-then-password case is not built yet.
+
+**Usage**:
+```bash
+cargo build -p hardener-cli
+# One password prompt for the whole run
+sudo bash -c './scripts/test/login-check-suite.sh'
+# Some distributions only
+sudo bash -c './scripts/test/login-check-suite.sh arch debian'
+# A control run against a build from before the check: every case must FAIL
+sudo bash -c 'HARDENER_BIN=/path/to/old/hardener ./scripts/test/login-check-suite.sh arch'
+```
+
+**Output**: `test-results/login-check/<timestamp>/summary.txt`, one PASS or FAIL
+line per distribution and case, with the binary's identity at the top and a log
+per case beside it.
+
+**Exit status**: 0 only when every case passed on every distribution run.
 
 ---
 

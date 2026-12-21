@@ -418,6 +418,28 @@ mod fleet_mutation_tests {
         let nothing: RollbackStatus = serde_json::from_str(r#"{"state":"nothingtodo"}"#).unwrap();
         assert!(matches!(nothing, RollbackStatus::NothingToDo));
     }
+
+    #[test]
+    fn an_apply_outcome_without_a_login_check_still_reads() {
+        // A payload from a release before the check existed. It must still
+        // parse, with no login result, rather than failing the whole fleet view.
+        let json = r#"{"name": "a", "target":"a","status":{"state":"failed","error":"x"}}"#;
+        let outcome: ApplyOutcome = serde_json::from_str(json).unwrap();
+        assert_eq!(outcome.login_check, None);
+    }
+
+    #[test]
+    fn a_failed_login_check_round_trips_with_its_reason() {
+        let check = LoginCheck::Failed {
+            reason: "Permission denied (publickey).".into(),
+        };
+        let json = serde_json::to_string(&check).unwrap();
+        assert_eq!(
+            json,
+            r#"{"state":"failed","reason":"Permission denied (publickey)."}"#
+        );
+        assert_eq!(serde_json::from_str::<LoginCheck>(&json).unwrap(), check);
+    }
 }
 mod fleet_tests {
     use crate::*;

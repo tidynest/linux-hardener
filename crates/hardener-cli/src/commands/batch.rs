@@ -1,5 +1,6 @@
 //! `hardener batch scan`: scan many remote hosts concurrently.
 
+use super::apply::login;
 use super::privilege::{is_privileged, refusal_reason};
 use super::state::{get_checkpoint_manager, record_outcome};
 use crate::cli::OutputFormat as CliOutputFormat;
@@ -25,8 +26,8 @@ use hardener_types::ComplianceReport;
 use hardener_types::remote::{HostsConfig, RemoteHostProfile};
 use hardener_types::time;
 use hardener_types::{
-    ApplyOutcome, ApplyStatus, ControlOutcome, DivergenceState, PluginOutcome, RollbackOutcome,
-    RollbackResult, RollbackStatus,
+    ApplyOutcome, ApplyStatus, ControlOutcome, DivergenceState, LoginCheck, PluginOutcome,
+    RollbackOutcome, RollbackResult, RollbackStatus,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -1313,7 +1314,13 @@ pub fn apply_exit_code(outcomes: &[ApplyOutcome]) -> i32 {
             ApplyStatus::Validated { failed, .. } if *failed > 0 => 1,
             _ => 0,
         };
-        code = code.max(c);
+        // A host nobody can log in to any more is a host-level failure,
+        // however cleanly its plugins applied.
+        let login = match o.login_check {
+            Some(LoginCheck::Failed { .. }) => 2,
+            _ => 0,
+        };
+        code = code.max(c).max(login);
     }
     code
 }
@@ -1445,6 +1452,9 @@ fn render_apply_text(outcomes: &[ApplyOutcome]) -> String {
                 push_failed(&mut out, error);
             }
         }
+        if let Some(check) = &o.login_check {
+            push_detail(&mut out, "login", &login_text(check));
+        }
         out.push('\n');
     }
     out.push_str("---\n");
@@ -1458,6 +1468,22 @@ fn render_apply_text(outcomes: &[ApplyOutcome]) -> String {
         ]),
     ));
     out
+}
+
+/// One host's fresh login result, as its `login:` detail row says it.
+fn login_text(check: &LoginCheck) -> String {
+    match check {
+        LoginCheck::Verified => "a fresh login works".green().to_string(),
+        LoginCheck::KeyStepOnly => "key accepted; the second step needs a person, so it \
+                                    was not finished"
+            .yellow()
+            .to_string(),
+        LoginCheck::NotVerified { reason } => {
+            format!("not verified: {reason}").yellow().to_string()
+        }
+        LoginCheck::NotVerifiedLocal => "not verified on this machine".yellow().to_string(),
+        LoginCheck::Failed { reason } => format!("FAILED: {reason}").red().bold().to_string(),
+    }
 }
 
 fn render_apply_json(outcomes: &[ApplyOutcome]) -> String {
@@ -1620,29 +1646,41 @@ async fn apply_one(
     checkpoint: Option<CheckpointManager>,
 ) -> ApplyOutcome {
     let target = display_target(&profile);
-    let exec: Arc<dyn SystemExecutor> =
-        match SshExecutor::connect(host_ssh_config(&profile, timeout)).await {
-            Ok(e) => Arc::new(e),
-            Err(e) => {
-                return ApplyOutcome {
-                    name: profile.name,
-                    target,
-                    status: ApplyStatus::Failed {
-                        error: e.to_string(),
-                    },
-                };
-            }
-        };
+    let ssh_config = host_ssh_config(&profile, timeout);
+    let exec: Arc<dyn SystemExecutor> = match SshExecutor::connect(ssh_config.clone()).await {
+        Ok(e) => Arc::new(e),
+        Err(e) => {
+            return ApplyOutcome {
+                name: profile.name,
+                target,
+                status: ApplyStatus::Failed {
+                    error: e.to_string(),
+                },
+                login_check: None,
+            };
+        }
+    };
     if execute && !is_privileged(exec.as_ref()).await {
         let error = refusal_reason(&target);
         return ApplyOutcome {
             name: profile.name,
             target,
             status: ApplyStatus::Failed { error },
+            login_check: None,
         };
     }
+    // The fresh login check, as `apply --ssh` makes it: a baseline now, and
+    // the next login after the apply judged against it.
+    let baseline = if execute && login::touches_remote_access(&plugin_ids, &config) {
+        Some(login::Baseline {
+            target: &ssh_config,
+            before: login::verify_login(&ssh_config, exec.as_ref()).await,
+        })
+    } else {
+        None
+    };
     let result = super::apply::apply_host(
-        exec,
+        exec.clone(),
         &plugin_ids,
         !execute, // dry_run
         &config,
@@ -1652,10 +1690,15 @@ async fn apply_one(
         true, // quiet: per-host rows convey the outcome
     )
     .await;
+    let login_check = match &baseline {
+        Some(baseline) => login::login_after(Some(baseline), &result, exec.as_ref()).await,
+        None => None,
+    };
     ApplyOutcome {
         name: profile.name,
         target,
         status: status_from_result(execute, &result),
+        login_check,
     }
 }
 
@@ -1936,6 +1979,7 @@ pub async fn run_apply(opts: BatchApplyOptions) -> anyhow::Result<()> {
             status: ApplyStatus::Failed {
                 error: "apply task did not complete".to_string(),
             },
+            login_check: None,
         },
         move |profile| {
             let plugin_ids = plugin_ids.clone();
@@ -1961,6 +2005,15 @@ pub async fn run_apply(opts: BatchApplyOptions) -> anyhow::Result<()> {
                 outcome,
             )
             .await;
+            if let Some(outcome) = o.login_check.as_ref().and_then(login::audit_outcome) {
+                record_outcome(
+                    &logger,
+                    ActionType::Apply,
+                    format!("login check @ {}", o.target),
+                    outcome,
+                )
+                .await;
+            }
         }
     }
 

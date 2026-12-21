@@ -289,6 +289,32 @@ is only tightened to `prohibit-password` (key-based root login still works, so t
 session is not severed). The scan keeps recommending `no`, so a rescan honestly
 reports the residual gap. Reaching `no` is a deliberate console step.
 
+Fresh login check: the session running an apply survives it, because sshd keeps
+an established connection through a restart and a firewall keeps an established
+flow. So the session itself cannot show that the apply left a new login working.
+When `apply --ssh` or `batch apply --execute` includes `ssh` or `firewall`,
+hardener logs in once with a fresh `ssh` before the apply, and once more after it
+when either plugin changed something, failed part way, or errored. Each login is
+a new connection: `ControlMaster=no`, `ControlPath=none`, `BatchMode=yes`, the
+same key, port and host-key policy as the session, under a budget of twice the
+connect timeout. A refused port is retried every second inside that budget,
+because sshd refuses connections for a moment while the apply restarts it.
+
+| Result | What you see | Exit |
+|--------|--------------|------|
+| The login works | `A fresh SSH login as root@host works after the apply.` | unchanged |
+| The login fails | an error naming the reason and the checkpoint to roll back to, with the advice to keep the session open | `apply`: non-zero; `batch apply`: tier 2 |
+| The key was accepted and the server asks for a second step | a warning that the login was not finished, since no person is there to answer | unchanged |
+| The login did not work before the apply either | `apply`: a warning before any plugin runs. If the login after the apply fails too, it is a warning that it failed before as well, not a failure, since the apply did not cause it | unchanged |
+| The apply ran on this machine | a warning to try a new login from another terminal; a loopback login does not cross the firewall a remote one does | unchanged |
+
+Root on a host that asks for a second step is the exception to the warning row:
+sshd refuses root every keyboard-interactive step under any `PermitRootLogin`
+but `yes`, so that login can never finish and is reported as failed. A pass or a
+failure is recorded in the audit trail as `login check @ <host>`; a warning is
+not, because it proves nothing either way. The desktop's fleet apply runs
+`batch apply`, so its host rows carry the same result as a Login cell.
+
 ### Roll Back Changes
 
 ```bash
@@ -358,6 +384,10 @@ The --all and --host flags are mutually exclusive. Output honours the global
 |  1   | All hosts reachable, but at least one host has findings         |
 |  2   | At least one host errored/was unreachable, or a usage error    |
 |      | (no hosts selected, unknown --host name)                       |
+
+`batch apply --execute` uses the same tiers, with `1` for an apply failure. A
+fresh login that fails after the apply makes that host a tier `2` failure, the
+same as an unreachable host, because the next person to connect cannot.
 
 ## Desktop Hosts Screen
 
@@ -619,4 +649,4 @@ Planned for future releases:
 - Jump host / bastion support
 - Remote checkpoint storage option
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21

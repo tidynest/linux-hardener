@@ -1437,3 +1437,60 @@ fn real_sshd_runs_the_second_factor_once_a_line_above_a_foot_include_is_on() {
     );
     assert_eq!(global.methods, vec![POLICY.to_string()]);
 }
+
+/// A session as `user`, with uid `uid`, from 192.0.2.10, on a host whose
+/// sshd_config in force is at `config`, and what `sshd -T` prints for it.
+fn root_check_host(user: &str, uid: &str, config: &str, dumped: CommandOutput) -> MockExecutor {
+    let connection = format!("user={user},host=192.0.2.10,addr=192.0.2.10");
+    MockExecutor::new()
+        .with_command("id", &["-u"], ok(&format!("{uid}\n")))
+        .with_command("id", &["-un"], ok(&format!("{user}\n")))
+        .with_command(
+            "printenv",
+            &["SSH_CONNECTION"],
+            ok("192.0.2.10 50000 192.0.2.1 22\n"),
+        )
+        .with_file(config, "")
+        .with_command("sshd", &["-T", "-f", config, "-C", &connection], dumped)
+}
+
+#[tokio::test]
+async fn root_under_prohibit_password_cannot_finish_a_second_step() {
+    let host = root_check_host("root", "0", LIVE, dump(POLICY, "prohibit-password"));
+    assert_eq!(root_cannot_finish_second_step(&host).await, Ok(true));
+}
+
+#[tokio::test]
+async fn root_under_permit_root_login_yes_can() {
+    let host = root_check_host("root", "0", LIVE, dump(POLICY, "yes"));
+    assert_eq!(root_cannot_finish_second_step(&host).await, Ok(false));
+}
+
+#[tokio::test]
+async fn root_check_ignores_any_other_account() {
+    // Only `id -u` is registered, so asking sshd anything would fail the test.
+    let host = MockExecutor::new().with_command("id", &["-u"], ok("1000\n"));
+    assert_eq!(root_cannot_finish_second_step(&host).await, Ok(false));
+}
+
+#[tokio::test]
+async fn a_uid_zero_account_by_another_name_is_root_to_sshd() {
+    let host = root_check_host("toor", "0", LIVE, dump(POLICY, "prohibit-password"));
+    assert_eq!(root_cannot_finish_second_step(&host).await, Ok(true));
+}
+
+#[tokio::test]
+async fn the_root_check_reads_opensuses_vendor_sshd_config() {
+    let vendor = "/usr/etc/ssh/sshd_config";
+    let host = root_check_host("root", "0", vendor, dump(POLICY, "prohibit-password"));
+    assert_eq!(root_cannot_finish_second_step(&host).await, Ok(true));
+}
+
+#[tokio::test]
+async fn a_session_whose_uid_cannot_be_read_is_an_error_not_a_pass() {
+    assert!(
+        root_cannot_finish_second_step(&MockExecutor::new())
+            .await
+            .is_err()
+    );
+}

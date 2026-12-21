@@ -84,7 +84,7 @@ const SECOND_FACTOR_HINT: &str = "the host asks for a password or a second facto
 /// requiring a key and then the account password prints to a client in
 /// `BatchMode`. Telling that operator to load a key would send them after one
 /// that already worked.
-fn server_wants_a_prompt(detail: &str) -> bool {
+pub(crate) fn server_wants_a_prompt(detail: &str) -> bool {
     const PREFIX: &str = "Permission denied (";
     detail.match_indices(PREFIX).any(|(at, _)| {
         detail[at + PREFIX.len()..]

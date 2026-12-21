@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An apply over SSH checks that a new login still works (#238).** The
+  session running an apply survives it, so it could not show that the apply
+  had locked everyone else out. `apply --ssh` and `batch apply --execute` now
+  make a fresh `ssh` login before an apply that includes `ssh` or `firewall`,
+  and another after it when either plugin changed something or failed. A
+  login that fails afterwards exits non-zero (tier 2 in `batch apply`), names
+  the checkpoint to roll back to, and is recorded in the audit trail.
+  `apply --ssh` also warns, before anything is written, when the login
+  already fails. The desktop's fleet apply shows the result as a Login cell. A
+  container suite, `scripts/test/login-check-suite.sh`, runs a negative
+  control, a refused port and a clean apply on all seven distributions.
+
 ### Fixed
 
 - **A scheduled scan honours the policy in the config file it was named
@@ -8887,4 +8901,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [1.0.1]: https://github.com/tidynest/linux-hardener/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/tidynest/linux-hardener/releases/tag/v1.0.0
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21

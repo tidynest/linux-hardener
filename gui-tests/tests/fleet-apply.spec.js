@@ -99,6 +99,8 @@ test.describe('Fleet Apply', () => {
     // cancel worked: that element does not exist in either case.
     await expect(page.getByText(/applied/)).toHaveCount(0);
     await expect(page.getByText(/would change/)).toBeVisible();
+    // A preview never logs in, so it carries no login result.
+    await expect(page.getByText(/^Login /)).toHaveCount(0);
   });
 
   // T-FAPPLY-08: Confirming executes and renders results
@@ -111,6 +113,10 @@ test.describe('Fleet Apply', () => {
     // how many changes landed. `.fleet-results` never existed.
     await expect(page.getByText(/\d+ applied/)).toBeVisible();
     await expect(page.getByText('web-01').first()).toBeVisible();
+    // The fresh login check (#238): a short cell, and the reason on the
+    // wrapping line below the row rather than in the cell.
+    await expect(page.getByText('Login not verified', { exact: true })).toBeVisible();
+    await expect(page.locator('.fleet-outcome .host-row-note')).toContainText('Permission denied');
   });
 
   // T-FAPPLY-09: Roll back mode also previews via dry-run

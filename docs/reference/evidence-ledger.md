@@ -1,6 +1,6 @@
 # Evidence Ledger
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21
 
 This release does not claim to be proven bug-free. It claims something narrower
 and checkable: every capability it advertises carries a named piece of evidence
@@ -30,19 +30,20 @@ Numbers taken from commands rather than from prose. Re-measure before amending
 them; do not copy a figure from an older document.
 
 The heading date and the version row are from 2026-11-20. The count rows have
-moved since: the test counts were last measured on 2026-12-20 at `e221d77a`,
-version 1.11.0, and still hold at 1.11.1, which added no tests.
+moved since: the test counts were last measured on 2026-12-21 at `047eeaee`,
+on the #238 branch after 1.11.1, with `cargo test --workspace`. The nextest row
+follows from it by the identities below rather than from a nextest run.
 
 | Measurement | Command | Reading |
 |---|---|---|
 | Workspace version measured | `grep -m1 '^version' Cargo.toml` | 1.9.1 |
-| Tests the default suite runs | `cargo nextest run --workspace` | 2764 passed, 46 skipped |
-| Tests `cargo test` runs, doctests included (nextest total plus 6 doctests) | `cargo test --workspace`, summing every `test result:` line | 2770 passed, 0 failed, 53 ignored |
+| Tests the default suite runs | `cargo nextest run --workspace` | 2800 passed, 46 skipped |
+| Tests `cargo test` runs, doctests included (nextest total plus 6 doctests) | `cargo test --workspace`, summing every `test result:` line | 2806 passed, 0 failed, 53 ignored |
 | Doctests, which nextest does not run at all | `cargo test --doc --workspace` | 6 passed, 7 ignored |
 | Test binaries reporting a result | `cargo test --workspace` piped through `grep -c "^test result:"` | 67 |
 | Documentation and naming validators | `python3 scripts/validate/validate_all.py` | All 30 validations passed |
-| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 2810 |
-| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 2810 across 365 files |
+| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 2846 |
+| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 2846 across 368 files |
 
 Three of these rows are re-derived from the tree on every `validate_all.py` run
 by `scripts/validate/validate_test_counts.py`: the annotation count, the
@@ -55,7 +56,7 @@ The rows a build produces are not re-measured there, and are not therefore
 unchecked: they are pinned to each other by the identities this section states,
 so a figure edited alone fails even though nothing about it was measured.
 
-The gap between 2810 annotations and 2764 executions is exactly 46, and all 46
+The gap between 2846 annotations and 2800 executions is exactly 46, and all 46
 are `#[ignore]`d tests, listed by
 `cargo nextest list --workspace --run-ignored ignored-only`. Every one of them
 is named in the rows below. Nothing in the tree is skipped for a reason this
@@ -63,14 +64,14 @@ ledger does not record.
 
 Two further reconciliations, because three of the rows above look like they
 disagree and do not. The annotation count and the assertion check's walk total
-are the same number, 2810, and they are meant to be: the check globs every `.rs`
+are the same number, 2846, and they are meant to be: the check globs every `.rs`
 file under `crates/*/src/` and `src-tauri/src/` rather than the file names unit
 tests are conventionally split out under, so every annotated test in the tree is
 one it reads. A walk total below the annotation count would mean tests were
 going unread, which is what issue #130 was. And `cargo test --workspace` reports
 6 more passes and 7 more ignores than `cargo nextest run --workspace` does;
 those 13 are doctests, which nextest does not run and which no annotation count
-covers. 2764 + 6 = 2770 and 46 + 7 = 53.
+covers. 2800 + 6 = 2806 and 46 + 7 = 53.
 
 ---
 

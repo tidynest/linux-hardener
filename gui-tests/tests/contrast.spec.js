@@ -330,6 +330,9 @@ const ROUTES = [
       // the preview still on screen.
       await expect(page.locator('.fleet-stat.score-critical')).toBeVisible();
       await expect(page.locator('.fleet-stat.score-good')).toBeVisible();
+      // web-01's fresh login result (#238): the amber note line exists only
+      // here, so the sweep must not start before it renders.
+      await expect(page.locator('.fleet-outcome .host-row-note')).toBeVisible();
     },
   },
   {

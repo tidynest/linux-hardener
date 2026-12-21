@@ -1059,6 +1059,7 @@ fn apply_out(status: ApplyStatus) -> FleetApplyOutcome {
         name: "web-01".to_string(),
         target: "root@web-01:22".to_string(),
         status,
+        login_check: None,
     }
 }
 fn rollback_out(status: RollbackStatus) -> FleetRollbackOutcome {
@@ -2009,4 +2010,89 @@ fn a_clean_selection_carries_no_privilege_note() {
     let line = nothing_to_apply_line(0);
 
     assert!(!line.contains("privileges"), "got: {line}");
+}
+
+// --- #238: the fresh login check on an executed apply row ---
+
+fn applied_with_login(failed: usize, check: hardener_types::LoginCheck) -> FleetApplyOutcome {
+    FleetApplyOutcome {
+        login_check: Some(check),
+        ..apply_out(ApplyStatus::Applied {
+            ok: 2,
+            failed,
+            plugins: Vec::new(),
+        })
+    }
+}
+
+#[test]
+fn fleet_apply_cells_turn_red_on_a_failed_login() {
+    let v = fleet_apply_cells(&applied_with_login(
+        0,
+        hardener_types::LoginCheck::Failed {
+            reason: "Connection refused".into(),
+        },
+    ));
+    assert!(
+        v.cells
+            .contains(&("Login failed".to_string(), "score-critical")),
+        "{:?}",
+        v.cells
+    );
+    assert_eq!(v.glyph, OutcomeGlyph::Failed);
+    assert!(
+        v.error
+            .as_deref()
+            .is_some_and(|e| e.contains("Connection refused")),
+        "the reason goes on the wrapping line, not in a cell: {:?}",
+        v.error
+    );
+}
+
+#[test]
+fn fleet_apply_cells_show_a_verified_login() {
+    let v = fleet_apply_cells(&applied_with_login(0, hardener_types::LoginCheck::Verified));
+    assert!(
+        v.cells
+            .contains(&("Login verified".to_string(), "score-good")),
+        "{:?}",
+        v.cells
+    );
+    assert_eq!(v.glyph, OutcomeGlyph::Ok);
+    assert_eq!(v.error, None);
+    assert_eq!(v.note, None);
+}
+
+#[test]
+fn a_login_warning_raises_an_ok_row_to_pending_and_gives_its_reason() {
+    let v = fleet_apply_cells(&applied_with_login(
+        0,
+        hardener_types::LoginCheck::NotVerified {
+            reason: "this host offers the account no key login".into(),
+        },
+    ));
+    assert!(
+        v.cells
+            .contains(&("Login not verified".to_string(), "score-warning")),
+        "{:?}",
+        v.cells
+    );
+    assert_eq!(v.glyph, OutcomeGlyph::Pending);
+    assert!(
+        v.note
+            .as_deref()
+            .is_some_and(|n| n.contains("no key login")),
+        "{:?}",
+        v.note
+    );
+    assert_eq!(v.error, None, "a warning never borrows the red line");
+}
+
+#[test]
+fn a_login_warning_never_softens_a_failed_plugin() {
+    let v = fleet_apply_cells(&applied_with_login(
+        1,
+        hardener_types::LoginCheck::KeyStepOnly,
+    ));
+    assert_eq!(v.glyph, OutcomeGlyph::Failed);
 }

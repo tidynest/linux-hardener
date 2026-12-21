@@ -69,6 +69,9 @@ pub use executor::MockExecutor;
 #[cfg(feature = "system")]
 pub use executor::ssh::{SshConfig, SshExecutor};
 
+#[cfg(feature = "system")]
+pub use executor::login_check::{check_fresh_login, judge_against_baseline};
+
 // Re-export openssh types needed by consumers of SshConfig
 #[cfg(feature = "system")]
 pub use openssh::KnownHosts;
