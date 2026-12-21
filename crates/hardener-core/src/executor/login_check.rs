@@ -8,7 +8,8 @@
 //! crate deletes ssh's log, and that log is the only evidence that a key was
 //! accepted with a second step still to come.
 
-use super::ssh::SshConfig;
+use super::ssh::{SshConfig, server_wants_a_prompt};
+use hardener_types::LoginCheck;
 use openssh::KnownHosts;
 use std::path::Path;
 
@@ -58,6 +59,55 @@ pub fn login_check_args(config: &SshConfig, log_file: &Path) -> Vec<String> {
     // `--` ends ssh's options, so a host starting with `-` stays a host.
     args.extend(["--".to_string(), config.host.clone(), "true".to_string()]);
     args
+}
+
+/// What ssh writes to its own log when the key is accepted as the first of
+/// two steps.
+const PARTIAL_SUCCESS: &str = "Authenticated using \"publickey\" with partial success";
+
+/// Reads one finished login: ssh's exit code (`None` when a signal ended it),
+/// its own log from the `-E` file, and its stderr.
+///
+/// Only the log can show that a key was accepted, because stderr also carries
+/// whatever the server's banner says. Anything this cannot place is a
+/// failure, never a pass.
+pub fn classify_login(exit_code: Option<i32>, log: &str, stderr: &str) -> LoginCheck {
+    if exit_code == Some(0) {
+        return LoginCheck::Verified;
+    }
+    if server_wants_a_prompt(stderr) {
+        return if log.contains(PARTIAL_SUCCESS) {
+            LoginCheck::KeyStepOnly
+        } else {
+            LoginCheck::NotVerified {
+                reason: "this host offers the account no key login, only a password or prompt"
+                    .into(),
+            }
+        };
+    }
+    let reason = stderr
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or("ssh ended without saying why");
+    LoginCheck::Failed {
+        reason: reason.to_string(),
+    }
+}
+
+/// Judges the login made after an apply against the one made before it, so a
+/// failure is blamed on the apply only when the same login worked minutes
+/// earlier.
+pub fn judge_against_baseline(baseline: &LoginCheck, after: LoginCheck) -> LoginCheck {
+    match (baseline, after) {
+        (_, LoginCheck::Verified) => LoginCheck::Verified,
+        (LoginCheck::Failed { reason } | LoginCheck::NotVerified { reason }, _) => {
+            LoginCheck::NotVerified {
+                reason: format!("a fresh login did not work before the apply either: {reason}"),
+            }
+        }
+        (_, after) => after,
+    }
 }
 
 #[cfg(test)]

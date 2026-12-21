@@ -6,6 +6,7 @@
 //! Unit tests for [`login_check`](super).
 
 use super::*;
+use hardener_types::LoginCheck;
 use openssh::KnownHosts;
 
 fn config(host: &str) -> SshConfig {
@@ -73,4 +74,89 @@ fn user_port_key_and_log_reach_ssh() {
     ] {
         assert!(has_pair(&args, pair), "missing {pair:?} in {args:?}");
     }
+}
+
+// What ssh writes when the key is accepted as the first of two steps. It
+// appears only in ssh's own log (`-v` to the `-E` file), never in what the
+// server sends.
+const PARTIAL: &str = "debug1: Authenticated using \"publickey\" with partial success.\n";
+// How ssh gives up when only a prompt is left, which a login that cannot answer
+// prompts reaches after the key has been accepted.
+const PROMPT_ONLY: &str = "admin@h: Permission denied (keyboard-interactive).\n";
+
+#[test]
+fn exit_zero_is_a_working_login() {
+    assert_eq!(classify_login(Some(0), "", ""), LoginCheck::Verified);
+}
+
+#[test]
+fn an_accepted_key_with_a_prompt_left_is_the_key_step_only() {
+    assert_eq!(
+        classify_login(Some(255), PARTIAL, PROMPT_ONLY),
+        LoginCheck::KeyStepOnly
+    );
+}
+
+#[test]
+fn a_banner_cannot_forge_the_partial_success_line() {
+    // The server's banner reaches stderr. Here it carries the sentence, but
+    // ssh's own log does not, so the key was never accepted.
+    let stderr = format!("{PARTIAL}{PROMPT_ONLY}");
+    assert!(matches!(
+        classify_login(Some(255), "", &stderr),
+        LoginCheck::NotVerified { .. }
+    ));
+}
+
+#[test]
+fn a_rejected_key_is_a_failure_with_ssh_s_reason() {
+    let got = classify_login(
+        Some(255),
+        "",
+        "u@h: Permission denied (publickey,password).\n",
+    );
+    assert_eq!(
+        got,
+        LoginCheck::Failed {
+            reason: "u@h: Permission denied (publickey,password).".into()
+        }
+    );
+}
+
+#[test]
+fn an_unexplained_ending_is_never_a_pass() {
+    // `None` is a process killed by a signal: no exit code at all.
+    assert!(matches!(
+        classify_login(None, "", ""),
+        LoginCheck::Failed { .. }
+    ));
+}
+
+#[test]
+fn a_failure_counts_only_when_the_baseline_worked() {
+    let failed = || LoginCheck::Failed {
+        reason: "refused".into(),
+    };
+    assert_eq!(
+        judge_against_baseline(&LoginCheck::Verified, failed()),
+        failed()
+    );
+    assert_eq!(
+        judge_against_baseline(&LoginCheck::KeyStepOnly, failed()),
+        failed()
+    );
+
+    let before = LoginCheck::Failed {
+        reason: "timed out".into(),
+    };
+    assert_eq!(
+        judge_against_baseline(&before, failed()),
+        LoginCheck::NotVerified {
+            reason: "a fresh login did not work before the apply either: timed out".into()
+        }
+    );
+    assert_eq!(
+        judge_against_baseline(&before, LoginCheck::Verified),
+        LoginCheck::Verified
+    );
 }
