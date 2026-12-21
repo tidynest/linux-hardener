@@ -88,7 +88,7 @@ pub struct FleetHostScan { host_name: String, status: FleetHostStatus, tallies: 
 | `src/commands/exception/document.rs` | Pure TOML-text edits of one `[<section>.exceptions."<key>"]` table, `toml_edit`-based so an operator's comments, formatting and unrelated sections survive the write untouched (the reason `save_scheduler_config` at `src-tauri/src/commands/scheduler.rs` already gives). No file IO, no scanning, no clap: those live in `exception.rs`. A freshly created `exceptions` table is marked implicit, so it contributes no empty `[<section>.exceptions]` header of its own | `upsert_exception()`, `remove_exception()` |
 | `src/commands/scope.rs` | `hardener scope exclude`/`include`: writes one `[compliance.not_applicable.<framework>."<control>"]` table through `toml_edit`, for the same reason `exception/document.rs` gives, and files one audit entry beside it. Validation runs before the write, because an exclusion raises a score by leaving its denominator: an unparseable framework id, an empty reason and, where a curated catalogue exists to check against, an unknown control id are all refused first | `run_exclude()`, `run_exclude_to()`, `run_include()`, `run_include_to()`, `unknown_control_refusal()`, `inert_exclusion_advisory()`, `upsert_exclusion()`, `remove_exclusion()` |
 | `src/cli/tests.rs` | Unit tests for `src/cli.rs`, 44 tests of argument parsing | Test-only; `super` resolves to `crate::cli`, so its imports carried across unchanged |
-| `src/output/tests.rs` | Unit tests for `src/output.rs`, 50 tests of the renderers | Test-only; `super` resolves to `crate::output`, so its imports carried across unchanged |
+| `src/output/tests.rs` | Unit tests for `src/output.rs`, 56 tests of the renderers | Test-only; `super` resolves to `crate::output`, so its imports carried across unchanged |
 | `src/ssh_config/tests.rs` | Unit tests for `src/ssh_config.rs` | Test-only; `super` resolves to `crate::ssh_config`, so its imports carried across unchanged |
 | `src/commands/scan/tests.rs` | Unit tests for `src/commands/scan.rs` | Test-only; `super` resolves to `crate::commands::scan`, so its imports carried across unchanged |
 | `src/commands/plugin_filter/tests.rs` | Unit tests for `src/commands/plugin_filter.rs` | Test-only; `super` resolves to `crate::commands::plugin_filter`, so its imports carried across unchanged |
@@ -246,7 +246,7 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/audit/tests.rs` | Tests | Unit tests for `src/audit/mod.rs` | Test-only; `super` resolves to `crate::audit` |
 | `src/audit/divergence/tests.rs` | Tests | Unit tests for `src/audit/divergence.rs` | Test-only; `super` resolves to `crate::audit::divergence` |
 | `src/audit/never_task/tests.rs` | Tests | Unit tests for `src/audit/never_task.rs`: the line classifier and the rewrite of a file's content | Test-only; `super` resolves to `crate::audit::never_task` |
-| `src/firewall/tests.rs` | Tests | Unit tests for `src/firewall/mod.rs`, 77 of them | Test-only; `super` resolves to `crate::firewall` |
+| `src/firewall/tests.rs` | Tests | Unit tests for `src/firewall/mod.rs`, 78 of them | Test-only; `super` resolves to `crate::firewall` |
 | `src/kernel/tests.rs` | Tests | Unit tests for `src/kernel/mod.rs` | Test-only; `super` resolves to `crate::kernel` |
 | `src/kernel/persistence/tests.rs` | Tests | Unit tests for `src/kernel/persistence.rs` | Test-only; `super` resolves to `crate::kernel::persistence` |
 | `src/kernel/divergence/tests.rs` | Tests | Unit tests for `src/kernel/divergence.rs` | Test-only; `super` resolves to `crate::kernel::divergence` |
@@ -1023,21 +1023,21 @@ compares every row with the tree on each run. Treat them as the size of each
 crate's declared test surface, and read the workspace run itself for what
 passed.
 
-The table covers the ten crates under `crates/` and sums to 2675. The eleventh
+The table covers the ten crates under `crates/` and sums to 2701. The eleventh
 workspace member, `src-tauri`, carries 194 more, which is why the tree total the
-evidence ledger records is 2869 and not this table's sum.
+evidence ledger records is 2895 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
 | hardener-common | `error.rs`, `file_utils.rs`, `binary_utils.rs`, `text.rs`, `vendor_config.rs`, `executor/mod.rs`, `executor/mock.rs` | `common_types.rs`, `error_tests.rs`, `file_utils_tests.rs`, `common/mod.rs` | 139 |
 | hardener-compliance | `generator.rs`, `profiles.rs`, `scan_evidence.rs`, `config.rs`, `frameworks/iso27001.rs`, `output/mod.rs`, and five of `output/`: `text.rs`, `json.rs`, `csv.rs`, `html.rs`, `pdf.rs` | `assessment_honesty.rs`, `config_tests.rs`, `framework_tests.rs`, `report_tests.rs` | 143 |
-| hardener-state | `db.rs`, `hash_chain.rs`, `signing.rs`, `manager.rs`, `checkpoint.rs`, `audit.rs`, `scan_manager.rs` | `audit_tests.rs`, `checkpoint_system.rs`, `db_tests.rs`, `scan_manager_tests.rs`, `signing_tests.rs`, `common/mod.rs` | 168 |
+| hardener-state | `db.rs`, `hash_chain.rs`, `signing.rs`, `manager.rs`, `checkpoint.rs`, `audit.rs`, `scan_manager.rs` | `audit_tests.rs`, `checkpoint_system.rs`, `db_tests.rs`, `scan_manager_tests.rs`, `signing_tests.rs`, `common/mod.rs` | 172 |
 | hardener-distro | `lib.rs` | - | 9 |
 | hardener-scheduler | `config.rs`, `db.rs`, `json_store.rs`, `runner.rs`, `daemon.rs`, `systemd.rs`, `schedule.rs`, `notification/*.rs` | - | 131 |
-| hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and sixteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `confirm.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 393 |
-| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1178 |
+| hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and sixteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `confirm.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 399 |
+| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1189 |
 | hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `context.rs`, `config_write.rs`, `executor/local.rs`, `executor/ssh.rs`, `executor/login_check.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 264 |
-| hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 92 |
+| hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 97 |
 | hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs`, `components/schedule_section.rs` | - | 158 |
 
 ### Executor and Mock Test Files
@@ -1051,7 +1051,7 @@ counts measured the same way as the table above, last re-counted on
 | `hardener-core/tests/inventory_shared_path.rs` | `load`/`save` against the shared inventory path | 3 |
 | `hardener-core/tests/mock_executor_tests.rs` | MockExecutor unit tests | 15 |
 | `hardener-core/tests/ssh_executor_tests.rs` | SshExecutor unit/integration tests | 19 |
-| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 576 |
+| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 585 |
 | `hardener-plugins/tests/ssh_integration_tests.rs` | Plugin SSH integration tests | 14 |
 
 ---

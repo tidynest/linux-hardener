@@ -590,8 +590,8 @@ and a comparison of sshd's start time with the modification time of its files.
 Each adds a probe to a scan, and a scan test fails on any probe it did not
 register, so they wait for a session that can run the tests. The desktop shows
 the label on the findings list only: The fleet host panel and a clean plugin
-carry none, and the one GUI test for it reads the mock. No test written for
-the label has been run on the branch that added it.
+carry none, and the one GUI test for it, T-FIND-16, reads the mock and has not
+been run. The label on the desktop has not been seen in a browser either.
 
 ---
 

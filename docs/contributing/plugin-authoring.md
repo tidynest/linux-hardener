@@ -1,6 +1,6 @@
 # Plugin authoring guide
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21
 
 How to write a new hardening plugin. The 9 existing plugins in
 `crates/hardener-plugins/src/` are the best worked examples; this page
