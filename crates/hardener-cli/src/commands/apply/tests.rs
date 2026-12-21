@@ -58,6 +58,7 @@ async fn run_bails_with_privilege_message_when_executor_lacks_privilege() {
         None,
         executor,
         None,
+        None,
     )
     .await
     .expect_err("non-privileged executor must not be allowed to apply");
@@ -185,6 +186,8 @@ async fn a_section_disabled_plugin_is_skipped_by_apply() {
     // Named, not merely absent: `run` refuses to exit 0 when this accounts
     // for every plugin the operator selected.
     assert_eq!(result.skipped, vec![PluginId::new("ssh-hardening")]);
+    assert!(result.errored.is_empty(), "a skipped plugin did not error");
+    assert!(result.audit.is_none(), "no logger was passed in");
 }
 
 /// The `[global] enabled_plugins` allow-list is the other half of the same
@@ -250,6 +253,24 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
         result.had_failure,
         "a bare MockExecutor must fail at least one plugin, or this proves nothing"
     );
+    // Every plugin that ran is accounted for once: a result, or an error
+    // before one. The login check reads `errored` to see a plugin that broke
+    // before it could say what it changed.
+    assert_eq!(
+        result.results.len() + result.errored.len(),
+        ids.len(),
+        "results: {:?}, errored: {:?}",
+        result
+            .results
+            .iter()
+            .map(|(m, _)| &m.plugin_id)
+            .collect::<Vec<_>>(),
+        result.errored
+    );
+    assert!(
+        result.audit.is_some(),
+        "the logger passed in must come back for the login check to use"
+    );
 
     let entries = AuditLogger::query(
         path_str,
@@ -302,6 +323,7 @@ async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not
         None,
         executor.clone(),
         Some(logger),
+        None,
     )
     .await
     .expect_err("no plugin was named");
@@ -324,6 +346,7 @@ async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not
         None,
         executor.clone(),
         Some(logger),
+        None,
     )
     .await
     .expect_err("an unprivileged session must be refused");
@@ -343,4 +366,98 @@ async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not
         entries[0].entry_details["error"].starts_with("not privileged on "),
         "got: {entries:?}"
     );
+}
+
+// -----------------------------------------------------------------------------
+// The fresh login check (#238)
+// -----------------------------------------------------------------------------
+
+use super::login::{needs_after_check, touches_remote_access};
+use hardener_core::{Change, ChangeType};
+
+/// One plugin's result, with `changed` changes applied.
+fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, ApplyResult) {
+    let plugin_id = PluginId::new(id);
+    let change = Change {
+        change_description: "set".to_string(),
+        change_type: ChangeType::ConfigFile,
+        change_success: true,
+        change_error: None,
+    };
+    let metadata = PluginMetadata {
+        plugin_category: hardener_types::FindingCategory::Network,
+        plugin_description: String::new(),
+        plugin_id: plugin_id.clone(),
+        plugin_name: id.to_string(),
+        plugin_version: "0.0.0".to_string(),
+    };
+    let result = ApplyResult {
+        apply_plugin_id: plugin_id,
+        apply_success: success,
+        apply_changes: vec![change; changed],
+        apply_checkpoint_id: None,
+        apply_error: None,
+    };
+    (metadata, result)
+}
+
+fn host_result(
+    results: Vec<(PluginMetadata, ApplyResult)>,
+    errored: Vec<PluginId>,
+) -> ApplyHostResult {
+    ApplyHostResult {
+        results,
+        validation_reports: vec![],
+        had_failure: !errored.is_empty(),
+        skipped: vec![],
+        errored,
+        audit: None,
+    }
+}
+
+#[test]
+fn a_disabled_ssh_plugin_takes_no_baseline() {
+    let mut config = HardenerConfig::default();
+    config.ssh.enabled = Some(false);
+    assert!(!touches_remote_access(
+        &[PluginId::new("ssh-hardening")],
+        &config
+    ));
+    assert!(touches_remote_access(
+        &[PluginId::new("firewall-hardening")],
+        &config
+    ));
+    assert!(!touches_remote_access(
+        &[PluginId::new("kernel-hardening")],
+        &HardenerConfig::default()
+    ));
+}
+
+#[test]
+fn an_ssh_plugin_that_errored_still_gets_the_after_check() {
+    let result = host_result(vec![], vec![PluginId::new("ssh-hardening")]);
+    assert!(needs_after_check(&result));
+}
+
+#[test]
+fn an_ssh_plugin_that_changed_nothing_needs_no_after_check() {
+    let result = host_result(vec![ran("ssh-hardening", true, 0)], vec![]);
+    assert!(!needs_after_check(&result));
+}
+
+#[test]
+fn a_firewall_apply_that_failed_part_way_gets_the_after_check() {
+    let result = host_result(vec![ran("firewall-hardening", false, 0)], vec![]);
+    assert!(needs_after_check(&result));
+}
+
+#[test]
+fn only_the_remote_access_plugins_call_for_the_after_check() {
+    let result = host_result(
+        vec![ran("kernel-hardening", true, 3)],
+        vec![PluginId::new("audit-hardening")],
+    );
+    assert!(!needs_after_check(&result));
+    let result = host_result(vec![ran("ssh-hardening", true, 1)], vec![]);
+    assert!(needs_after_check(&result));
 }

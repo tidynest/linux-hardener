@@ -5,7 +5,8 @@ use crate::output;
 use anyhow::{Result, bail};
 use hardener_common::types::PluginId;
 use hardener_core::{
-    ApplyResult, Context, HardenerConfig, PluginMetadata, SystemExecutor, ValidationReport,
+    ApplyResult, Context, HardenerConfig, PluginMetadata, SshConfig, SystemExecutor,
+    ValidationReport,
 };
 use hardener_plugins::create_plugin_registry;
 use hardener_state::{ActionType, AuditLogger, CheckpointManager};
@@ -13,6 +14,8 @@ use std::sync::Arc;
 
 use super::privilege::require_privilege;
 use super::state::{get_checkpoint_manager, record_outcome};
+
+mod login;
 
 /// Result of running `apply_host` for one executor target.
 pub(crate) struct ApplyHostResult {
@@ -23,6 +26,13 @@ pub(crate) struct ApplyHostResult {
     /// can tell "nothing needed changing" apart from "nothing was allowed to
     /// run". Both otherwise render as a clean exit.
     pub skipped: Vec<PluginId>,
+    /// Plugins whose `apply` returned an error before it produced a result.
+    /// The login check reads this, because such a plugin may have changed the
+    /// host before it failed and left no result to say so.
+    pub errored: Vec<PluginId>,
+    /// The audit logger this run wrote to, handed back so a check made after
+    /// the apply can record its verdict in the same trail.
+    pub audit: Option<Arc<AuditLogger>>,
 }
 
 impl ApplyHostResult {
@@ -82,6 +92,7 @@ pub(crate) async fn apply_host(
     let mut validation_reports = Vec::new();
     let mut had_failure = false;
     let mut skipped = Vec::new();
+    let mut errored = Vec::new();
 
     for plugin_id in plugin_ids {
         let Ok(Some(plugin)) = registry.get(plugin_id) else {
@@ -165,6 +176,7 @@ pub(crate) async fn apply_host(
                 Ok(result) => results.push((metadata, result)),
                 Err(e) => {
                     had_failure = true;
+                    errored.push(plugin_id.clone());
                     if !quiet {
                         output::error(
                             format,
@@ -185,6 +197,8 @@ pub(crate) async fn apply_host(
         validation_reports,
         had_failure,
         skipped,
+        errored,
+        audit: ctx.audit_logger().cloned(),
     }
 }
 
@@ -192,6 +206,9 @@ pub(crate) async fn apply_host(
 /// beside it does and for the same reason: the name that resolved it answers
 /// with this host's own trail, and a test calling this verb had no way to say
 /// otherwise.
+///
+/// `login_target` is the `--ssh` target, for the fresh login check around an
+/// apply that touches SSH or the firewall; `None` on this machine.
 ///
 /// The eighth argument is what trips the lint, and a struct for a single call
 /// site would be more machinery than the parameter is worth.
@@ -205,6 +222,7 @@ pub async fn run(
     config_path: Option<&std::path::PathBuf>,
     executor: Arc<dyn SystemExecutor>,
     audit: Option<AuditLogger>,
+    login_target: Option<SshConfig>,
 ) -> Result<()> {
     // Must be privileged (on the target session, local or remote) to apply
     // changes. A dry run never reaches the gate, so it files nothing.
@@ -258,8 +276,25 @@ pub async fn run(
     } else {
         Some(get_checkpoint_manager().await?)
     };
+    // The session running this apply survives it, so only a fresh login shows
+    // whether the next one works. One now is the baseline the one after is
+    // judged against.
+    let check_login = !dry_run && login::touches_remote_access(&plugin_ids, &hardener_config);
+    let baseline = match login_target.as_ref() {
+        Some(target) if check_login => {
+            if !quiet {
+                output::status(&format, "Checking that a fresh SSH login works first");
+            }
+            Some(login::Baseline {
+                target,
+                before: login::verify_login(target, executor.as_ref()).await,
+            })
+        }
+        _ => None,
+    };
+
     let result = apply_host(
-        executor,
+        executor.clone(),
         &plugin_ids,
         dry_run,
         &hardener_config,
@@ -285,6 +320,19 @@ pub async fn run(
         output::validation_reports(&format, &result.validation_reports);
     } else {
         output::apply_results(&format, &result.results);
+    }
+
+    if check_login
+        && login::check_after(
+            &format,
+            quiet,
+            baseline.as_ref(),
+            &result,
+            executor.as_ref(),
+        )
+        .await
+    {
+        bail!("A fresh SSH login failed after the apply");
     }
 
     if result.had_failure {

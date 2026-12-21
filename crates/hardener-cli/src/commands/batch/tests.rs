@@ -119,6 +119,8 @@ fn a_host_whose_config_disabled_every_plugin_is_not_a_clean_apply() {
         validation_reports: vec![],
         had_failure: false,
         skipped: vec![PluginId::new("ssh-hardening")],
+        errored: vec![],
+        audit: None,
     };
 
     match status_from_result(true, &result) {
@@ -147,6 +149,8 @@ fn a_host_where_every_plugin_errored_before_a_result_is_not_a_clean_apply() {
         validation_reports: vec![],
         had_failure: true,
         skipped: vec![],
+        errored: vec![],
+        audit: None,
     };
 
     match status_from_result(true, &result) {
@@ -219,6 +223,8 @@ fn the_apply_envelope_names_each_plugin() {
         validation_reports: vec![],
         had_failure: true,
         skipped: vec![],
+        errored: vec![],
+        audit: None,
     };
 
     let status = status_from_result(true, &result);
@@ -277,6 +283,8 @@ fn a_severity_the_single_host_dry_run_calls_advisory_is_not_a_fleet_failure() {
             validation_reports: vec![report],
             had_failure: false,
             skipped: vec![],
+            errored: vec![],
+            audit: None,
         };
 
         match status_from_result(false, &result) {
@@ -311,6 +319,8 @@ fn a_severity_the_single_host_dry_run_blocks_on_is_a_fleet_failure() {
             validation_reports: vec![report],
             had_failure: false,
             skipped: vec![],
+            errored: vec![],
+            audit: None,
         };
 
         match status_from_result(false, &result) {

@@ -65,6 +65,9 @@ async fn main() -> Result<()> {
     // ad-hoc target list rather than asking for a session here. Connecting
     // would open a second, unused session to a host batch is about to reach on
     // its own terms.
+    // The `--ssh` target as the connection uses it, kept for `apply`'s fresh
+    // login check, which logs in again rather than reusing this session.
+    let mut login_target = None;
     let executor: Arc<dyn SystemExecutor> = if matches!(cli.command, Command::Batch { .. }) {
         Arc::new(LocalExecutor::new())
     } else if let Some(ref ssh_target) = cli.ssh {
@@ -82,6 +85,7 @@ async fn main() -> Result<()> {
         }
 
         let core_config = ssh_config.to_core_config();
+        login_target = Some(core_config.clone());
         let connected = match &ssh_config.control_path {
             Some(socket) => SshExecutor::attach(core_config, socket).await,
             None => SshExecutor::connect(core_config).await,
@@ -132,6 +136,7 @@ async fn main() -> Result<()> {
                 cli.config.as_ref(),
                 executor.clone(),
                 commands::state::get_audit_logger().await,
+                login_target,
             )
             .await
         }
