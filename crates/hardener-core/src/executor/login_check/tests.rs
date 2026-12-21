@@ -8,6 +8,7 @@
 use super::*;
 use hardener_types::LoginCheck;
 use openssh::KnownHosts;
+use std::time::{Duration, Instant};
 
 fn config(host: &str) -> SshConfig {
     SshConfig {
@@ -91,32 +92,26 @@ fn exit_zero_is_a_working_login() {
 
 #[test]
 fn an_accepted_key_with_a_prompt_left_is_the_key_step_only() {
-    assert_eq!(
-        classify_login(Some(255), PARTIAL, PROMPT_ONLY),
-        LoginCheck::KeyStepOnly
-    );
+    let log = format!("{PARTIAL}{PROMPT_ONLY}");
+    assert_eq!(classify_login(Some(255), &log, ""), LoginCheck::KeyStepOnly);
 }
 
 #[test]
 fn a_banner_cannot_forge_the_partial_success_line() {
-    // The server's banner reaches stderr. Here it carries the sentence, but
-    // ssh's own log does not, so the key was never accepted.
-    let stderr = format!("{PARTIAL}{PROMPT_ONLY}");
+    // The server's banner reaches stderr and carries the sentence. ssh's own
+    // log has only the refusal, so the key was never accepted.
     assert!(matches!(
-        classify_login(Some(255), "", &stderr),
+        classify_login(Some(255), PROMPT_ONLY, PARTIAL),
         LoginCheck::NotVerified { .. }
     ));
 }
 
 #[test]
 fn a_rejected_key_is_a_failure_with_ssh_s_reason() {
-    let got = classify_login(
-        Some(255),
-        "",
-        "u@h: Permission denied (publickey,password).\n",
-    );
+    let log = "debug1: Next authentication method: publickey\n\
+               u@h: Permission denied (publickey,password).\n";
     assert_eq!(
-        got,
+        classify_login(Some(255), log, ""),
         LoginCheck::Failed {
             reason: "u@h: Permission denied (publickey,password).".into()
         }
@@ -125,11 +120,24 @@ fn a_rejected_key_is_a_failure_with_ssh_s_reason() {
 
 #[test]
 fn an_unexplained_ending_is_never_a_pass() {
-    // `None` is a process killed by a signal: no exit code at all.
-    assert!(matches!(
-        classify_login(None, "", ""),
-        LoginCheck::Failed { .. }
-    ));
+    // Debug lines are ssh thinking aloud, never its verdict.
+    assert_eq!(
+        classify_login(None, "debug1: Exit status -1\n", ""),
+        LoginCheck::Failed {
+            reason: "ssh ended without saying why".into()
+        }
+    );
+}
+
+#[test]
+fn an_error_before_the_log_opens_comes_from_stderr() {
+    let stderr = "command-line: line 0: Bad configuration option: identityonly\n";
+    assert_eq!(
+        classify_login(Some(255), "", stderr),
+        LoginCheck::Failed {
+            reason: "command-line: line 0: Bad configuration option: identityonly".into()
+        }
+    );
 }
 
 #[test]
@@ -158,5 +166,55 @@ fn a_failure_counts_only_when_the_baseline_worked() {
     assert_eq!(
         judge_against_baseline(&before, LoginCheck::Verified),
         LoginCheck::Verified
+    );
+}
+
+/// A target on this machine's loopback, at `port`, with a one-second connect
+/// timeout so a test never waits long for ssh's own give-up.
+fn local_target(port: u16) -> SshConfig {
+    SshConfig {
+        port,
+        known_hosts: KnownHosts::Accept,
+        connect_timeout: Duration::from_secs(1),
+        ..config("127.0.0.1")
+    }
+}
+
+#[tokio::test]
+async fn a_port_that_accepts_and_never_answers_fails_inside_the_budget() {
+    // Bound but never accepted: The kernel completes the TCP handshake and then
+    // nothing speaksm the way a firewall that drops after the handshake looks.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let started = Instant::now();
+    let got = check_fresh_login(&local_target(port), Duration::from_secs(3)).await;
+
+    assert!(matches!(got, LoginCheck::Failed { .. }), "{got:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+    drop(listener);
+}
+
+#[tokio::test]
+async fn a_closed_port_is_retried_then_fails_with_ssh_s_reason() {
+    // Bind to learn a free port, then close it at once, so nothing listens.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+
+    let got = check_fresh_login(&local_target(port), Duration::from_secs(3)).await;
+
+    let LoginCheck::Failed { reason } = got else {
+        panic!("a closed port must fail, got {got:?}");
+    };
+    assert!(
+        reason.contains("refused") || reason.contains("no answer"),
+        "{reason}"
     );
 }
