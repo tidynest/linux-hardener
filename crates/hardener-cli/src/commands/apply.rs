@@ -285,10 +285,14 @@ pub async fn run(
             if !quiet {
                 output::status(&format, "Checking that a fresh SSH login works first");
             }
-            Some(login::Baseline {
+            let baseline = login::Baseline {
                 target,
                 before: login::verify_login(target, executor.as_ref()).await,
-            })
+            };
+            if let Some(warning) = login::baseline_warning(&baseline) {
+                output::warning(&format, &warning);
+            }
+            Some(baseline)
         }
         _ => None,
     };

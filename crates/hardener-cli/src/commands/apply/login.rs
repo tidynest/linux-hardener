@@ -78,6 +78,32 @@ pub(crate) struct Baseline<'a> {
     pub before: LoginCheck,
 }
 
+/// Who logs in where, as the reports name it.
+fn place(target: &SshConfig) -> String {
+    let user = effective_ssh_user(target.user.as_deref(), &target.host);
+    format!("{user}@{}", target.host)
+}
+
+/// A warning when the login made before the apply did not work, or `None`.
+///
+/// Said now, before the apply runs: a login that already fails is something
+/// the operator needs to know before hardening the host, and a working login
+/// afterwards would otherwise hide it, since the after-check's verdict wins.
+/// A key step with a second one to follow is left to the after-check, which
+/// warns about it once.
+pub(crate) fn baseline_warning(baseline: &Baseline<'_>) -> Option<String> {
+    let (LoginCheck::Failed { reason } | LoginCheck::NotVerified { reason }) = &baseline.before
+    else {
+        return None;
+    };
+    Some(format!(
+        "A fresh SSH login as {} does not work before the apply: {}. The check after \
+         the apply cannot show whether the apply broke it.",
+        place(baseline.target),
+        sentence(reason)
+    ))
+}
+
 /// The next login after the apply, judged against the baseline, or `None`
 /// where the apply cannot have changed it.
 ///
@@ -123,13 +149,7 @@ pub(crate) async fn check_after(
     let Some(check) = login_after(baseline, result, executor).await else {
         return false;
     };
-    let place = baseline.map_or_else(
-        || "this machine".to_string(),
-        |b| {
-            let user = effective_ssh_user(b.target.user.as_deref(), &b.target.host);
-            format!("{user}@{}", b.target.host)
-        },
-    );
+    let place = baseline.map_or_else(|| "this machine".to_string(), |b| place(b.target));
     match &check {
         LoginCheck::Verified if !quiet => output::status(
             format,
@@ -145,7 +165,10 @@ pub(crate) async fn check_after(
         ),
         LoginCheck::NotVerified { reason } => output::warning(
             format,
-            &format!("A fresh SSH login as {place} could not be verified: {reason}. {TRY_ONE}"),
+            &format!(
+                "A fresh SSH login as {place} could not be verified: {}. {TRY_ONE}",
+                sentence(reason)
+            ),
         ),
         LoginCheck::NotVerifiedLocal => output::warning(
             format,
@@ -157,8 +180,9 @@ pub(crate) async fn check_after(
         LoginCheck::Failed { reason } => output::error(
             format,
             &format!(
-                "A fresh SSH login as {place} FAILED after the apply: {reason}. Keep \
-                 this session open.{}",
+                "A fresh SSH login as {place} FAILED after the apply: {}. Keep this \
+                 session open.{}",
+                sentence(reason),
                 rollback_hint(result)
             ),
         ),
@@ -172,6 +196,12 @@ pub(crate) async fn check_after(
         record_outcome(logger, ActionType::Apply, target, outcome).await;
     }
     failed
+}
+
+/// `reason` ready to end a sentence: ssh ends some of its messages with a
+/// full stop of its own, which would otherwise print doubled.
+pub(crate) fn sentence(reason: &str) -> &str {
+    reason.trim_end_matches('.')
 }
 
 /// How to undo the apply from the session still open, naming the checkpoints

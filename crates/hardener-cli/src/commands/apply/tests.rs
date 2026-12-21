@@ -483,3 +483,46 @@ fn only_a_verdict_reaches_the_audit_trail() {
         assert_eq!(audit_outcome(&warning), None, "{warning:?}");
     }
 }
+
+#[test]
+fn a_reason_ending_in_a_full_stop_does_not_print_two() {
+    use super::login::sentence;
+    assert_eq!(
+        sentence("root@h: Permission denied (publickey)."),
+        "root@h: Permission denied (publickey)"
+    );
+    assert_eq!(sentence("no answer within 60 s"), "no answer within 60 s");
+}
+
+#[test]
+fn a_baseline_that_did_not_work_is_said_before_the_apply() {
+    use super::login::{Baseline, baseline_warning};
+    let target = hardener_core::SshConfig {
+        host: "web-01".to_string(),
+        user: Some("root".to_string()),
+        ..SshConfig::default()
+    };
+    let refused = Baseline {
+        target: &target,
+        before: LoginCheck::Failed {
+            reason: "ssh: connect to host web-01 port 22: Connection refused".to_string(),
+        },
+    };
+    let warning = baseline_warning(&refused).expect("a refused baseline warns");
+    assert!(
+        warning.contains("root@web-01 does not work before the apply"),
+        "{warning}"
+    );
+    assert!(
+        warning.contains("Connection refused. The check after"),
+        "{warning}"
+    );
+
+    for quiet in [LoginCheck::Verified, LoginCheck::KeyStepOnly] {
+        let baseline = Baseline {
+            target: &target,
+            before: quiet.clone(),
+        };
+        assert_eq!(baseline_warning(&baseline), None, "{quiet:?}");
+    }
+}
