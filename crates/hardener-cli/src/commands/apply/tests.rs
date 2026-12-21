@@ -59,6 +59,7 @@ async fn run_bails_with_privilege_message_when_executor_lacks_privilege() {
         executor,
         None,
         None,
+        None,
     )
     .await
     .expect_err("non-privileged executor must not be allowed to apply");
@@ -324,6 +325,7 @@ async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not
         executor.clone(),
         Some(logger),
         None,
+        None,
     )
     .await
     .expect_err("no plugin was named");
@@ -346,6 +348,7 @@ async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not
         None,
         executor.clone(),
         Some(logger),
+        None,
         None,
     )
     .await
@@ -377,7 +380,7 @@ use hardener_core::{Change, ChangeType};
 use hardener_types::LoginCheck;
 
 /// One plugin's result, with `changed` changes applied.
-fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, ApplyResult) {
+pub(crate) fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, ApplyResult) {
     let plugin_id = PluginId::new(id);
     let change = Change {
         change_description: "set".to_string(),
@@ -402,7 +405,7 @@ fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, ApplyResult)
     (metadata, result)
 }
 
-fn host_result(
+pub(crate) fn host_result(
     results: Vec<(PluginMetadata, ApplyResult)>,
     errored: Vec<PluginId>,
 ) -> ApplyHostResult {
@@ -525,4 +528,56 @@ fn a_baseline_that_did_not_work_is_said_before_the_apply() {
         };
         assert_eq!(baseline_warning(&baseline), None, "{quiet:?}");
     }
+}
+
+// -----------------------------------------------------------------------------
+// The timed rollback (#239)
+// -----------------------------------------------------------------------------
+
+/// Over `--ssh` the checkpoint stays on this machine, so a timer on the remote
+/// host would have nothing to restore. The apply is refused before a plugin
+/// is chosen: the mock answers the privilege probe and nothing else, so any
+/// further step would fail on an unregistered command instead.
+#[tokio::test]
+async fn confirm_within_over_ssh_is_refused_before_anything_is_applied() {
+    let executor = Arc::new(MockExecutor::new().with_command(
+        "id",
+        &["-u"],
+        CommandOutput {
+            stdout: "0\n".into(),
+            stderr: String::new(),
+            exit_code: 0,
+        },
+    ));
+    let target = SshConfig {
+        host: "web-01".to_string(),
+        ..SshConfig::default()
+    };
+
+    let err = run(
+        &["ssh".to_string()],
+        false,
+        false,
+        OutputFormat::Json,
+        true,
+        None,
+        executor.clone(),
+        None,
+        Some(target),
+        Some(TimedRollback {
+            window: std::time::Duration::from_secs(300),
+            process_is_root: true,
+        }),
+    )
+    .await
+    .expect_err("a timed rollback cannot be armed over --ssh");
+
+    assert!(
+        err.to_string().contains("does not work over --ssh"),
+        "got: {err}"
+    );
+    assert!(
+        executor.log().files_written.is_empty(),
+        "nothing may be written before the refusal"
+    );
 }

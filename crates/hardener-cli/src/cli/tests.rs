@@ -102,6 +102,56 @@ fn test_cli_parse_apply_dry_run() {
 }
 
 #[test]
+fn apply_takes_a_window_to_confirm_within() {
+    let cli = Cli::parse_from(["hardener", "apply", "-p", "ssh", "--confirm-within", "5m"]);
+    let Command::Apply { confirm_within, .. } = cli.command else {
+        panic!("Expected Apply command");
+    };
+    assert_eq!(confirm_within, Some(std::time::Duration::from_secs(300)));
+
+    let plain = Cli::parse_from(["hardener", "apply", "--all"]);
+    let Command::Apply { confirm_within, .. } = plain.command else {
+        panic!("Expected Apply command");
+    };
+    assert_eq!(confirm_within, None, "nothing is armed unless asked for");
+}
+
+/// A dry run changes nothing, so there is nothing to roll back; and a window
+/// with no unit is refused at the parse, before a session is opened.
+#[test]
+fn a_window_is_refused_on_a_dry_run_and_without_a_unit() {
+    for argv in [
+        vec![
+            "hardener",
+            "apply",
+            "--all",
+            "--dry-run",
+            "--confirm-within",
+            "5m",
+        ],
+        vec!["hardener", "apply", "--all", "--confirm-within", "5"],
+        vec!["hardener", "apply", "--all", "--confirm-within", "10s"],
+    ] {
+        assert!(
+            Cli::try_parse_from(&argv).is_err(),
+            "{} must not parse",
+            argv.join(" ")
+        );
+    }
+}
+
+#[test]
+fn confirm_takes_one_checkpoint_or_several_and_never_none() {
+    let cli = Cli::parse_from(["hardener", "confirm", "cp_2", "cp_1"]);
+    let Command::Confirm { checkpoint_id } = cli.command else {
+        panic!("Expected Confirm command");
+    };
+    assert_eq!(checkpoint_id, ["cp_2", "cp_1"]);
+
+    assert!(Cli::try_parse_from(["hardener", "confirm"]).is_err());
+}
+
+#[test]
 fn test_cli_parse_plugins() {
     let cli = Cli::parse_from(["hardener", "plugins"]);
     assert!(matches!(cli.command, Command::Plugins));
@@ -579,6 +629,10 @@ fn a_batch_ad_hoc_target_is_the_same_argument_as_the_global_flag() {
 fn the_commands_that_never_reach_a_host_refuse_ssh() {
     let refused: Vec<(Vec<&str>, &str)> = vec![
         (vec!["hardener", "--ssh", "web-01", "plugins"], "plugins"),
+        (
+            vec!["hardener", "--ssh", "web-01", "confirm", "cp_1"],
+            "confirm",
+        ),
         (
             vec!["hardener", "--ssh", "web-01", "daemon", "start"],
             "daemon start",

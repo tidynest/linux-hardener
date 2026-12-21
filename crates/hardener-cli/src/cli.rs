@@ -128,6 +128,29 @@ pub enum Command {
         /// Show what would be changed without applying (dry-run).
         #[arg(long)]
         dry_run: bool,
+
+        /// Roll the ssh and firewall changes back by themselves unless
+        /// `hardener confirm` is run within this long (90s, 5m, 1h). Needs
+        /// systemd and an apply on the host itself, not over --ssh.
+        #[arg(
+            long,
+            value_name = "DURATION",
+            value_parser = crate::commands::confirm::parse_window,
+            conflicts_with = "dry_run"
+        )]
+        confirm_within: Option<std::time::Duration>,
+    },
+
+    /// Keep an apply made with --confirm-within.
+    ///
+    /// Stops the timed rollback armed for each checkpoint named, so the
+    /// changes behind it stay. `apply --confirm-within` prints the ids. Log in
+    /// from a second terminal before running this: confirming is what removes
+    /// the safety net.
+    Confirm {
+        /// Checkpoint ID whose timed rollback to cancel (repeatable).
+        #[arg(required = true)]
+        checkpoint_id: Vec<String>,
     },
 
     /// Rollback to a previous checkpoint.
@@ -439,6 +462,11 @@ impl Command {
             // parse, and both fill batch's ad-hoc target list. Measured, not
             // assumed, and asserted below in `cli/tests.rs`.
             Command::Batch { .. } => None,
+            Command::Confirm { .. } => refuse(
+                "confirm",
+                "the timed rollback is a timer on the host that ran the apply, \
+                 and that is where it is confirmed",
+            ),
             Command::Plugins => refuse(
                 "plugins",
                 "it lists the plugins compiled into this binary and asks no host \

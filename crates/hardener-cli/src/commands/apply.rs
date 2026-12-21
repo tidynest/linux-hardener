@@ -12,10 +12,20 @@ use hardener_plugins::create_plugin_registry;
 use hardener_state::{ActionType, AuditLogger, CheckpointManager};
 use std::sync::Arc;
 
+use super::confirm;
 use super::privilege::require_privilege;
 use super::state::{get_checkpoint_manager, record_outcome};
 
 pub(crate) mod login;
+
+/// `--confirm-within`: how long the operator has to confirm, and whose
+/// checkpoints this process writes.
+pub struct TimedRollback {
+    pub window: std::time::Duration,
+    /// Whether this process is uid 0. Passed in because it decides which
+    /// checkpoint database the apply writes, and a test must be able to say.
+    pub process_is_root: bool,
+}
 
 /// Result of running `apply_host` for one executor target.
 pub(crate) struct ApplyHostResult {
@@ -210,6 +220,10 @@ pub(crate) async fn apply_host(
 /// `login_target` is the `--ssh` target, for the fresh login check around an
 /// apply that touches SSH or the firewall; `None` on this machine.
 ///
+/// `timed_rollback` is `--confirm-within`: the ssh and firewall changes roll
+/// back by themselves unless `hardener confirm` is run in time. An apply that
+/// could not arm that afterwards is refused before it writes anything.
+///
 /// The eighth argument is what trips the lint, and a struct for a single call
 /// site would be more machinery than the parameter is worth.
 #[allow(clippy::too_many_arguments)]
@@ -223,6 +237,7 @@ pub async fn run(
     executor: Arc<dyn SystemExecutor>,
     audit: Option<AuditLogger>,
     login_target: Option<SshConfig>,
+    timed_rollback: Option<TimedRollback>,
 ) -> Result<()> {
     // Must be privileged (on the target session, local or remote) to apply
     // changes. A dry run never reaches the gate, so it files nothing.
@@ -269,6 +284,22 @@ pub async fn run(
 
     if dry_run && !quiet {
         output::info(&format, "Dry run - no changes will be made");
+    }
+
+    // Before the checkpoint and before any plugin: an apply that finds out
+    // afterwards that it cannot arm its rollback has already changed the host.
+    if let Some(timed) = &timed_rollback
+        && !dry_run
+    {
+        confirm::refuse_unless_armable(
+            executor.as_ref(),
+            &confirm::Request {
+                over_ssh: login_target.is_some(),
+                touches_remote_access: login::touches_remote_access(&plugin_ids, &hardener_config),
+                process_is_root: timed.process_is_root,
+            },
+        )
+        .await?;
     }
 
     let checkpoint = if dry_run {
@@ -320,10 +351,24 @@ pub async fn run(
         );
     }
 
+    // Armed before anything is printed, so the timer is running for as much
+    // of the window as possible. Reported after the results, where it is the
+    // last thing on the screen.
+    let armed = match &timed_rollback {
+        Some(timed) if !dry_run => {
+            Some(confirm::arm_changes(timed.window, &result, executor.as_ref()).await)
+        }
+        _ => None,
+    };
+
     if dry_run {
         output::validation_reports(&format, &result.validation_reports);
     } else {
         output::apply_results(&format, &result.results);
+    }
+
+    if let (Some(armed), Some(timed)) = (armed, &timed_rollback) {
+        confirm::report_armed(&format, timed.window, &result, armed).await?;
     }
 
     if check_login
@@ -347,4 +392,4 @@ pub async fn run(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

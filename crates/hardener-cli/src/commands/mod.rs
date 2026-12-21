@@ -4,6 +4,7 @@ pub mod apply;
 pub mod audit;
 pub mod batch;
 pub mod checkpoint;
+pub mod confirm;
 pub mod daemon;
 pub mod exception;
 pub mod history;

@@ -26,7 +26,7 @@ const REMOTE_ACCESS: [&str; 2] = ["ssh-hardening", "firewall-hardening"];
 /// What every warning ends with: the one step that still protects the operator.
 const TRY_ONE: &str = "Try a new login from another terminal before closing this session.";
 
-fn is_remote_access(id: &PluginId) -> bool {
+pub(crate) fn is_remote_access(id: &PluginId) -> bool {
     REMOTE_ACCESS.contains(&id.as_str())
 }
 

@@ -126,6 +126,7 @@ async fn main() -> Result<()> {
             plugin,
             all,
             dry_run,
+            confirm_within,
         } => {
             commands::apply::run(
                 &plugin,
@@ -137,6 +138,20 @@ async fn main() -> Result<()> {
                 executor.clone(),
                 commands::state::get_audit_logger().await,
                 login_target,
+                confirm_within.map(|window| commands::apply::TimedRollback {
+                    window,
+                    process_is_root: nix::unistd::getuid().is_root(),
+                }),
+            )
+            .await
+        }
+        Command::Confirm { checkpoint_id } => {
+            commands::confirm::run(
+                &checkpoint_id,
+                format,
+                cli.quiet,
+                executor.as_ref(),
+                commands::state::get_audit_logger().await,
             )
             .await
         }
