@@ -1095,12 +1095,15 @@ fn an_unknown_source_prints_no_label() {
         &metadata("Audit Rules Hardening"),
         &scan_result(true, vec![], vec![]),
     );
-    for line in findings.iter().chain(&clean) {
-        assert!(
-            !line.contains("running state") && !line.contains("saved config"),
-            "{line:?}"
-        );
-    }
+    // Joined, so the assertions sit at the top level and an empty render
+    // cannot pass by having no lines to loop over.
+    let printed = [findings, clean].concat().join("\n");
+    assert!(printed.contains("Audit off"), "{printed:?}");
+    assert!(printed.contains("No issues found"), "{printed:?}");
+    assert!(
+        !printed.contains("running state") && !printed.contains("saved config"),
+        "{printed:?}"
+    );
 }
 
 /// The legend explains each label the operator saw, once, and nothing they
