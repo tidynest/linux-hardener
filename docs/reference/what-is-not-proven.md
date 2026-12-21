@@ -590,8 +590,12 @@ and a comparison of sshd's start time with the modification time of its files.
 Each adds a probe to a scan, and a scan test fails on any probe it did not
 register, so they wait for a session that can run the tests. The desktop shows
 the label on the findings list only: The fleet host panel and a clean plugin
-carry none, and the one GUI test for it, T-FIND-16, reads the mock and has not
-been run. The label on the desktop has not been seen in a browser either.
+carry none. The one GUI test for it, T-FIND-16, reads the mock. It passed on
+the host on 2026-12-21 against a release bundle served the way the container
+suite serves it, with the rest of `analysis.spec.js` at 29 of 29 and
+`contrast.spec.js` at 7 of 7, and it failed as it should when the served mock
+gave the SSH finding the wrong source. It has not run in the container suite on
+any distribution, which is why the suite's recorded size is still 187.
 
 ---
 

@@ -41,8 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carries both fields, and scan history stores the finding's in a new
   column. A scan stored before this reads as `Unknown` and shows no label.
   The desktop findings list shows the same label on each row and the
-  sentence in the row's detail. Its Rust tests pass. The desktop test for
-  it, T-FIND-16, has not been run yet.
+  sentence in the row's detail. Its Rust tests pass, and the desktop test
+  for it, T-FIND-16, passes on the host against the mock. The container
+  GUI suite has not run with it yet.
 
 ### Changed
 
