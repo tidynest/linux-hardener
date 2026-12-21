@@ -58,6 +58,7 @@ This directory contains utility scripts for the Linux Hardening Tool project.
 | **Desktop tests (host)** | `./scripts/test/run-desktop-tests.sh` |
 | **SSH ignored tests (booted fixture)** | `./scripts/test/ssh-ignored-suite.sh` |
 | **Fresh login after apply (#238)** | `sudo bash -c './scripts/test/login-check-suite.sh'` |
+| **Timed rollback (#239)** | `sudo bash -c './scripts/test/timed-rollback-suite.sh'` |
 | **PARALLEL: All tests** | `sudo ./scripts/test/run-all-tests-parallel.sh --apply` |
 | **PARALLEL: All + desktop** | `sudo ./scripts/test/run-all-tests-parallel.sh --apply --desktop` |
 | **PARALLEL: All + kitty** | `sudo ./scripts/test/run-all-tests-parallel.sh --apply --kitty` |
@@ -866,6 +867,56 @@ sudo bash -c 'HARDENER_BIN=/path/to/old/hardener ./scripts/test/login-check-suit
 **Output**: `test-results/login-check/<timestamp>/summary.txt`, one PASS or FAIL
 line per distribution and case, with the binary's identity at the top and a log
 per case beside it.
+
+**Exit status**: 0 only when every case passed on every distribution run.
+
+---
+
+### Timed Rollback Suite
+
+**Script**: `timed-rollback-suite.sh`
+
+**Purpose**: Proves on a booted system, on every distribution in
+`DISTRO_ORDER`, that `apply --confirm-within` undoes a change that cut remote
+access when nobody confirms it, and keeps one that was confirmed (#239). Each
+distribution's container is recreated and booted with the SSH fixture, and the
+static build of `hardener` is copied into it, because `--confirm-within` is
+only allowed for an apply on the host itself. The suite reaches the container
+through its dbus, so it can still get in while SSH is cut. Three cases, each
+with a 30 s window:
+
+- **ssh**: `apply --plugin ssh` sets `PermitRootLogin no`, which cuts the root
+  key login the suite uses. Nobody confirms. The login must fail after the
+  apply and work again within 45 s of the window ending.
+- **firewall**: `apply --plugin firewall` under a config with
+  `"ssh.action" = "drop"`, which a local apply is allowed to ask for. The port
+  must stop answering and answer again after the window.
+- **confirmed**: the ssh apply again, then `hardener confirm` with the ids the
+  apply printed. The login must still fail once the window has passed and no
+  timer may be left waiting. Without this case the other two could pass on a
+  rollback that runs whatever anyone does.
+
+Each cut is checked before the wait, so a case cannot pass on a login that
+never stopped working. The fixture's own sshd drop-in is removed at setup: it
+pins `PermitRootLogin`, and a drop-in is read before anything the SSH plugin
+writes, so with it in place no apply could cut the login. A host without
+systemd, where the apply must refuse, is not covered, since every container
+here boots systemd.
+
+**Status**: written on 2026-12-21 and not run yet.
+
+**Usage**:
+```bash
+cargo build --release --target x86_64-unknown-linux-musl -p hardener-cli
+# One password prompt for the whole run
+sudo bash -c './scripts/test/timed-rollback-suite.sh'
+# Some distributions only
+sudo bash -c './scripts/test/timed-rollback-suite.sh arch debian'
+```
+
+**Output**: `test-results/timed-rollback/<timestamp>/summary.txt`, one PASS or
+FAIL line per distribution and case, with the binary's identity at the top and
+a log per case beside it.
 
 **Exit status**: 0 only when every case passed on every distribution run.
 

@@ -234,6 +234,12 @@ recipe ssh-refusal-daemon   unprivileged ro -- --ssh nonexistent.invalid daemon 
 # RUNTIME_SESSION from earlier captures in the same phase sequence, and skip
 # with a reason where no id exists yet. RUNTIME_OUT is the capture directory.
 recipe checkpoint-show      root ro  -- checkpoint show RUNTIME_ID
+# CEILING: this recipe reaches the "no timed rollback is waiting" branch only.
+# Nothing in the walk applies with --confirm-within, so no timer exists for the
+# id and `confirm` exits 1 having stopped nothing, which is why it is ro. The
+# armed path is covered by scripts/test/timed-rollback-suite.sh, where a real
+# timer fires.
+recipe confirm-none         root ro  -- confirm RUNTIME_ID
 # `rollback` BEFORE `checkpoint delete`, and this is the second ordering the
 # first walk had wrong. Both resolve the same RUNTIME_ID, which is fixed for
 # the whole phase, so delete-then-rollback hands `rollback` an id it has just
