@@ -1,6 +1,6 @@
 # What This Release Does Not Prove
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21
 
 This release does not claim to be proven bug-free, and no release of anything
 ever has been. It claims something narrower and checkable: every capability it
@@ -788,6 +788,33 @@ needs both `SSH_TEST_HOST` and `SSH_TEST_CONTROL_PATH`; by default only the
 refusal of a socket nobody opened runs. `batch` refuses the flag and the
 desktop does not offer it, so a fleet run reaches a second-factor host only
 through a `Match` exemption.
+
+**The fresh login check after an SSH apply (#238) is proved live on seven
+containers, by a suite a person starts.** `scripts/test/login-check-suite.sh`
+runs three cases per distribution against real sshd: a `DenyUsers root` drop-in
+that the apply's own restart loads, which must fail the apply; sshd down when
+the apply starts, which the baseline login must wait out; and a clean ssh plus
+firewall apply, which must pass. It passed 21 of 21 on 2026-12-21. A build with
+the retry disabled failed the refused case and nothing else, so that case can go
+red. It needs sudo and recreates every container, so nothing runs it by default
+or in CI. What it does not cover:
+
+- **A host that asks for a second step after the key.** The classifier reads the
+  server's partial-success line from `ssh -v`, and that line was measured on
+  this machine's OpenSSH 10.6p2 client only. Every suite run also used that
+  client, since the login runs from the host. A client that words the line
+  differently would still warn, but with the wrong reason: that the host offers
+  the account no key login at all, when the key was in fact accepted.
+  The suite's fourth case, key then password, is not built yet.
+- **A local apply.** It only warns. No loopback login is made, because it would
+  not cross the firewall the way a remote one does, so nothing checks a local
+  apply at all.
+- **`batch apply` against a host whose login already fails.** Its report shows
+  the judged result only, so a baseline that failed and a later login that
+  worked leaves no trace in a fleet report. `apply --ssh` warns before it
+  starts; the fleet path has no moment before the apply to warn in.
+- **The desktop's Login cell** is asserted over the GUI mock
+  (`gui-tests/tauri-mock.js`), not over a real fleet apply.
 
 Two things bound the risk rather than adding to it. Authentication is key and
 agent based with no password path anywhere in the code, so there is no password

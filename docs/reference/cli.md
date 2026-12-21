@@ -253,6 +253,7 @@ sudo hardener apply --plugin kernel          # Apply only kernel sysctl hardenin
 
 **Dry-run vs real apply:**
 - `--dry-run` lists each pending change, with an "N already compliant" tail per plugin for settings that already meet policy, then exits. No files are modified, no checkpoint is created, and no privilege is required. **Neither category covers a finding apply cannot act on**, and there is one: on a distribution that keeps configuration under `/usr/etc`, a permission violation in the vendor copy is reported by `scan` and is deliberately absent from the dry run, because the vendor file is never written and so no change is pending. A clean dry run for `permissions` is therefore not the same as a clean `scan`.
+- Over `--ssh`, an apply that includes `ssh` or `firewall` makes a fresh login before it and, if either plugin changed something or failed, another after it. A login that fails after the apply exits non-zero with `A fresh SSH login failed after the apply` and names the checkpoint to roll back to. A login that already failed before the apply is warned about before any plugin runs. A local apply only warns, since a loopback login does not cross the firewall. See "Fresh login check" in [the SSH guide](../guide/ssh-remote-scanning.md).
 - Without `--dry-run`, root or passwordless sudo is required on the target session (local, or the `--ssh` host). A checkpoint is created before any writes, and each plugin's changes are applied to the live system and persisted to config files. Apply is state-aware and idempotent: already-compliant settings are skipped rather than rewritten, unless the value is correct but the line's separator is not, which is repaired in place. The per-plugin summary counts only successful, non-skipped changes ("N change(s) applied"); a plugin that needed nothing reads "no changes needed", and failures are reported as "N failed".
 
 ---
@@ -958,7 +959,10 @@ hardener batch apply (--all | --host a,b | --ssh user@host) [FLAGS]
 | `--concurrency <N>` | Maximum hosts applied in parallel | `8` |
 | `--output <FILE>` | Write report to a file instead of stdout | stdout |
 
-Tiered exit codes: `0` = clean; `1` = apply or validation failure; `2` = connect, privilege, or usage error.
+Tiered exit codes: `0` = clean; `1` = apply or validation failure; `2` = connect, privilege, or usage error,
+or a fresh SSH login that fails after the apply. Every host whose selection includes
+`ssh` or `firewall` gets the fresh login check `apply --ssh` makes, and the text
+report adds a `login` line to that host's section.
 The usage errors refused before any connection are: no hosts selected, an
 unknown `--host` name, a `--config` that will not load under `--execute`, a
 selection whose hosts share one checkpoint host key, and an `--output` path whose
@@ -1302,4 +1306,4 @@ hardener history export <SESSION_ID> [FLAGS]
 | `SESSION_ID` | UUID of the session to export | |
 | `-o`, `--output <FILE>` | Output file path. JSON is the only document this command produces, so a path ending in one of the report formats this tool renders elsewhere (`.csv`, `.htm`, `.html`, `.pdf`, `.txt`) is refused rather than filled with JSON. Any other path is written as given, including one with no extension and one whose name merely contains dots, such as `backups.2026.08.03` | `session-<first 8 chars of id>.json` |
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21

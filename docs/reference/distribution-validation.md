@@ -1,6 +1,6 @@
 # Distribution Validation Results
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21
 
 This document tracks validation testing across supported Linux distributions.
 
@@ -766,7 +766,7 @@ the divergence section T-DIVG already covered); the nine first ran on
 **139 `test()` call sites produce 187 cases**, because three sites are
 parameterised and
 generate their cases at collection time: `themes.spec.js:200` produces 42
-screenshots (6 states x 7 themes), `contrast.spec.js:765` produces one case per
+screenshots (6 states x 7 themes), `contrast.spec.js:768` produces one case per
 theme, and `hardening.spec.js:644` produces one per viewport width. Reading the
 runner rather than grepping the sources is therefore deliberate: a count of
 `test(` calls is 139 and understates the suite by 48.
@@ -853,4 +853,4 @@ test-results/gui/
 
 ---
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-21
