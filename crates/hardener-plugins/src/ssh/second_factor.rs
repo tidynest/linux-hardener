@@ -32,8 +32,9 @@
 //! are listed on [`check`]; the ones it cannot see are listed in
 //! `docs/reference/ssh-second-factor.md`.
 
-use super::{auth_methods, dropin, include::ResolvedConfig};
+use super::{SSHD_ADMIN_CONFIG_PATH, auth_methods, dropin, include::ResolvedConfig};
 use hardener_common::types::{ComplianceFramework, ComplianceMapping};
+use hardener_common::vendor_config::{LayeredRead, read_layered};
 use hardener_core::{
     Change, ChangeType, PluginConfig, config_validation::SSH_SECOND_FACTOR_POLICIES,
     executor::SystemExecutor,
@@ -1167,6 +1168,39 @@ async fn session_identity(executor: &dyn SystemExecutor) -> Result<(String, Stri
         "could not tell which address this SSH session comes from: SSH_CONNECTION is not set"
             .to_string()
     })
+}
+
+/// Whether this SSH session runs as root and the sshd configuration in force
+/// keeps root from finishing a login that asks for a second step.
+///
+/// sshd refuses root every keyboard-interactive login unless `PermitRootLogin`
+/// is `yes`, so a key accepted with a prompt still to come is a lockout for
+/// root, not a warning. sshd's rule goes by uid 0, not by the name, so this
+/// asks `id -u`. Anything it cannot read is an error, never a no.
+pub async fn root_cannot_finish_second_step(executor: &dyn SystemExecutor) -> Result<bool, String> {
+    let output = executor
+        .execute_command("id", &["-u"])
+        .await
+        .map_err(|e| format!("could not tell which uid this SSH session runs as: {e:#}"))?;
+    let uid: u32 = output.stdout.trim().parse().map_err(|_| {
+        format!(
+            "could not tell which uid this SSH session runs as: {}",
+            output.stderr.trim()
+        )
+    })?;
+    if uid != 0 {
+        return Ok(false);
+    }
+    let (user, address) = session_identity(executor).await?;
+    let config = match read_layered(executor, SSHD_ADMIN_CONFIG_PATH).await {
+        LayeredRead::Found { path, .. } => path,
+        LayeredRead::Absent => SSHD_ADMIN_CONFIG_PATH.to_string(),
+        LayeredRead::Unreadable { path, reason, .. } => {
+            return Err(format!("could not read {path}: {reason}"));
+        }
+    };
+    let effective = sshd_dump(executor, &config, Some((&user, &address))).await?;
+    Ok(effective.permit_root_login != "yes")
 }
 
 // -----------------------------------------------------------------------------

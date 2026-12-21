@@ -21,6 +21,8 @@ pub(crate) mod include;
 mod second_factor;
 mod validate;
 
+pub use second_factor::root_cannot_finish_second_step;
+
 /// Where an administrator's sshd_config lives. Not necessarily where the one
 /// in force lives: openSUSE ships no `/etc/ssh/sshd_config` and keeps the
 /// vendor copy at `/usr/etc/ssh/sshd_config`, so every read goes through
