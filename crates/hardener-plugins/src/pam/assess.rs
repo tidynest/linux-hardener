@@ -23,7 +23,7 @@ use super::{
 use hardener_common::{error::Result, types::FindingCategory};
 use hardener_core::{
     Context, PasswordPolicy, PluginConfig,
-    plugin::{Finding, HardeningPlugin, ScanResult},
+    plugin::{Finding, HardeningPlugin, ScanResult, StateSource},
 };
 use std::time::Instant;
 use tracing::{debug, info, warn};
@@ -315,5 +315,6 @@ fn rule_finding(
         finding_compliance: rule_mappings(policy_directive),
         finding_exception: config.exception_outcome(name, current_display),
         finding_exception_key: Some(name.to_string()),
+        finding_state_source: StateSource::Both,
     }
 }

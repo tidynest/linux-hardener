@@ -1,7 +1,7 @@
 use super::*;
 use hardener_core::MockExecutor;
 use hardener_state::audit::{ActionResult, QueryFilter};
-use hardener_types::{ExceptionOutcome, FindingCategory, Severity};
+use hardener_types::{ExceptionOutcome, FindingCategory, Severity, StateSource};
 
 /// A config and an audit log a test may actually write, since the log a command
 /// picks is otherwise root's or the invoking user's.
@@ -54,6 +54,7 @@ fn finding(key: Option<&str>, current: &str) -> Finding {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: key.map(str::to_string),
+        finding_state_source: StateSource::Unknown,
     }
 }
 

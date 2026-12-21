@@ -8,7 +8,7 @@ use hardener_core::{
     PolicyException, SystemExecutor, plugin::HardeningPlugin,
 };
 use hardener_plugins::MacHardeningPlugin;
-use hardener_types::{ComplianceFramework, DeclineReason, UncheckedBlocker};
+use hardener_types::{ComplianceFramework, DeclineReason, StateSource, UncheckedBlocker};
 use std::sync::Arc;
 
 /// Creates a mock executor with SELinux in enforcing mode.
@@ -1471,4 +1471,31 @@ async fn every_mac_finding_names_the_exception_key_that_silences_it() {
             finding.finding_id,
         );
     }
+}
+
+/// `getenforce`, `aa-status` and /sys/fs say what the kernel enforces now. A
+/// mode set in /etc/selinux/config for the next boot is not read by the scan,
+/// so no MAC verdict may claim it.
+#[tokio::test]
+async fn every_mac_finding_is_about_the_running_state() {
+    let plugin = MacHardeningPlugin::new();
+    for executor in [
+        selinux_permissive_executor(),
+        apparmor_complain_executor(),
+        apparmor_no_profiles_executor(),
+        no_mac_executor(),
+    ] {
+        let ctx = Context::with_executor(Arc::new(executor));
+        let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+        assert!(!result.scan_findings.is_empty(), "each fixture is insecure");
+        for finding in &result.scan_findings {
+            assert_eq!(
+                finding.finding_state_source,
+                StateSource::Running,
+                "{}",
+                finding.finding_id
+            );
+        }
+    }
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Running);
 }

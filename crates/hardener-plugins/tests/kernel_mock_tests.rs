@@ -8,7 +8,7 @@ use hardener_core::{
     PolicyException, SystemExecutor, UncheckedBlocker, plugin::HardeningPlugin,
 };
 use hardener_plugins::KernelHardeningPlugin;
-use hardener_types::DeclineReason;
+use hardener_types::{DeclineReason, StateSource};
 use std::sync::Arc;
 
 /// Every managed parameter at its secure value, as one list.
@@ -2609,4 +2609,47 @@ async fn a_boot_override_exception_documenting_the_wrong_value_is_declined() {
         },
         other => panic!("expected Declined, got {other:?}"),
     }
+}
+
+/// A value read from /proc/sys holds for the running kernel only, and a boot
+/// override holds for the next boot only. One plugin raises both, so each
+/// finding carries its own source and the plugin's pass covers both.
+#[tokio::test]
+async fn a_running_value_and_a_boot_override_each_name_their_own_state() {
+    let running = scan_host(insecure_kernel_executor()).await;
+    let running_values: Vec<_> = running
+        .scan_findings
+        .iter()
+        .filter(|f| !f.finding_id.starts_with("kernel_boot_override_"))
+        .collect();
+    assert!(!running_values.is_empty(), "the fixture is insecure");
+    for finding in running_values {
+        assert_eq!(
+            finding.finding_state_source,
+            StateSource::Running,
+            "{}",
+            finding.finding_id
+        );
+    }
+
+    let overridden = scan_host(ufw_enabled(
+        fully_secure_kernel_executor(),
+        UFW_SHIPPED_SYSCTL,
+    ))
+    .await;
+    let boot = boot_findings(&overridden);
+    assert!(!boot.is_empty(), "the ufw file loosens log_martians");
+    for finding in boot {
+        assert_eq!(
+            finding.finding_state_source,
+            StateSource::Saved,
+            "{}",
+            finding.finding_id
+        );
+    }
+
+    assert_eq!(
+        KernelHardeningPlugin::new().metadata().plugin_reads,
+        StateSource::Both
+    );
 }

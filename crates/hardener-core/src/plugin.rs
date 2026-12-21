@@ -16,7 +16,7 @@ use std::path::PathBuf;
 // Re-export types from hardener-types for backwards compatibility
 pub use hardener_types::{
     ApplyResult, Change, ChangeType, ExceptionOutcome, Finding, PluginMetadata, RollbackDivergence,
-    ScanResult, UncheckedBlocker, UncheckedCheck, ValidationIssue, ValidationReport,
+    ScanResult, StateSource, UncheckedBlocker, UncheckedCheck, ValidationIssue, ValidationReport,
 };
 
 // Also re-export commonly used types from hardener-common

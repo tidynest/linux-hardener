@@ -15,7 +15,7 @@
 //! arriving in the table rather than by someone remembering a second place.
 
 use hardener_common::types::{FindingCategory, Severity};
-use hardener_core::plugin::Finding;
+use hardener_core::plugin::{Finding, StateSource};
 use hardener_types::ExceptionOutcome;
 use std::collections::BTreeSet;
 
@@ -170,6 +170,7 @@ pub(super) fn masked_keys_finding(
         // exception to be about.
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Both,
     }
 }
 

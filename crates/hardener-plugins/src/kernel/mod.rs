@@ -20,8 +20,8 @@ use hardener_core::{
     Change, ChangeType, PluginConfig, ValidationIssue, ValidationReport,
     context::Context,
     plugin::{
-        ApplyResult, Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker,
-        UncheckedCheck,
+        ApplyResult, Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource,
+        UncheckedBlocker, UncheckedCheck,
     },
 };
 use std::{
@@ -975,6 +975,7 @@ impl HardeningPlugin for KernelHardeningPlugin {
             plugin_id: PluginId::new("kernel-hardening"),
             plugin_name: "Kernel Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 
@@ -1037,6 +1038,7 @@ impl HardeningPlugin for KernelHardeningPlugin {
                             finding_compliance: get_compliance_mappings(param_name),
                             finding_exception: policy_exception,
                             finding_exception_key: Some(param_name.to_string()),
+                            finding_state_source: StateSource::Running,
                         });
                     }
                 }

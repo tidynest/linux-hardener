@@ -8,7 +8,7 @@ use hardener_core::{
     PolicyException, SystemExecutor, plugin::HardeningPlugin,
 };
 use hardener_plugins::PermissionsHardeningPlugin;
-use hardener_types::DeclineReason;
+use hardener_types::{DeclineReason, StateSource};
 use std::sync::Arc;
 
 /// Creates a mock executor with secure file permissions.
@@ -1870,4 +1870,25 @@ async fn every_permissions_finding_names_the_exception_key_that_silences_it() {
             finding.finding_id,
         );
     }
+}
+
+/// A file mode lives on disk and nothing caches it, so the running host and
+/// the next boot see the same one.
+#[tokio::test]
+async fn every_permissions_finding_holds_for_both_states() {
+    let ctx = Context::with_executor(Arc::new(insecure_permissions_executor()));
+    let plugin = PermissionsHardeningPlugin::new();
+
+    let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+
+    assert!(!result.scan_findings.is_empty(), "the fixture is insecure");
+    for finding in &result.scan_findings {
+        assert_eq!(
+            finding.finding_state_source,
+            StateSource::Both,
+            "{}",
+            finding.finding_id
+        );
+    }
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
 }

@@ -9,7 +9,7 @@ use hardener_core::{
     plugin::{ApplyResult, HardeningPlugin},
 };
 use hardener_plugins::PamHardeningPlugin;
-use hardener_types::DeclineReason;
+use hardener_types::{DeclineReason, StateSource};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -5330,4 +5330,26 @@ async fn a_missing_pam_pwquality_is_not_reported_against_rows_that_only_switch_c
         !ids.contains(&"pam-minclass") && !ids.contains(&"pam-maxclassrepeat"),
         "{ids:?}"
     );
+}
+
+/// PAM modules and login.defs are read afresh at every authentication or
+/// password change, so a file's verdict holds for the running host and the
+/// next boot alike.
+#[tokio::test]
+async fn every_pam_finding_holds_for_both_states() {
+    let ctx = Context::with_executor(Arc::new(insecure_pam_executor()));
+    let plugin = PamHardeningPlugin::new();
+
+    let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+
+    assert!(!result.scan_findings.is_empty(), "the fixture is insecure");
+    for finding in &result.scan_findings {
+        assert_eq!(
+            finding.finding_state_source,
+            StateSource::Both,
+            "{}",
+            finding.finding_id
+        );
+    }
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
 }

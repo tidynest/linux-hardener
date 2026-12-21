@@ -43,7 +43,7 @@ use hardener_common::{error::is_permission_denied, types::FindingCategory};
 use hardener_core::{
     PluginConfig,
     context::Context,
-    plugin::{Finding, UncheckedBlocker, UncheckedCheck},
+    plugin::{Finding, StateSource, UncheckedBlocker, UncheckedCheck},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -609,6 +609,7 @@ fn overridden_finding(
         finding_compliance: super::get_compliance_mappings(name),
         finding_exception: config.exception_outcome(name, value),
         finding_exception_key: Some(name.to_string()),
+        finding_state_source: StateSource::Saved,
     }
 }
 

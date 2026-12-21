@@ -19,7 +19,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationIssue, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck,
+        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
+        UncheckedCheck,
     },
 };
 use std::collections::HashSet;
@@ -702,6 +703,7 @@ impl HardeningPlugin for MacHardeningPlugin {
             plugin_id: PluginId::new("mac-hardening"),
             plugin_name: "MAC System Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Running,
         }
     }
 
@@ -741,6 +743,7 @@ impl HardeningPlugin for MacHardeningPlugin {
                                 finding_exception: config
                                     .exception_outcome_for_presence("selinux-enforcing"),
                                 finding_exception_key: Some("selinux-enforcing".to_string()),
+                                finding_state_source: StateSource::Running,
                             });
                         }
                     }
@@ -772,6 +775,7 @@ impl HardeningPlugin for MacHardeningPlugin {
                                 finding_exception: config
                                     .exception_outcome_for_presence("apparmor-enforce"),
                                 finding_exception_key: Some("apparmor-enforce".to_string()),
+                                finding_state_source: StateSource::Running,
                             });
                         }
 
@@ -798,6 +802,7 @@ impl HardeningPlugin for MacHardeningPlugin {
                                 finding_exception: config
                                     .exception_outcome_for_presence("apparmor-enforce"),
                                 finding_exception_key: Some("apparmor-enforce".to_string()),
+                                finding_state_source: StateSource::Running,
                             });
                         }
                     }
@@ -870,6 +875,7 @@ impl HardeningPlugin for MacHardeningPlugin {
                     // a host that has no MAC system to enforce anything.
                     finding_exception: config.exception_outcome_for_presence(MAC_PRESENT_EXCEPTION),
                     finding_exception_key: Some(MAC_PRESENT_EXCEPTION.to_string()),
+                    finding_state_source: StateSource::Running,
                 });
 
                 // The finding above answers "is a MAC system installed". It

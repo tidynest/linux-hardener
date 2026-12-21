@@ -20,6 +20,7 @@ use crate::types::{
     Finding, FindingCategory, PluginId, RollbackDivergence, RollbackResult, ScanResult,
     ScanSessionInfo, Severity, WrittenException,
 };
+use hardener_types::StateSource;
 
 #[test]
 fn score_band_boundaries() {
@@ -97,6 +98,7 @@ fn a_finding() -> Finding {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 
@@ -900,6 +902,7 @@ fn finding(id: &str, sev: Severity) -> Finding {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 
@@ -1448,6 +1451,7 @@ fn finding_keyed(key: &str, current: &str) -> Finding {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: Some(key.to_string()),
+        finding_state_source: StateSource::Unknown,
     }
 }
 
@@ -1759,6 +1763,7 @@ fn plugin_meta(plugin_id: &str, plugin_name: &str) -> hardener_types::PluginMeta
         plugin_id: PluginId::new(plugin_id.to_string()),
         plugin_name: plugin_name.to_string(),
         plugin_version: "0.1.0".to_string(),
+        plugin_reads: StateSource::Unknown,
     }
 }
 

@@ -30,6 +30,8 @@ macro_rules! define_plugin {
                     plugin_id: PluginId::from($id),
                     plugin_name: $name.to_string(),
                     plugin_version: $version.to_string(),
+                    // Test scaffolding reads no host state, so it claims none.
+                    plugin_reads: $crate::hardener_core::plugin::StateSource::Unknown,
                 }
             }
         }

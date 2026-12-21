@@ -9,7 +9,7 @@ use hardener_core::{
     UncheckedBlocker, plugin::HardeningPlugin,
 };
 use hardener_plugins::FirewallHardeningPlugin;
-use hardener_types::{DeclineReason, ExceptionOutcome};
+use hardener_types::{DeclineReason, ExceptionOutcome, StateSource};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -3986,4 +3986,23 @@ async fn every_firewall_finding_names_the_exception_key_that_silences_it() {
             finding.finding_id,
         );
     }
+}
+
+/// "Disabled" is a statement about the firewall running now, so it carries
+/// the running state. The not-at-boot finding, the saved half, is pinned in
+/// the plugin's own tests beside its fixture.
+#[tokio::test]
+async fn a_disabled_firewall_is_a_finding_about_the_running_state() {
+    let ctx = Context::with_executor(Arc::new(ufw_disabled_executor()));
+    let plugin = FirewallHardeningPlugin::new();
+
+    let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+
+    let disabled = result
+        .scan_findings
+        .iter()
+        .find(|f| f.finding_id == "ufw-disabled")
+        .expect("the fixture's firewall is disabled");
+    assert_eq!(disabled.finding_state_source, StateSource::Running);
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
 }

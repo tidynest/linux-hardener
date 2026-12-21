@@ -26,7 +26,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, CommandOutput, PluginConfig, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck,
+        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
+        UncheckedCheck,
     },
 };
 use hardener_distro::{Distribution, DistroFamily};
@@ -82,6 +83,12 @@ struct Check {
     impact: &'static str,
     recommended: &'static str,
     remedy: fn(DistroFamily) -> &'static str,
+    /// Which state of the host the verdict holds for. The age and pending
+    /// checks read the package database and its logs on disk, which nothing
+    /// caches, so they are `Both`. The automatic-updates check reads
+    /// configuration and `is-enabled`, which say what happens from the next
+    /// start, so it is `Saved`.
+    source: StateSource,
 }
 
 const PENDING_EXPLANATION: &str = "A published fix shows an attacker where the flaw is. \
@@ -97,6 +104,7 @@ const PENDING: Check = Check {
     explanation: PENDING_EXPLANATION,
     impact: PENDING_IMPACT,
     recommended: "0",
+    source: StateSource::Both,
     remedy: |family| match family {
         DistroFamily::Debian => "Run: apt-get update && apt-get upgrade",
         DistroFamily::RedHat => "Run: dnf upgrade --security",
@@ -123,6 +131,7 @@ const AUTOMATIC: Check = Check {
          so how long a fix waits depends on somebody remembering.",
     impact: "Unattended installs change packages overnight and can restart services",
     recommended: "on",
+    source: StateSource::Saved,
     remedy: |family| match family {
         DistroFamily::Debian => {
             "Install unattended-upgrades, then run: dpkg-reconfigure -plow unattended-upgrades"
@@ -147,6 +156,7 @@ const METADATA: Check = Check {
          far behind.",
     impact: "A refresh contacts the configured mirrors and changes no installed package",
     recommended: "at most 7 days",
+    source: StateSource::Both,
     remedy: |family| match family {
         DistroFamily::Debian => "Run: apt-get update",
         DistroFamily::RedHat => "Run: dnf makecache",
@@ -254,6 +264,7 @@ impl Report {
                 finding_compliance: Vec::new(),
                 finding_exception: config.exception_outcome_for_presence(check.id),
                 finding_exception_key: Some(check.id.to_string()),
+                finding_state_source: check.source,
             }),
         }
     }
@@ -700,6 +711,7 @@ impl HardeningPlugin for UpdatesLatencyPlugin {
             plugin_id: PluginId::new("updates-latency"),
             plugin_name: "Patch Latency".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 

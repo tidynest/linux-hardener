@@ -15,7 +15,7 @@
 //! `crate::output::test_support`, which the move left untouched.
 
 use hardener_types::{
-    ExceptionOutcome, Finding, FindingCategory, FindingPolicyException, Severity,
+    ExceptionOutcome, Finding, FindingCategory, FindingPolicyException, Severity, StateSource,
 };
 
 /// A finding as a scan emits it. Passing `exception` mirrors what
@@ -39,5 +39,6 @@ pub(crate) fn finding(title: &str, excepted: bool) -> Finding {
             ExceptionOutcome::NotConfigured
         },
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }

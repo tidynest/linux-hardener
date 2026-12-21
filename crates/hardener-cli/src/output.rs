@@ -7,7 +7,7 @@ use hardener_core::{
     plugin::{Change, UncheckedCheck},
 };
 use hardener_state::{Checkpoint, FileState, RollbackResult};
-use hardener_types::{DivergenceState, RollbackDivergence, time};
+use hardener_types::{DivergenceState, RollbackDivergence, StateSource, time};
 
 use crate::cli::OutputFormat;
 
@@ -78,6 +78,13 @@ pub fn scan_results(format: &OutputFormat, results: &[(PluginMetadata, ScanResul
                 total_findings, scanned
             );
 
+            for meaning in state_sources_shown(results)
+                .into_iter()
+                .filter_map(StateSource::meaning)
+            {
+                println!("{}", meaning.dimmed());
+            }
+
             let unchecked = results.iter().flat_map(|(_, r)| r.scan_unchecked.iter());
             if let Some(note) = hardener_types::unchecked_summary(unchecked) {
                 println!("{}", note.dimmed());
@@ -128,6 +135,7 @@ fn scan_json(results: &[(PluginMetadata, ScanResult)]) -> Vec<serde_json::Value>
             serde_json::json!({
                 "plugin_id": m.plugin_id.as_str(),
                 "plugin_name": m.plugin_name,
+                "plugin_reads": m.plugin_reads,
                 "findings": r.scan_findings,
                 "unchecked": r.scan_unchecked,
                 "scan_success": r.scan_success,
@@ -186,10 +194,11 @@ fn scan_plugin_lines(metadata: &PluginMetadata, result: &ScanResult) -> Vec<Stri
 
     if findings.is_empty() && unchecked.is_empty() {
         return vec![format!(
-            "{} {} - {}",
+            "{} {} - {}{}",
             "✓".green(),
             metadata.plugin_name,
-            "No issues found".dimmed()
+            "No issues found".dimmed(),
+            source_tag(metadata.plugin_reads)
         )];
     }
 
@@ -225,10 +234,11 @@ fn scan_plugin_lines(metadata: &PluginMetadata, result: &ScanResult) -> Vec<Stri
                 format_severity(&finding.finding_severity)
             };
             lines.push(format!(
-                "  {} [{}] {}",
+                "  {} [{}] {}{}",
                 "•".dimmed(),
                 severity_str,
-                finding.finding_title
+                finding.finding_title,
+                source_tag(finding.finding_state_source)
             ));
             if !finding.finding_description.is_empty() {
                 lines.push(format!("    {}", finding.finding_description.dimmed()));
@@ -297,6 +307,48 @@ fn scan_plugin_lines(metadata: &PluginMetadata, result: &ScanResult) -> Vec<Stri
         ));
     }
     lines
+}
+
+/// The dimmed `[saved config]` that follows a verdict, or nothing where the
+/// producer did not say which state it read.
+fn source_tag(source: StateSource) -> String {
+    source
+        .label()
+        .map(|label| format!(" {}", format!("[{label}]").dimmed()))
+        .unwrap_or_default()
+}
+
+/// The state sources whose label [`scan_plugin_lines`] printed, each once, in
+/// the order they first appeared.
+///
+/// The closing legend explains only what the operator has just seen, so this
+/// follows the same rule as the lines: A finding carries its own label, a
+/// clean plugin carries the plugin's, and a skipped or failed plugin carries
+/// none. Kept apart from the printing so a test can hold the two to the same
+/// rule without capturing stdout.
+fn state_sources_shown(results: &[(PluginMetadata, ScanResult)]) -> Vec<StateSource> {
+    let mut shown = Vec::new();
+    for (metadata, result) in results {
+        if result.scan_skipped.is_some() || !result.scan_success {
+            continue;
+        }
+        let sources: Vec<StateSource> =
+            if result.scan_findings.is_empty() && result.scan_unchecked.is_empty() {
+                vec![metadata.plugin_reads]
+            } else {
+                result
+                    .scan_findings
+                    .iter()
+                    .map(|f| f.finding_state_source)
+                    .collect()
+            };
+        for source in sources {
+            if source.label().is_some() && !shown.contains(&source) {
+                shown.push(source);
+            }
+        }
+    }
+    shown
 }
 
 /// Deduplicates unchecked entries by `unchecked_check_id`, preserving first

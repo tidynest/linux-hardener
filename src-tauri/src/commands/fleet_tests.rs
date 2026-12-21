@@ -16,6 +16,7 @@
 //! still resolves to `crate::commands`.
 
 use super::*;
+use hardener_types::StateSource;
 
 fn privileged_output(exit_code: Option<i32>, stdout: &str, stderr: &str) -> CliOutput {
     CliOutput {
@@ -112,6 +113,7 @@ fn finding(id: &str) -> Finding {
         finding_compliance: vec![],
         finding_exception: hardener_types::ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 

@@ -11,7 +11,7 @@ use hardener_core::{
     PolicyException, SystemExecutor, UncheckedBlocker, plugin::HardeningPlugin,
 };
 use hardener_plugins::AuditHardeningPlugin;
-use hardener_types::{ComplianceFramework, DeclineReason};
+use hardener_types::{ComplianceFramework, DeclineReason, StateSource};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -3737,4 +3737,58 @@ async fn audit_validate_previews_what_the_apply_loads_for_a_kernel_behind_the_fi
         preview().await.is_empty(),
         "a kernel that holds every rule has nothing to preview"
     );
+}
+
+/// Audit judges three different things: Whether auditd starts at boot, which
+/// is saved; whether it runs now, and which rules the kernel holds, which are
+/// both the running state; and whether it is installed at all, which is the
+/// same for both.
+#[tokio::test]
+async fn each_audit_finding_names_the_state_it_read() {
+    let plugin = AuditHardeningPlugin::new();
+    let scan = |executor: MockExecutor| {
+        let ctx = Context::with_executor(Arc::new(executor));
+        async move {
+            AuditHardeningPlugin::new()
+                .scan(&ctx, &PluginConfig::default())
+                .await
+                .unwrap()
+        }
+    };
+    let source_of = |result: &hardener_core::plugin::ScanResult, id: &str| {
+        result
+            .scan_findings
+            .iter()
+            .find(|f| f.finding_id == id)
+            .unwrap_or_else(|| panic!("no finding {id}"))
+            .finding_state_source
+    };
+
+    let stopped = scan(auditd_disabled_executor()).await;
+    assert_eq!(source_of(&stopped, "audit_not_enabled"), StateSource::Saved);
+    assert_eq!(
+        source_of(&stopped, "auditd_not_running"),
+        StateSource::Running
+    );
+
+    let partial = scan(partial_rules_executor()).await;
+    let rules: Vec<_> = partial
+        .scan_findings
+        .iter()
+        .filter(|f| f.finding_id.starts_with("audit_rule_"))
+        .collect();
+    assert!(!rules.is_empty(), "the fixture lacks rules");
+    for finding in rules {
+        assert_eq!(
+            finding.finding_state_source,
+            StateSource::Running,
+            "{}",
+            finding.finding_id
+        );
+    }
+
+    let absent = scan(no_auditd_executor()).await;
+    assert_eq!(source_of(&absent, "audit_not_installed"), StateSource::Both);
+
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
 }

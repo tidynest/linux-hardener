@@ -7,7 +7,8 @@ use crate::scan_history::{ScanSession, ScanSessionId, ScanStatus};
 use hardener_common::error::{HardeningError, Result};
 use hardener_types::{
     ComplianceMapping, ExceptionOutcome, Finding, FindingCategory, FindingExceptionDeclined,
-    FindingPolicyException, PluginId, ScanResult, Severity, SkipReason, UncheckedCheck,
+    FindingPolicyException, PluginId, ScanResult, Severity, SkipReason, StateSource,
+    UncheckedCheck,
 };
 use sqlx::{Row, SqlitePool};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -124,8 +125,8 @@ impl ScanHistoryManager {
                         result_id, finding_id, category, severity, title, description,
                         explanation, impact, current_value, recommended_value,
                         remediation_steps, compliance_mappings, policy_exception,
-                        exception_key, exception_declined
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        exception_key, exception_declined, state_source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(result_id)
                 .bind(&finding.finding_id)
@@ -142,6 +143,7 @@ impl ScanHistoryManager {
                 .bind(&policy_exception_json)
                 .bind(&finding.finding_exception_key)
                 .bind(&exception_declined_json)
+                .bind(state_source_to_str(finding.finding_state_source))
                 .execute(&mut *tx)
                 .await
                 .map_err(|e| HardeningError::Database(e.to_string()))?;
@@ -293,7 +295,8 @@ impl ScanHistoryManager {
         let finding_rows = sqlx::query(
             "SELECT finding_id, category, severity, title, description, explanation,
                     impact, current_value, recommended_value, remediation_steps,
-                    compliance_mappings, policy_exception, exception_key, exception_declined
+                    compliance_mappings, policy_exception, exception_key, exception_declined,
+                    state_source
              FROM scan_findings
              WHERE result_id = ?",
         )
@@ -373,6 +376,7 @@ impl ScanHistoryManager {
                 finding_compliance: compliance,
                 finding_exception: exception_outcome,
                 finding_exception_key: row.get("exception_key"),
+                finding_state_source: str_to_state_source(row.get("state_source")),
             });
         }
 
@@ -517,6 +521,38 @@ fn str_to_severity(s: &str) -> Severity {
         other => {
             tracing::warn!("Unknown severity in database: {other:?}");
             Severity::Info
+        }
+    }
+}
+
+/// Converts StateSource to its database string.
+///
+/// `None` for Unknown, so a finding whose producer stated nothing stores what a
+/// row written before the column existed holds, and the two read back alike.
+fn state_source_to_str(source: StateSource) -> Option<&'static str> {
+    match source {
+        StateSource::Running => Some("running"),
+        StateSource::Saved => Some("saved"),
+        StateSource::Both => Some("both"),
+        StateSource::Unknown => None,
+    }
+}
+
+/// Parses StateSource from its database string.
+///
+/// A string this build does not recognise reads as Unknown, with a warning.
+/// The category and severity columns have to guess a real value for theirs;
+/// this one has a value that claims nothing, so a row from a newer build is
+/// never shown with a label its producer did not choose.
+fn str_to_state_source(source: Option<&str>) -> StateSource {
+    match source {
+        None => StateSource::Unknown,
+        Some("running") => StateSource::Running,
+        Some("saved") => StateSource::Saved,
+        Some("both") => StateSource::Both,
+        Some(other) => {
+            tracing::warn!("Unknown state source in database: {other:?}");
+            StateSource::Unknown
         }
     }
 }

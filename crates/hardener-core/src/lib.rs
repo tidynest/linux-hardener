@@ -36,7 +36,7 @@ pub mod testing;
 // Re-export commonly used types (always available)
 pub use plugin::{
     ApplyResult, Change, ChangeType, ExceptionOutcome, Finding, PluginMetadata, ScanResult,
-    UncheckedBlocker, UncheckedCheck, ValidationIssue, ValidationReport,
+    StateSource, UncheckedBlocker, UncheckedCheck, ValidationIssue, ValidationReport,
 };
 
 // Re-export config types (always available)

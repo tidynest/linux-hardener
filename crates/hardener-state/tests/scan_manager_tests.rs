@@ -2,7 +2,7 @@ use hardener_state::{ScanHistoryManager, ScanStatus, init_db};
 use hardener_types::{
     ComplianceFramework, ComplianceMapping, DeclineReason, ExceptionOutcome, Finding,
     FindingCategory, FindingExceptionDeclined, FindingPolicyException, PluginId, ScanResult,
-    Severity, UncheckedCheck,
+    Severity, StateSource, UncheckedCheck,
 };
 use tempfile::tempdir;
 
@@ -32,6 +32,7 @@ fn sample_results() -> Vec<ScanResult> {
             finding_compliance: vec![],
             finding_exception: ExceptionOutcome::NotConfigured,
             finding_exception_key: Some("test-exception-key".to_string()),
+            finding_state_source: StateSource::Unknown,
         }],
         scan_duration_us: 1000,
         scan_error: None,
@@ -414,6 +415,9 @@ async fn every_finding_field_survives_the_scan_history() {
             exception_is_expired: true,
         }),
         finding_exception_key: Some("marker-exception-key".to_string()),
+        // Not the default, so a rebuild that dropped the column and fell back
+        // to Unknown would differ here.
+        finding_state_source: StateSource::Saved,
     };
 
     let mut results = sample_results();
@@ -435,6 +439,47 @@ async fn every_finding_field_survives_the_scan_history() {
          the INSERT, hardcoded in the rebuild, or lost by a str conversion \
          shows up here as a difference"
     );
+}
+
+/// Each source comes back as it went in, through the store rather than the
+/// conversion alone, so a bind left out of the INSERT shows here.
+#[tokio::test]
+async fn every_state_source_survives_the_scan_history() {
+    let (manager, _dir) = create_test_manager().await;
+    let session_id = manager.start_session().await.unwrap();
+    let sources = [
+        StateSource::Running,
+        StateSource::Saved,
+        StateSource::Both,
+        StateSource::Unknown,
+    ];
+
+    let mut results = sample_results();
+    let template = results[0].scan_findings[0].clone();
+    results[0].scan_findings = sources
+        .iter()
+        .map(|source| Finding {
+            finding_id: format!("{source:?}"),
+            finding_state_source: *source,
+            ..template.clone()
+        })
+        .collect();
+
+    manager.store_results(&session_id, &results).await.unwrap();
+    manager
+        .complete_session(&session_id, ScanStatus::Completed, 4, 1)
+        .await
+        .unwrap();
+
+    let (_, restored) = manager.get_latest_scan().await.unwrap().unwrap();
+    for source in sources {
+        let reloaded = restored[0]
+            .scan_findings
+            .iter()
+            .find(|f| f.finding_id == format!("{source:?}"))
+            .expect("every stored finding is read back");
+        assert_eq!(reloaded.finding_state_source, source);
+    }
 }
 
 /// A declined exception is a live violation carrying the reason it did not

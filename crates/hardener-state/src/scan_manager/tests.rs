@@ -49,3 +49,26 @@ fn the_scan_timestamp_is_read_from_the_clock() {
          side of it, got {stamped} outside {before}..={after}"
     );
 }
+
+/// Every stated source survives the trip through its column, and Unknown is
+/// stored as NULL so it reads back exactly as a row from before the column.
+#[test]
+fn every_state_source_survives_its_column() {
+    for source in [
+        StateSource::Running,
+        StateSource::Saved,
+        StateSource::Both,
+        StateSource::Unknown,
+    ] {
+        assert_eq!(str_to_state_source(state_source_to_str(source)), source);
+    }
+    assert_eq!(state_source_to_str(StateSource::Unknown), None);
+}
+
+/// A value this build does not know, written by a newer one, must read as no
+/// claim at all rather than as whichever real source a fallback picked.
+#[test]
+fn an_unrecognised_state_source_reads_as_unknown() {
+    assert_eq!(str_to_state_source(Some("cached")), StateSource::Unknown);
+    assert_eq!(str_to_state_source(Some("Running")), StateSource::Unknown);
+}

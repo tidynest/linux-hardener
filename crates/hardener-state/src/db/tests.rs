@@ -177,6 +177,51 @@ async fn init_db_migrates_scan_findings_without_exception_key() {
     );
 }
 
+/// A finding stored before the state source existed must not grow one. The
+/// column is NULL on such a row, and NULL is what the rebuild reads as
+/// `StateSource::Unknown`, which renders no label.
+#[tokio::test]
+async fn init_db_migrates_scan_findings_without_a_state_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("legacy.db");
+    let pool = bare_pool(&db).await;
+    sqlx::query(
+        "CREATE TABLE scan_findings (id INTEGER PRIMARY KEY AUTOINCREMENT, \
+         result_id INTEGER NOT NULL, finding_id TEXT NOT NULL, category TEXT NOT NULL, \
+         severity TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, \
+         explanation TEXT NOT NULL, impact TEXT NOT NULL, current_value TEXT NOT NULL, \
+         recommended_value TEXT NOT NULL, remediation_steps TEXT NOT NULL, \
+         compliance_mappings TEXT NOT NULL, policy_exception TEXT, exception_key TEXT, \
+         exception_declined TEXT)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO scan_findings (result_id, finding_id, category, severity, title, \
+         description, explanation, impact, current_value, recommended_value, \
+         remediation_steps, compliance_mappings) \
+         VALUES (1,'F','network','high','t','d','e','i','c','r','[]','[]')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let pool = init_db(Some(&db))
+        .await
+        .expect("an old database must still open");
+    let source: Option<String> =
+        sqlx::query_scalar("SELECT state_source FROM scan_findings WHERE finding_id = 'F'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        source, None,
+        "a row written before the column existed must state no source"
+    );
+}
+
 /// A migration that fails takes the ones before it back out with it.
 ///
 /// Every real migration succeeds, so the rollback branch has no subject among

@@ -2913,3 +2913,18 @@ fn a_refused_ruleset_carries_its_reason_on_the_result() {
         "the reason must reach the result, not only the change list"
     );
 }
+
+/// A unit that is not enabled says what happens at the next boot, not what
+/// the firewall is doing now, which the same scan has just confirmed is
+/// enforcing.
+#[tokio::test]
+async fn a_firewall_lost_at_reboot_is_a_finding_about_the_saved_state() {
+    let result = scan_with(ufw_active_with_unit_state("disabled", 1)).await;
+
+    let finding = result
+        .scan_findings
+        .iter()
+        .find(|f| f.finding_id == "ufw-not-enabled-at-boot")
+        .expect("the fixture's unit is disabled");
+    assert_eq!(finding.finding_state_source, StateSource::Saved);
+}

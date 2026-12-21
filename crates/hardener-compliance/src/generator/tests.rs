@@ -30,6 +30,7 @@ fn inventory_declaring(coverage: Vec<ComplianceMapping>) -> PluginInventory {
             plugin_id: PluginId::new("test-plugin"),
             plugin_name: "test plugin".to_string(),
             plugin_version: "0.1.0".to_string(),
+            plugin_reads: StateSource::Unknown,
         },
         coverage,
     }])
@@ -39,7 +40,7 @@ use hardener_common::types::{
     ComplianceProfile, FindingCategory, FindingPolicyException, Severity,
 };
 use hardener_core::config::scope::{ComplianceConfig, ScopeExclusion};
-use hardener_types::{DeclineReason, ExceptionOutcome, FindingExceptionDeclined};
+use hardener_types::{DeclineReason, ExceptionOutcome, FindingExceptionDeclined, StateSource};
 use std::collections::HashMap;
 
 /// A finding carrying a single CIS mapping for the given control id.
@@ -58,6 +59,7 @@ fn cis_finding(control_id: &str) -> Finding {
         finding_compliance: vec![mapping(ComplianceFramework::CIS, control_id)],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 

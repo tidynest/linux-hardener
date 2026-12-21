@@ -73,6 +73,29 @@ fn every_registered_plugin_declares_its_coverage() {
     }
 }
 
+/// A clean plugin's pass is labelled from `plugin_reads`, so a registered
+/// plugin left at `Unknown` passes with no label and the operator cannot tell
+/// whether a reload is due. The macro scaffold above is not registered and
+/// keeps `Unknown`, which is the one place that is right.
+#[test]
+fn every_registered_plugin_states_what_its_checks_read() {
+    let registered = crate::create_plugin_registry()
+        .list()
+        .expect("the registry lists its plugins");
+    assert!(
+        registered.len() >= 9,
+        "the registry listed fewer than the 9 plugins this workspace registers, so the loop below covers less than it was written to; an emptiness guard would pass on a registry down to one"
+    );
+    for metadata in registered {
+        assert_ne!(
+            metadata.plugin_reads,
+            hardener_core::plugin::StateSource::Unknown,
+            "plugin '{}' does not say which state of the host it reads",
+            metadata.plugin_id.as_str()
+        );
+    }
+}
+
 /// A plugin the registry lists but `get_plugin_config` does not name falls
 /// through to one shared empty default whose `enabled` is `true`. The
 /// operator's `enabled = false`, directive overrides and policy exceptions

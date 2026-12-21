@@ -29,6 +29,7 @@ fn inventory_declaring(
             plugin_id: hardener_types::PluginId::new("test-plugin"),
             plugin_name: "test plugin".to_string(),
             plugin_version: "0.1.0".to_string(),
+            plugin_reads: StateSource::Unknown,
         },
         coverage,
     }])
@@ -37,7 +38,7 @@ fn inventory_declaring(
 use hardener_common::types::{ControlStatus, FindingCategory, PluginId, Severity};
 use hardener_core::config::scope::ComplianceConfig;
 use hardener_core::{MockExecutor, PolicyException};
-use hardener_types::ExceptionOutcome;
+use hardener_types::{ExceptionOutcome, StateSource};
 use std::sync::Arc;
 
 #[test]
@@ -48,6 +49,7 @@ fn finding_to_scan_finding_uses_display_strings() {
         plugin_id: PluginId::new("test-plugin"),
         plugin_name: "Test".to_string(),
         plugin_version: "0.0.0".to_string(),
+        plugin_reads: StateSource::Unknown,
     };
     let finding = Finding {
         finding_id: "TEST-001".to_string(),
@@ -63,6 +65,7 @@ fn finding_to_scan_finding_uses_display_strings() {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     };
 
     let row = finding_to_scan_finding(&meta, &finding);

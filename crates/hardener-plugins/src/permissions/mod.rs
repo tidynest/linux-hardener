@@ -19,7 +19,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck,
+        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
+        UncheckedCheck,
     },
 };
 use std::os::unix::fs::OpenOptionsExt;
@@ -488,6 +489,7 @@ async fn check_vendor_layer_permissions(
         finding_compliance: get_permissions_compliance_mappings(directive.permission_path),
         finding_exception: policy_exception,
         finding_exception_key: Some(directive.permission_path.to_string()),
+        finding_state_source: StateSource::Both,
     }))
 }
 
@@ -589,6 +591,7 @@ async fn check_path_permissions(
         finding_compliance: get_permissions_compliance_mappings(directive.permission_path),
         finding_exception: policy_exception,
         finding_exception_key: Some(directive.permission_path.to_string()),
+        finding_state_source: StateSource::Both,
     }))
 }
 
@@ -1385,6 +1388,7 @@ impl HardeningPlugin for PermissionsHardeningPlugin {
             plugin_id: PluginId::new("permissions-hardening"),
             plugin_name: "File Permissions Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 

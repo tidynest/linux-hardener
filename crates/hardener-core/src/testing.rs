@@ -4,7 +4,7 @@
 
 use crate::{
     ApplyResult, Context, Finding, HardeningPlugin, PluginConfig, PluginMetadata, ScanResult,
-    ValidationReport,
+    StateSource, ValidationReport,
 };
 use async_trait::async_trait;
 use hardener_common::{
@@ -108,6 +108,7 @@ impl HardeningPlugin for MockPlugin {
             plugin_version: "1.0.0".to_string(),
             plugin_description: self.plugin_description.clone(),
             plugin_category: self.plugin_category,
+            plugin_reads: StateSource::Unknown,
         }
     }
 
@@ -141,6 +142,7 @@ impl HardeningPlugin for MockPlugin {
                 finding_compliance: vec![],
                 finding_exception: ExceptionOutcome::NotConfigured,
                 finding_exception_key: None,
+                finding_state_source: StateSource::Unknown,
             });
         }
         Ok(ScanResult {

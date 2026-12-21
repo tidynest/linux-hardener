@@ -23,7 +23,7 @@ use hardener_compliance::{
 };
 use hardener_core::config::scope::ComplianceConfig;
 use hardener_core::plugin::Finding;
-use hardener_types::ExceptionOutcome;
+use hardener_types::{ExceptionOutcome, StateSource};
 use hardener_types::{PluginCoverage, PluginId, PluginInventory, PluginMetadata, ScanResult};
 
 fn mapping(framework: ComplianceFramework, id: &str) -> ComplianceMapping {
@@ -55,6 +55,7 @@ fn insecure_root_login() -> Finding {
         ],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 
@@ -77,6 +78,7 @@ fn scanned(
                 plugin_id: PluginId::new(id),
                 plugin_name: "test plugin".to_string(),
                 plugin_version: "0.1.0".to_string(),
+                plugin_reads: StateSource::Unknown,
             },
             coverage,
         }]),

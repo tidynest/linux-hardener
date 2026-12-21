@@ -259,6 +259,7 @@ fn metadata(name: &str) -> PluginMetadata {
         plugin_id: PluginId::new("audit-hardening"),
         plugin_name: name.to_string(),
         plugin_version: "0.1.0".to_string(),
+        plugin_reads: StateSource::Unknown,
     }
 }
 
@@ -288,6 +289,7 @@ fn finding(title: &str) -> Finding {
         finding_compliance: vec![],
         finding_exception: hardener_types::ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 
@@ -1026,4 +1028,169 @@ fn change_error_detail_keeps_what_the_description_lacks() {
         ..change(ChangeType::Service, true)
     };
     assert_eq!(change_error_detail(&succeeded), None);
+}
+
+fn finding_reading(title: &str, source: StateSource) -> Finding {
+    Finding {
+        finding_state_source: source,
+        ..finding(title)
+    }
+}
+
+fn plugin_reading(name: &str, source: StateSource) -> PluginMetadata {
+    PluginMetadata {
+        plugin_reads: source,
+        ..metadata(name)
+    }
+}
+
+/// A saved-config verdict and a running-state verdict send an operator to
+/// different remedies, so the line says which one it is.
+#[test]
+fn a_finding_line_names_the_state_its_check_read() {
+    let lines = scan_plugin_lines(
+        &metadata("SSH Hardening"),
+        &scan_result(
+            true,
+            vec![finding_reading(
+                "PermitRootLogin is yes",
+                StateSource::Saved,
+            )],
+            vec![],
+        ),
+    );
+    let title = lines
+        .iter()
+        .find(|l| l.contains("PermitRootLogin is yes"))
+        .expect("the finding's line");
+    assert!(title.contains("[saved config]"), "{title:?}");
+}
+
+/// A pass has no finding to carry a label, so the clean line carries the
+/// plugin's own.
+#[test]
+fn a_clean_plugin_line_names_what_the_plugin_reads() {
+    let lines = scan_plugin_lines(
+        &plugin_reading("Kernel Hardening", StateSource::Both),
+        &scan_result(true, vec![], vec![]),
+    );
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains("No issues found"));
+    assert!(
+        lines[0].contains("[running state and saved config]"),
+        "{:?}",
+        lines[0]
+    );
+}
+
+/// A producer that stated nothing, or a scan persisted before the field
+/// existed, gets no label rather than a guessed one.
+#[test]
+fn an_unknown_source_prints_no_label() {
+    let findings = scan_plugin_lines(
+        &metadata("Audit Rules Hardening"),
+        &scan_result(true, vec![finding("Audit off")], vec![]),
+    );
+    let clean = scan_plugin_lines(
+        &metadata("Audit Rules Hardening"),
+        &scan_result(true, vec![], vec![]),
+    );
+    for line in findings.iter().chain(&clean) {
+        assert!(
+            !line.contains("running state") && !line.contains("saved config"),
+            "{line:?}"
+        );
+    }
+}
+
+/// The legend explains each label the operator saw, once, and nothing they
+/// did not see: A failed or skipped plugin prints no label, so its source
+/// must not reach the legend either.
+#[test]
+fn the_legend_lists_each_shown_source_once_in_order_of_appearance() {
+    let mut skipped = scan_result(true, vec![], vec![]);
+    skipped.scan_skipped = Some(hardener_types::SkipReason::DisabledByConfig);
+    let results = vec![
+        (
+            metadata("SSH Hardening"),
+            scan_result(
+                true,
+                vec![
+                    finding_reading("a", StateSource::Saved),
+                    finding_reading("b", StateSource::Saved),
+                    finding_reading("c", StateSource::Unknown),
+                ],
+                vec![],
+            ),
+        ),
+        (
+            plugin_reading("MAC System Hardening", StateSource::Running),
+            scan_result(true, vec![], vec![]),
+        ),
+        (
+            plugin_reading("Firewall Hardening", StateSource::Both),
+            scan_result(false, vec![], vec![]),
+        ),
+        (
+            plugin_reading("Kernel Hardening", StateSource::Both),
+            skipped,
+        ),
+    ];
+    assert_eq!(
+        state_sources_shown(&results),
+        vec![StateSource::Saved, StateSource::Running]
+    );
+}
+
+/// The legend's rule and the lines' rule are one rule: Every source the
+/// legend names appears as a label on some line, and every label printed is
+/// in the legend.
+#[test]
+fn the_legend_names_exactly_the_labels_the_lines_carry() {
+    let results = vec![
+        (
+            plugin_reading("SSH Hardening", StateSource::Saved),
+            scan_result(
+                true,
+                vec![finding_reading("a", StateSource::Running)],
+                vec![unchecked("x", "X")],
+            ),
+        ),
+        (
+            plugin_reading("PAM Hardening", StateSource::Both),
+            scan_result(true, vec![], vec![unchecked("y", "Y")]),
+        ),
+        (
+            plugin_reading("Permissions", StateSource::Both),
+            scan_result(true, vec![], vec![]),
+        ),
+    ];
+    let lines: Vec<String> = results
+        .iter()
+        .flat_map(|(m, r)| scan_plugin_lines(m, r))
+        .collect();
+    let shown = state_sources_shown(&results);
+    for source in [StateSource::Running, StateSource::Saved, StateSource::Both] {
+        let tag = format!("[{}]", source.label().unwrap());
+        assert_eq!(
+            lines.iter().any(|l| l.contains(&tag)),
+            shown.contains(&source),
+            "{source:?}: lines {lines:?}, legend {shown:?}"
+        );
+    }
+}
+
+/// A JSON consumer reads a clean plugin's source from the plugin entry; a
+/// finding's source travels inside the finding.
+#[test]
+fn the_json_entry_names_what_the_plugin_reads() {
+    let entries = scan_json(&[(
+        plugin_reading("SSH Hardening", StateSource::Saved),
+        scan_result(true, vec![finding_reading("a", StateSource::Saved)], vec![]),
+    )]);
+    assert_eq!(entries[0]["plugin_reads"], serde_json::json!("Saved"));
+    assert_eq!(
+        entries[0]["findings"][0]["finding_state_source"],
+        serde_json::json!("Saved")
+    );
 }

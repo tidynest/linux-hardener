@@ -247,6 +247,7 @@ mod tests {
             finding_compliance: vec![],
             finding_exception: exception,
             finding_exception_key: None,
+            finding_state_source: hardener_types::StateSource::Unknown,
         }
     }
 

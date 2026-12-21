@@ -19,6 +19,7 @@ use hardener_common::executor::{CommandOutput, MockExecutor};
 // Only the severity-rule tests need this now: the production code stopped
 // matching on Severity when the rule moved onto ValidationReport.
 use hardener_common::types::Severity;
+use hardener_types::StateSource;
 
 /// The gate must ask the executor, not the local process: a non-root
 /// test process talking to an executor that reports uid 1000 and denies
@@ -394,6 +395,7 @@ pub(crate) fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, A
         plugin_id: plugin_id.clone(),
         plugin_name: id.to_string(),
         plugin_version: "0.0.0".to_string(),
+        plugin_reads: StateSource::Unknown,
     };
     let result = ApplyResult {
         apply_plugin_id: plugin_id,

@@ -16,7 +16,7 @@
 
 use super::*;
 use hardener_common::types::FindingCategory;
-use hardener_core::{ExceptionOutcome, Finding};
+use hardener_core::{ExceptionOutcome, Finding, StateSource};
 use tempfile::tempdir;
 
 /// The session row naming which plugins a scan covers is written before any
@@ -106,6 +106,7 @@ fn make_finding(id: &str, severity: Severity) -> Finding {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 

@@ -14,8 +14,8 @@ use hardener_core::{
     PolicyException, plugin::HardeningPlugin, plugin::ScanResult,
 };
 use hardener_plugins::UpdatesLatencyPlugin;
-use hardener_types::UncheckedBlocker;
 use hardener_types::time::{format_utc, from_unix_seconds};
+use hardener_types::{StateSource, UncheckedBlocker};
 use std::sync::Arc;
 
 const PENDING: &str = "updates_security_pending";
@@ -996,4 +996,36 @@ async fn an_exception_under_the_finding_id_is_carried_on_the_finding() {
         by_id(PENDING).finding_exception,
         ExceptionOutcome::NotConfigured
     ));
+}
+
+/// Whether automatic updates are on is configuration and `is-enabled`, which
+/// say what happens from the next start. Pending updates and list ages come
+/// from the package database on disk, which nothing caches.
+#[tokio::test]
+async fn each_updates_finding_names_the_state_it_read() {
+    let source_of = |result: &ScanResult, id: &str| {
+        result
+            .scan_findings
+            .iter()
+            .find(|f| f.finding_id == id)
+            .unwrap_or_else(|| panic!("no finding {id}"))
+            .finding_state_source
+    };
+
+    let pending = scan(apt_host(DEBIAN, DEBIAN_SIMULATION, 8)).await;
+    assert_eq!(source_of(&pending, PENDING), StateSource::Both);
+    assert_eq!(source_of(&pending, METADATA), StateSource::Both);
+
+    let automatic = scan(apt_host(UBUNTU, APT_NOTHING_PENDING, 0).with_command(
+        "apt-config",
+        &["dump"],
+        out(APT_PERIODIC_DISABLED, 0),
+    ))
+    .await;
+    assert_eq!(source_of(&automatic, AUTOMATIC), StateSource::Saved);
+
+    assert_eq!(
+        UpdatesLatencyPlugin::new().metadata().plugin_reads,
+        StateSource::Both
+    );
 }

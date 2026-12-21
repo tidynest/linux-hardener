@@ -13,7 +13,7 @@ use hardener_plugins::ssh::{
     sshd_validate_fragment_scratch_path, sshd_validate_scratch_path, supported_algorithms,
     validate_sshd_config,
 };
-use hardener_types::{DeclineReason, UncheckedBlocker, time};
+use hardener_types::{DeclineReason, StateSource, UncheckedBlocker, time};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -5139,4 +5139,26 @@ async fn the_preview_flags_refusals_the_files_alone_show() {
         "{messages:?}"
     );
     assert!(report.has_blocking_issue(), "{messages:?}");
+}
+
+/// Every SSH verdict is about sshd_config on disk, which sshd loads at its
+/// next start or reload. The running daemon may still use something else, and
+/// nothing in the scan asks it, so no finding may claim the running state.
+#[tokio::test]
+async fn every_ssh_finding_and_the_plugin_say_they_read_the_saved_config() {
+    let ctx = Context::with_executor(Arc::new(insecure_ssh_executor()));
+    let plugin = SshHardeningPlugin::new();
+
+    let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+
+    assert!(!result.scan_findings.is_empty(), "the fixture is insecure");
+    for finding in &result.scan_findings {
+        assert_eq!(
+            finding.finding_state_source,
+            StateSource::Saved,
+            "{}",
+            finding.finding_id
+        );
+    }
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Saved);
 }

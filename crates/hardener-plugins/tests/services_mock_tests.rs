@@ -11,7 +11,7 @@ use hardener_core::{
     SystemExecutor, plugin::HardeningPlugin,
 };
 use hardener_plugins::ServicesHardeningPlugin;
-use hardener_types::DeclineReason;
+use hardener_types::{DeclineReason, StateSource};
 use std::sync::Arc;
 
 /// Unit patterns the scan path's batched spawns pass, in directive order.
@@ -1252,4 +1252,57 @@ async fn no_matching_units_is_still_an_ordinary_answer() {
         result.scan_findings.is_empty(),
         "no units installed means nothing to report"
     );
+}
+
+/// The three cases one services finding covers each say which they are, in
+/// the title and in the state source. The title used to say "is running" for
+/// a unit that was only enabled, so an operator who checked it found it
+/// stopped.
+#[tokio::test]
+async fn each_service_finding_says_whether_it_is_running_enabled_or_both() {
+    let executor = MockExecutor::new().with_command_exists("systemctl", true);
+    let executor = with_unit_files(
+        executor,
+        "bluetooth.service enabled enabled\n\
+         cups.service enabled enabled\n\
+         ModemManager.service disabled disabled\n",
+    );
+    let executor = with_units(
+        executor,
+        "bluetooth.service loaded active running Bluetooth service\n\
+         cups.service loaded inactive dead CUPS Scheduler\n\
+         ModemManager.service loaded active running Modem Manager\n",
+    );
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let result = ServicesHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    for (id, title, source) in [
+        (
+            "service_bluetooth",
+            "Unnecessary service bluetooth is running and enabled",
+            StateSource::Both,
+        ),
+        (
+            "service_cups",
+            "Unnecessary service cups is enabled",
+            StateSource::Saved,
+        ),
+        (
+            "service_ModemManager",
+            "Unnecessary service ModemManager is running",
+            StateSource::Running,
+        ),
+    ] {
+        let finding = result
+            .scan_findings
+            .iter()
+            .find(|f| f.finding_id == id)
+            .unwrap_or_else(|| panic!("no finding {id}"));
+        assert_eq!(finding.finding_title, title);
+        assert_eq!(finding.finding_state_source, source, "{id}");
+    }
 }

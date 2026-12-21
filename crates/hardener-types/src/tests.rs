@@ -459,6 +459,7 @@ mod fleet_tests {
             finding_compliance: Vec::new(),
             finding_exception: ExceptionOutcome::NotConfigured,
             finding_exception_key: None,
+            finding_state_source: StateSource::Unknown,
         }
     }
 
@@ -824,6 +825,7 @@ mod policy_exception_tests {
                 ExceptionOutcome::NotConfigured
             },
             finding_exception_key: None,
+            finding_state_source: StateSource::Unknown,
         }
     }
 
@@ -1146,5 +1148,80 @@ mod plugin_id_filter_tests {
         assert!(plugin_id_named_by("kernel", "kernel"));
         assert!(!plugin_id_named_by("kernel", "kern"));
         assert!(!plugin_id_named_by("kernel", ""));
+    }
+}
+
+mod state_source_tests {
+    use crate::*;
+
+    /// A finding persisted before the field existed must say nothing about
+    /// which state it judged, rather than inherit a claim nobody made.
+    #[test]
+    fn a_finding_without_the_field_reads_as_unknown() {
+        let old_json = r#"{
+            "finding_category": "Network",
+            "finding_current_value": "yes",
+            "finding_description": "d",
+            "finding_explanation": "e",
+            "finding_id": "ssh_permitrootlogin",
+            "finding_impact": "i",
+            "finding_recommended_value": "no",
+            "finding_remediation_steps": [],
+            "finding_severity": "High",
+            "finding_title": "t",
+            "finding_compliance": [],
+            "finding_exception": { "state": "notconfigured" },
+            "finding_exception_key": null
+        }"#;
+        let finding: Finding = serde_json::from_str(old_json).expect("old JSON must parse");
+        assert_eq!(finding.finding_state_source, StateSource::Unknown);
+    }
+
+    /// The same for a plugin's metadata, which labels a clean pass.
+    #[test]
+    fn plugin_metadata_without_the_field_reads_as_unknown() {
+        let old_json = r#"{
+            "plugin_category": "Network",
+            "plugin_description": "d",
+            "plugin_id": "ssh-hardening",
+            "plugin_name": "SSH Hardening",
+            "plugin_version": "0.1.0"
+        }"#;
+        let metadata: PluginMetadata = serde_json::from_str(old_json).expect("old JSON must parse");
+        assert_eq!(metadata.plugin_reads, StateSource::Unknown);
+    }
+
+    /// Renderers print nothing for a source the producer did not state, so a
+    /// legacy scan grows no label it never had.
+    #[test]
+    fn an_unknown_source_has_neither_a_label_nor_a_meaning() {
+        assert_eq!(StateSource::Unknown.label(), None);
+        assert_eq!(StateSource::Unknown.meaning(), None);
+    }
+
+    /// Every stated source has a label, and the two that send an operator to
+    /// different remedies each have a sentence saying which.
+    #[test]
+    fn every_stated_source_has_a_label_and_the_two_single_states_a_meaning() {
+        for source in [StateSource::Running, StateSource::Saved, StateSource::Both] {
+            assert!(source.label().is_some(), "{source:?} has no label");
+        }
+        assert!(StateSource::Running.meaning().is_some());
+        assert!(StateSource::Saved.meaning().is_some());
+    }
+
+    /// The wire form is the bare variant name, which the SQLite column and the
+    /// GUI mock both depend on.
+    #[test]
+    fn each_source_round_trips_as_its_bare_variant_name() {
+        for (source, json) in [
+            (StateSource::Running, "\"Running\""),
+            (StateSource::Saved, "\"Saved\""),
+            (StateSource::Both, "\"Both\""),
+            (StateSource::Unknown, "\"Unknown\""),
+        ] {
+            assert_eq!(serde_json::to_string(&source).unwrap(), json);
+            assert_eq!(serde_json::from_str::<StateSource>(json).unwrap(), source);
+        }
     }
 }

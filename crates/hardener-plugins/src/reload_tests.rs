@@ -18,7 +18,7 @@ use hardener_core::plugin::{
     ApplyResult, HardeningPlugin, PluginMetadata, ScanResult, ValidationReport,
 };
 use hardener_core::{Context, PluginConfig, PluginRegistry};
-use hardener_types::{DivergenceState, RollbackDivergence};
+use hardener_types::{DivergenceState, RollbackDivergence, StateSource};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -30,6 +30,7 @@ fn stub_metadata(id: &str) -> PluginMetadata {
         plugin_id: PluginId::from(id),
         plugin_name: id.to_string(),
         plugin_version: "0.1.0".to_string(),
+        plugin_reads: StateSource::Unknown,
     }
 }
 

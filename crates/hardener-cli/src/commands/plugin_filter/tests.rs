@@ -16,6 +16,7 @@
 
 use super::*;
 use hardener_common::types::{FindingCategory, PluginId};
+use hardener_types::StateSource;
 
 fn meta(id: &str) -> PluginMetadata {
     PluginMetadata {
@@ -24,6 +25,7 @@ fn meta(id: &str) -> PluginMetadata {
         plugin_id: PluginId::new(id),
         plugin_name: id.to_string(),
         plugin_version: "0".to_string(),
+        plugin_reads: StateSource::Unknown,
     }
 }
 

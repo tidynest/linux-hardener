@@ -35,6 +35,7 @@ fn inventory_declaring(
             plugin_id: hardener_types::PluginId::new("test-plugin"),
             plugin_name: "test plugin".to_string(),
             plugin_version: "0.1.0".to_string(),
+            plugin_reads: StateSource::Unknown,
         },
         coverage,
     }])
@@ -48,7 +49,7 @@ use hardener_core::ValidationReport;
 use hardener_core::config::scope::ComplianceConfig;
 use hardener_types::{
     ApplyResult, ComplianceSummary, ControlResult, DivergenceState, ExceptionOutcome,
-    RollbackDivergence,
+    RollbackDivergence, StateSource,
 };
 
 /// Every `batch` subcommand accepted the global `--config` flag and threw
@@ -174,6 +175,7 @@ fn metadata_for(plugin: &PluginId) -> PluginMetadata {
         plugin_id: plugin.clone(),
         plugin_name: plugin.as_str().to_string(),
         plugin_version: "0.0.0".to_string(),
+        plugin_reads: StateSource::Unknown,
     }
 }
 
@@ -1243,6 +1245,7 @@ fn finding(sev: Severity) -> Finding {
         finding_compliance: vec![],
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Unknown,
     }
 }
 

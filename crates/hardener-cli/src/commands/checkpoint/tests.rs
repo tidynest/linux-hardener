@@ -15,7 +15,7 @@
 //! and every import carried across unchanged, private items included.
 
 use super::*;
-use hardener_types::{DivergenceState, ReloadResult, RollbackDivergence};
+use hardener_types::{DivergenceState, ReloadResult, RollbackDivergence, StateSource};
 
 mod fleet_partial_restore {
     //! Regression for issue #67 surviving on the fleet path (`batch.rs`):
@@ -65,6 +65,7 @@ mod fleet_partial_restore {
                 plugin_id: PluginId::from("stub"),
                 plugin_name: "stub".to_string(),
                 plugin_version: "0.1.0".to_string(),
+                plugin_reads: StateSource::Unknown,
             }
         }
 
@@ -224,6 +225,7 @@ mod nothing_restored_never_lists_the_registry {
                 plugin_id: PluginId::from("tripwire"),
                 plugin_name: "tripwire".to_string(),
                 plugin_version: "0.1.0".to_string(),
+                plugin_reads: StateSource::Unknown,
             }
         }
 

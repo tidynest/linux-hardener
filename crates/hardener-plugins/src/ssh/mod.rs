@@ -43,7 +43,9 @@ use hardener_common::{
 use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationReport,
     context::Context,
-    plugin::{HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck},
+    plugin::{
+        HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker, UncheckedCheck,
+    },
 };
 use std::path::{Path, PathBuf};
 use tracing::{info, warn};
@@ -1514,6 +1516,7 @@ impl HardeningPlugin for SshHardeningPlugin {
             plugin_id: PluginId::new("ssh-hardening"),
             plugin_name: "SSH Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Saved,
         }
     }
 

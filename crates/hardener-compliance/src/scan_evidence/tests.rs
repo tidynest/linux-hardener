@@ -17,7 +17,7 @@
 
 use super::*;
 use hardener_common::types::{ComplianceFramework, ComplianceMapping, FindingCategory};
-use hardener_types::PluginMetadata;
+use hardener_types::{PluginMetadata, StateSource};
 
 fn mapping(control: &str) -> ComplianceMapping {
     ComplianceMapping {
@@ -36,6 +36,7 @@ fn plugin(id: &str, controls: &[&str]) -> PluginCoverage {
             plugin_id: PluginId::new(id),
             plugin_name: format!("{id} plugin"),
             plugin_version: "0.1.0".to_string(),
+            plugin_reads: StateSource::Unknown,
         },
         coverage: controls.iter().map(|c| mapping(c)).collect(),
     }

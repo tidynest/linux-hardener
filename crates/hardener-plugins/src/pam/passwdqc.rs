@@ -49,7 +49,7 @@ use super::{
 use hardener_common::types::{ComplianceMapping, FindingCategory, Severity};
 use hardener_core::{
     Change, ChangeType, Context, PasswordPolicy, PluginConfig,
-    plugin::{Finding, UncheckedBlocker, UncheckedCheck, ValidationIssue},
+    plugin::{Finding, StateSource, UncheckedBlocker, UncheckedCheck, ValidationIssue},
 };
 use tracing::warn;
 
@@ -545,6 +545,7 @@ fn rule_finding(
         finding_compliance: row.compliance(),
         finding_exception: config.exception_outcome(&row.name(), current),
         finding_exception_key: Some(row.name()),
+        finding_state_source: StateSource::Both,
     }
 }
 
@@ -610,6 +611,7 @@ fn departure_finding(
         finding_compliance: compliance,
         finding_exception: config.exception_outcome(&name, current),
         finding_exception_key: Some(name),
+        finding_state_source: StateSource::Both,
     }
 }
 

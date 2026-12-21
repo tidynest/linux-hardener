@@ -46,7 +46,10 @@
 use super::{PAM_DIRECTIVES, PamConfigFile, PamDirective, get_pam_compliance_mappings};
 use crate::strictness::Strictness;
 use hardener_common::types::{ComplianceFramework, ComplianceMapping, FindingCategory, Severity};
-use hardener_core::{PasswordPolicy, PluginConfig, plugin::Finding};
+use hardener_core::{
+    PasswordPolicy, PluginConfig,
+    plugin::{Finding, StateSource},
+};
 
 /// The frameworks every PAM check maps to whatever it checks, because each one
 /// asks only that the system follows a password policy.
@@ -407,6 +410,7 @@ pub(super) fn departure_finding(
         finding_compliance: compliance,
         finding_exception: config.exception_outcome(name, current_display),
         finding_exception_key: Some(name.to_string()),
+        finding_state_source: StateSource::Both,
     }
 }
 
@@ -500,6 +504,7 @@ pub(super) fn unmet_by_either_finding(
         finding_compliance: compliance,
         finding_exception: config.exception_outcome(name, current_display),
         finding_exception_key: Some(name.to_string()),
+        finding_state_source: StateSource::Both,
     }
 }
 

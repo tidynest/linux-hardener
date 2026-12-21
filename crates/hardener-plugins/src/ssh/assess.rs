@@ -20,7 +20,7 @@ use hardener_common::{
 use hardener_core::{
     PluginConfig,
     context::Context,
-    plugin::{Finding, ScanResult, UncheckedBlocker},
+    plugin::{Finding, ScanResult, StateSource, UncheckedBlocker},
 };
 use std::time::Instant;
 
@@ -231,6 +231,7 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
                 finding_compliance: get_ssh_compliance_mappings(directive.ssh_directive_name),
                 finding_exception: policy_exception,
                 finding_exception_key: Some(directive.ssh_directive_name.to_string()),
+                finding_state_source: StateSource::Saved,
             });
         }
     }
@@ -279,6 +280,7 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
             finding_compliance: second_factor::compliance(),
             finding_exception: config.exception_outcome(key, &observed),
             finding_exception_key: Some(key.to_string()),
+            finding_state_source: StateSource::Saved,
         });
     }
 
@@ -347,6 +349,7 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
                 finding_compliance: get_ssh_compliance_mappings(crypto.crypto_directive_name),
                 finding_exception: policy_exception,
                 finding_exception_key: Some(crypto.crypto_directive_name.to_string()),
+                finding_state_source: StateSource::Saved,
             });
         }
     }

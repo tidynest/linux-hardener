@@ -53,7 +53,7 @@ use hardener_common::types::{FindingCategory, Severity};
 use hardener_common::vendor_config::{ConfigLayer, vendor_path_for};
 use hardener_core::{
     Change, ChangeType, Context, PluginConfig,
-    plugin::{Finding, UncheckedBlocker, UncheckedCheck, ValidationIssue},
+    plugin::{Finding, StateSource, UncheckedBlocker, UncheckedCheck, ValidationIssue},
 };
 use hardener_types::ExceptionOutcome;
 use std::path::Path;
@@ -1438,6 +1438,7 @@ fn hashing_finding(
         finding_compliance: super::get_pam_compliance_mappings(name),
         finding_exception: config.exception_outcome(name, observed),
         finding_exception_key: Some(name.to_string()),
+        finding_state_source: StateSource::Both,
     }
 }
 
@@ -1667,6 +1668,7 @@ pub(super) fn cost_memory_finding(config: &PluginConfig, h: &Hashing) -> Option<
         finding_compliance: vec![],
         finding_exception: config.exception_outcome(YESCRYPT_COST_FACTOR, &observed),
         finding_exception_key: Some(YESCRYPT_COST_FACTOR.to_string()),
+        finding_state_source: StateSource::Both,
     })
 }
 
@@ -1773,6 +1775,7 @@ pub(super) fn stored_hashes_finding(stored: &StoredHashes, reference: HashMethod
         // no value for an exception to document and no key to write it under.
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Both,
     }))
 }
 

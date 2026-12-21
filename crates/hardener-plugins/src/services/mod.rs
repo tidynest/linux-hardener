@@ -18,7 +18,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationIssue, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck,
+        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
+        UncheckedCheck,
     },
 };
 use std::path::{Path, PathBuf};
@@ -665,6 +666,55 @@ async fn mask_service(ctx: &Context, service_name: &str) -> Result<()> {
     Ok(())
 }
 
+/// What the scan found an unnecessary service doing, in the words its finding
+/// uses.
+struct FoundState {
+    /// The finding's current value, worded as every earlier release worded it.
+    current_value: &'static str,
+    /// The end of the title, after the service name.
+    title: &'static str,
+    /// The sentence that opens the description, after the service name.
+    detail: &'static str,
+    /// Which state of the host the finding is about.
+    source: StateSource,
+}
+
+/// Names which of the three cases a service is in, or `None` when it is in
+/// none of them and raises no finding.
+///
+/// One finding covers a unit that is running now, one that is enabled and so
+/// can be started at the next boot, and one that is both, and each needs a
+/// different step. The title used to say "is running" for all three, so a unit
+/// that was only enabled read as a running one, and an operator who checked
+/// with `systemctl status` found it stopped. "Enabled" here is the exit status
+/// of `systemctl is-enabled`, which `static` and `indirect` also pass; see
+/// [`is_service_enabled`] for why that is the right answer for this plugin.
+fn found_state(enabled: bool, active: bool) -> Option<FoundState> {
+    match (enabled, active) {
+        (true, true) => Some(FoundState {
+            current_value: "enabled and active",
+            title: "is running and enabled",
+            detail: "is running now and enabled, so it also starts again after a reboot",
+            source: StateSource::Both,
+        }),
+        (true, false) => Some(FoundState {
+            current_value: "enabled",
+            title: "is enabled",
+            detail: "is not running, but it is enabled, so the next boot or another unit \
+                     can start it",
+            source: StateSource::Saved,
+        }),
+        (false, true) => Some(FoundState {
+            current_value: "active",
+            title: "is running",
+            detail: "is running now, but it is not enabled, so a reboot stops it unless \
+                     another unit starts it",
+            source: StateSource::Running,
+        }),
+        (false, false) => None,
+    }
+}
+
 #[async_trait]
 impl HardeningPlugin for ServicesHardeningPlugin {
     fn metadata(&self) -> PluginMetadata {
@@ -674,6 +724,7 @@ impl HardeningPlugin for ServicesHardeningPlugin {
             plugin_id: PluginId::new("service-minimisation"),
             plugin_name: "Service Minimisation".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 
@@ -713,47 +764,43 @@ impl HardeningPlugin for ServicesHardeningPlugin {
                 continue;
             }
 
-            let is_enabled = states.enabled(directive.service_name);
-            let is_active = states.active(directive.service_name);
+            let Some(found) = found_state(
+                states.enabled(directive.service_name),
+                states.active(directive.service_name),
+            ) else {
+                continue;
+            };
 
-            // Only create finding if service is enabled or active
-            if is_enabled || is_active {
-                let current_state = if is_enabled && is_active {
-                    "enabled and active"
-                } else if is_enabled {
-                    "enabled"
-                } else {
-                    "active"
-                };
-
-                findings.push(Finding {
-                    finding_category: FindingCategory::Services,
-                    finding_current_value: current_state.to_string(),
-                    finding_description: directive.service_description.to_string(),
-                    finding_explanation: format!(
-                        "Service {} is currently {}. {}",
-                        directive.service_name, current_state, directive.service_description
-                    ),
-                    finding_id: format!("service_{}", directive.service_name.replace('-', "_")),
-                    finding_impact: "Reduces attack surface by disabling unnecessary service"
-                        .to_string(),
-                    finding_recommended_value: "disabled and masked".to_string(),
-                    finding_remediation_steps: vec![
-                        format!("systemctl stop {}", directive.service_name),
-                        format!("systemctl disable {}", directive.service_name),
-                        format!("systemctl mask {}", directive.service_name),
-                    ],
-                    finding_severity: directive.service_severity,
-                    finding_title: format!(
-                        "Unnecessary service {} is running",
-                        directive.service_name
-                    ),
-                    finding_compliance: get_service_compliance_mappings(directive.service_name),
-                    finding_exception: config
-                        .exception_outcome_for_presence(directive.service_name),
-                    finding_exception_key: Some(directive.service_name.to_string()),
-                });
-            }
+            findings.push(Finding {
+                finding_category: FindingCategory::Services,
+                finding_current_value: found.current_value.to_string(),
+                finding_description: format!(
+                    "{} {}. {}",
+                    directive.service_name, found.detail, directive.service_description
+                ),
+                finding_explanation: format!(
+                    "Service {} is currently {}. {}",
+                    directive.service_name, found.current_value, directive.service_description
+                ),
+                finding_id: format!("service_{}", directive.service_name.replace('-', "_")),
+                finding_impact: "Reduces attack surface by disabling unnecessary service"
+                    .to_string(),
+                finding_recommended_value: "disabled and masked".to_string(),
+                finding_remediation_steps: vec![
+                    format!("systemctl stop {}", directive.service_name),
+                    format!("systemctl disable {}", directive.service_name),
+                    format!("systemctl mask {}", directive.service_name),
+                ],
+                finding_severity: directive.service_severity,
+                finding_title: format!(
+                    "Unnecessary service {} {}",
+                    directive.service_name, found.title
+                ),
+                finding_compliance: get_service_compliance_mappings(directive.service_name),
+                finding_exception: config.exception_outcome_for_presence(directive.service_name),
+                finding_exception_key: Some(directive.service_name.to_string()),
+                finding_state_source: found.source,
+            });
         }
 
         Ok(ScanResult {

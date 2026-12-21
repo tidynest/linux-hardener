@@ -78,6 +78,7 @@ const SCHEMA: &str = r#"
         policy_exception TEXT,
         exception_key TEXT,
         exception_declined TEXT,
+        state_source TEXT,
         FOREIGN KEY(result_id) REFERENCES scan_results(id) ON DELETE CASCADE
     );
 
@@ -276,6 +277,16 @@ const MIGRATIONS: &[Migration] = &[
         table: "scan_findings",
         column: "exception_declined",
         ddl: "exception_declined TEXT",
+        absent: None,
+    },
+    // A finding stored before this column existed did not say which state of
+    // the host it read, and NULL reads back as exactly that: Unknown, which
+    // renders no label. Guessing a source from the plugin id would put a
+    // claim in an old row that its producer never made.
+    Migration {
+        table: "scan_findings",
+        column: "state_source",
+        ddl: "state_source TEXT",
         absent: None,
     },
 ];

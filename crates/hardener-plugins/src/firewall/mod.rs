@@ -20,7 +20,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck,
+        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
+        UncheckedCheck,
     },
 };
 use std::cmp::Ordering;
@@ -911,6 +912,7 @@ fn not_at_boot_finding(
         finding_compliance: get_firewall_compliance_mappings(),
         finding_exception: config.exception_outcome_for_presence(FIREWALL_AT_BOOT_EXCEPTION),
         finding_exception_key: Some(FIREWALL_AT_BOOT_EXCEPTION.to_string()),
+        finding_state_source: StateSource::Saved,
     }
 }
 
@@ -1227,6 +1229,7 @@ impl HardeningPlugin for FirewallHardeningPlugin {
             plugin_id: PluginId::new("firewall-hardening"),
             plugin_name: "Firewall Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 
@@ -1330,6 +1333,7 @@ impl HardeningPlugin for FirewallHardeningPlugin {
                 finding_exception: config
                     .exception_outcome_for_presence(FIREWALL_ENABLED_EXCEPTION),
                 finding_exception_key: Some(FIREWALL_ENABLED_EXCEPTION.to_string()),
+                finding_state_source: StateSource::Running,
             });
         }
 

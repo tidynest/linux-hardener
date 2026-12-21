@@ -30,8 +30,8 @@ use hardener_common::{
 use hardener_core::{
     Change, ChangeType, Context, PluginConfig,
     plugin::{
-        ApplyResult, Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker,
-        UncheckedCheck, ValidationIssue, ValidationReport,
+        ApplyResult, Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource,
+        UncheckedBlocker, UncheckedCheck, ValidationIssue, ValidationReport,
     },
 };
 use hardener_types::ExceptionOutcome;
@@ -605,6 +605,7 @@ impl HardeningPlugin for PamHardeningPlugin {
             plugin_id: PluginId::from("pam-hardening"),
             plugin_name: "PAM Authentication Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 
@@ -809,6 +810,7 @@ fn min_days_unenforceable_finding(directive: &PamDirective) -> Finding {
         // accepts, and this is not about the value.
         finding_exception: ExceptionOutcome::NotConfigured,
         finding_exception_key: None,
+        finding_state_source: StateSource::Both,
     }
 }
 
@@ -890,6 +892,7 @@ fn module_absent_finding(
         // value the file holds does not match, and must not.
         finding_exception: config.exception_outcome(directive.pam_directive_name, NOT_ENFORCED),
         finding_exception_key: Some(directive.pam_directive_name.to_string()),
+        finding_state_source: StateSource::Both,
     }
 }
 

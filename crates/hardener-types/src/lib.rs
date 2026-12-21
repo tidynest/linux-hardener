@@ -585,6 +585,72 @@ pub struct PluginMetadata {
     pub plugin_name: String,
     /// Semantic version of the plugin (e.g., "0.1.0").
     pub plugin_version: String,
+    /// Which state of the host this plugin's checks read, taken together.
+    ///
+    /// A clean plugin has no finding to carry [`Finding::finding_state_source`],
+    /// so without this a pass could not say what it passed on. Defaults to
+    /// [`StateSource::Unknown`] so a scan persisted before the field existed
+    /// claims nothing.
+    #[serde(default)]
+    pub plugin_reads: StateSource,
+}
+
+/// Which state of the host a check read, defined by what its verdict holds
+/// for rather than by which file was opened.
+///
+/// The operator's next step depends on it. A bad saved config needs an edit; a
+/// good saved config that the daemon has not loaded needs a reload; a bad
+/// running value that the saved config would fix needs a restart. A verdict
+/// that does not say which state it judged leaves the operator to guess, and
+/// for SSH the guess is wrong whenever sshd_config was edited and sshd was not
+/// reloaded, because the check reads the files and the daemon does not.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub enum StateSource {
+    /// The verdict holds for what the host is doing now, such as a
+    /// `/proc/sys` value or the live firewall ruleset. Nothing says it
+    /// survives a restart or a reboot.
+    Running,
+    /// The verdict holds for what the host loads at its next start, reload or
+    /// boot, such as sshd_config or `systemctl is-enabled`. The running
+    /// process may still be using something else.
+    Saved,
+    /// The verdict holds for both. Either the check read both and they agree,
+    /// or there is only one state because nothing caches it: A file mode on
+    /// disk, or a PAM file, which every authentication re-reads.
+    Both,
+    /// The producer did not say. The default, so a scan persisted before this
+    /// field existed claims nothing, and renderers print nothing for it.
+    #[default]
+    Unknown,
+}
+
+impl StateSource {
+    /// The short label a renderer prints beside a verdict, `None` for
+    /// [`StateSource::Unknown`]. One home for the wording so the CLI and the
+    /// desktop cannot drift apart.
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            StateSource::Running => Some("running state"),
+            StateSource::Saved => Some("saved config"),
+            StateSource::Both => Some("running state and saved config"),
+            StateSource::Unknown => None,
+        }
+    }
+
+    /// One sentence an operator can act on, printed once per scan for each
+    /// label that appeared. `None` where the label already says everything.
+    pub fn meaning(self) -> Option<&'static str> {
+        match self {
+            StateSource::Running => {
+                Some("running state: Read from the live system; a restart or reboot can change it")
+            }
+            StateSource::Saved => Some(
+                "saved config: Read from files on disk; a running service keeps its old \
+                 settings until it is reloaded or restarted",
+            ),
+            StateSource::Both | StateSource::Unknown => None,
+        }
+    }
 }
 
 /// What stopped a check from being evaluated, as far as the producer could
@@ -825,6 +891,16 @@ pub struct Finding {
     /// and an exception documents a value an operator accepts, so there is
     /// nothing for one to say.
     pub finding_exception_key: Option<String>,
+    /// Which state of the host the check read: What runs now, what loads
+    /// next, or both.
+    ///
+    /// Carried per finding rather than per plugin because one plugin can judge
+    /// both: The kernel plugin reads a `/proc/sys` value and, for the same
+    /// parameter, a boot override that only takes effect at the next boot.
+    /// Defaults to [`StateSource::Unknown`] on deserialisation, so a scan
+    /// persisted before this field existed claims nothing.
+    #[serde(default)]
+    pub finding_state_source: StateSource,
 }
 
 /// Label shown in place of a severity when the configuration documents a

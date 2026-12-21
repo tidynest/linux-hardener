@@ -24,7 +24,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationIssue, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, UncheckedBlocker, UncheckedCheck,
+        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
+        UncheckedCheck,
     },
 };
 use hardener_types::time;
@@ -649,6 +650,7 @@ fn never_task_finding(rules: &[&str], config: &PluginConfig) -> Finding {
         finding_compliance: get_audit_compliance_mappings("rules"),
         finding_exception: config.exception_outcome_for_presence(AUDITD_NEVER_TASK_EXCEPTION),
         finding_exception_key: Some(AUDITD_NEVER_TASK_EXCEPTION.to_string()),
+        finding_state_source: StateSource::Running,
     }
 }
 
@@ -1305,6 +1307,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
             plugin_id: PluginId::new("audit-hardening"),
             plugin_name: "Audit Rules Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            plugin_reads: StateSource::Both,
         }
     }
 
@@ -1380,6 +1383,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 finding_compliance: get_audit_compliance_mappings("not_installed"),
                 finding_exception: config.exception_outcome_for_presence(AUDITD_PRESENT_EXCEPTION),
                 finding_exception_key: Some(AUDITD_PRESENT_EXCEPTION.to_string()),
+                finding_state_source: StateSource::Both,
             });
 
             // The finding above answers "is auditd installed". It does not
@@ -1436,6 +1440,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 finding_compliance: get_audit_compliance_mappings("not_enabled"),
                 finding_exception: config.exception_outcome_for_presence(AUDITD_AT_BOOT_EXCEPTION),
                 finding_exception_key: Some(AUDITD_AT_BOOT_EXCEPTION.to_string()),
+                finding_state_source: StateSource::Saved,
             });
         }
 
@@ -1455,6 +1460,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 finding_compliance: get_audit_compliance_mappings("not_running"),
                 finding_exception: config.exception_outcome_for_presence(AUDITD_RUNNING_EXCEPTION),
                 finding_exception_key: Some(AUDITD_RUNNING_EXCEPTION.to_string()),
+                finding_state_source: StateSource::Running,
             });
         }
 
@@ -1523,6 +1529,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                             finding_exception: config
                                 .exception_outcome_for_presence(rule.audit_rule_category),
                             finding_exception_key: Some(rule.audit_rule_category.to_string()),
+                            finding_state_source: StateSource::Running,
                         });
                     }
                 }
