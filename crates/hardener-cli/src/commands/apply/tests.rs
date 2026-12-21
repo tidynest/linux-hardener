@@ -374,6 +374,7 @@ async fn an_apply_refused_at_the_privilege_gate_is_recorded_and_a_dry_run_is_not
 
 use super::login::{needs_after_check, touches_remote_access};
 use hardener_core::{Change, ChangeType};
+use hardener_types::LoginCheck;
 
 /// One plugin's result, with `changed` changes applied.
 fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, ApplyResult) {
@@ -460,4 +461,25 @@ fn only_the_remote_access_plugins_call_for_the_after_check() {
     assert!(!needs_after_check(&result));
     let result = host_result(vec![ran("ssh-hardening", true, 1)], vec![]);
     assert!(needs_after_check(&result));
+}
+
+#[test]
+fn only_a_verdict_reaches_the_audit_trail() {
+    use super::login::audit_outcome;
+    assert_eq!(audit_outcome(&LoginCheck::Verified), Some(Ok(())));
+    assert_eq!(
+        audit_outcome(&LoginCheck::Failed {
+            reason: "refused".into()
+        }),
+        Some(Err("refused".to_string()))
+    );
+    for warning in [
+        LoginCheck::KeyStepOnly,
+        LoginCheck::NotVerifiedLocal,
+        LoginCheck::NotVerified {
+            reason: "unknown".into(),
+        },
+    ] {
+        assert_eq!(audit_outcome(&warning), None, "{warning:?}");
+    }
 }

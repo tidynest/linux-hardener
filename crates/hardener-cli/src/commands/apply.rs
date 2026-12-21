@@ -15,7 +15,7 @@ use std::sync::Arc;
 use super::privilege::require_privilege;
 use super::state::{get_checkpoint_manager, record_outcome};
 
-mod login;
+pub(crate) mod login;
 
 /// Result of running `apply_host` for one executor target.
 pub(crate) struct ApplyHostResult {

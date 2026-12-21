@@ -2728,3 +2728,64 @@ fn a_clean_fleet_rollback_is_a_success_and_a_preview_or_no_op_is_not_audited() {
         None
     );
 }
+
+// -----------------------------------------------------------------------------
+// The fresh login check (#238)
+// -----------------------------------------------------------------------------
+
+/// A host that applied cleanly, with `check` as its login result.
+fn applied_with_login(check: LoginCheck) -> ApplyOutcome {
+    ApplyOutcome {
+        name: "web-01".into(),
+        target: "root@web-01:22".into(),
+        status: ApplyStatus::Applied {
+            ok: 2,
+            failed: 0,
+            plugins: Vec::new(),
+        },
+        login_check: Some(check),
+    }
+}
+
+#[test]
+fn a_failed_login_makes_the_host_a_tier_two_failure() {
+    let outcome = applied_with_login(LoginCheck::Failed {
+        reason: "Connection refused".into(),
+    });
+    assert_eq!(apply_exit_code(&[outcome]), 2);
+}
+
+#[test]
+fn a_login_warning_leaves_the_exit_code_alone() {
+    for check in [
+        LoginCheck::Verified,
+        LoginCheck::KeyStepOnly,
+        LoginCheck::NotVerified {
+            reason: "no key login".into(),
+        },
+    ] {
+        assert_eq!(
+            apply_exit_code(&[applied_with_login(check.clone())]),
+            0,
+            "{check:?}"
+        );
+    }
+}
+
+#[test]
+fn the_text_report_names_the_login_result() {
+    colored::control::set_override(false);
+    let failed = render_apply_text(&[applied_with_login(LoginCheck::Failed {
+        reason: "Connection refused".into(),
+    })]);
+    assert!(failed.contains("login:"), "{failed}");
+    assert!(failed.contains("Connection refused"), "{failed}");
+
+    let mut unchecked = applied_with_login(LoginCheck::Verified);
+    unchecked.login_check = None;
+    let text = render_apply_text(&[unchecked]);
+    assert!(
+        !text.contains("login:"),
+        "a host whose apply could not touch SSH gets no login row: {text}"
+    );
+}

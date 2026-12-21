@@ -78,13 +78,41 @@ pub(crate) struct Baseline<'a> {
     pub before: LoginCheck,
 }
 
-/// Checks the next login after the apply where the apply may have changed it,
-/// reports what it found, and says whether the login failed.
+/// The next login after the apply, judged against the baseline, or `None`
+/// where the apply cannot have changed it.
 ///
 /// Without a baseline the apply ran on this machine, where a loopback login
-/// would not cross the firewall the way a remote one does, so it only warns.
-/// A verdict goes to the audit trail; a warning does not, because it records
-/// that nothing was proved, which the trail has no use for.
+/// would not cross the firewall the way a remote one does, so the answer is
+/// only a warning.
+pub(crate) async fn login_after(
+    baseline: Option<&Baseline<'_>>,
+    result: &ApplyHostResult,
+    executor: &dyn SystemExecutor,
+) -> Option<LoginCheck> {
+    if !needs_after_check(result) {
+        return None;
+    }
+    Some(match baseline {
+        Some(baseline) => judge_against_baseline(
+            &baseline.before,
+            verify_login(baseline.target, executor).await,
+        ),
+        None => LoginCheck::NotVerifiedLocal,
+    })
+}
+
+/// What the audit trail records of a login check: a verdict, or nothing.
+/// A warning records that nothing was proved, which the trail has no use for.
+pub(crate) fn audit_outcome(check: &LoginCheck) -> Option<Result<(), String>> {
+    match check {
+        LoginCheck::Verified => Some(Ok(())),
+        LoginCheck::Failed { reason } => Some(Err(reason.clone())),
+        _ => None,
+    }
+}
+
+/// Checks the next login after the apply, reports what it found, records a
+/// verdict, and says whether the login failed.
 pub(crate) async fn check_after(
     format: &OutputFormat,
     quiet: bool,
@@ -92,15 +120,8 @@ pub(crate) async fn check_after(
     result: &ApplyHostResult,
     executor: &dyn SystemExecutor,
 ) -> bool {
-    if !needs_after_check(result) {
+    let Some(check) = login_after(baseline, result, executor).await else {
         return false;
-    }
-    let check = match baseline {
-        Some(baseline) => judge_against_baseline(
-            &baseline.before,
-            verify_login(baseline.target, executor).await,
-        ),
-        None => LoginCheck::NotVerifiedLocal,
     };
     let place = baseline.map_or_else(
         || "this machine".to_string(),
@@ -142,10 +163,8 @@ pub(crate) async fn check_after(
             ),
         ),
     }
-    let outcome = match check {
-        LoginCheck::Verified => Ok(()),
-        LoginCheck::Failed { reason } => Err(reason),
-        _ => return false,
+    let Some(outcome) = audit_outcome(&check) else {
+        return false;
     };
     let failed = outcome.is_err();
     if let Some(logger) = &result.audit {
