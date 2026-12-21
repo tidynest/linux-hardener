@@ -148,6 +148,7 @@
       scan_findings: [
         {
           finding_id: 'kernel-001',
+          finding_state_source: 'Running',
           finding_category: 'Kernel',
           finding_severity: 'Critical',
           finding_title: 'ASLR not fully enabled',
@@ -165,6 +166,7 @@
         },
         {
           finding_id: 'kernel-002',
+          finding_state_source: 'Running',
           finding_category: 'Kernel',
           finding_severity: 'High',
           finding_title: 'Kernel pointers exposed',
@@ -187,6 +189,7 @@
       scan_findings: [
         {
           finding_id: 'ssh-001',
+          finding_state_source: 'Saved',
           finding_category: 'Authentication',
           finding_severity: 'Critical',
           finding_title: 'Root login via SSH enabled',
@@ -228,6 +231,7 @@
       scan_findings: [
         {
           finding_id: 'firewall-001',
+          finding_state_source: 'Running',
           finding_category: 'Network',
           finding_severity: 'High',
           finding_title: 'Firewall not enabled',
@@ -253,6 +257,7 @@
       scan_findings: [
         {
           finding_id: 'pam-001',
+          finding_state_source: 'Both',
           finding_category: 'Authentication',
           finding_severity: 'Medium',
           finding_title: 'Password complexity not enforced',
@@ -281,6 +286,7 @@
       scan_findings: [
         {
           finding_id: 'services-001',
+          finding_state_source: 'Both',
           finding_category: 'Services',
           finding_severity: 'Medium',
           finding_title: 'Unnecessary services running',
@@ -311,6 +317,7 @@
         },
         {
           finding_id: 'services-002',
+          finding_state_source: 'Saved',
           finding_category: 'Services',
           finding_severity: 'Low',
           finding_title: 'Bluetooth service enabled',
@@ -339,6 +346,7 @@
       scan_findings: [
         {
           finding_id: 'perms-001',
+          finding_state_source: 'Both',
           finding_category: 'FileSystem',
           finding_severity: 'High',
           finding_title: 'World-writable files in /etc',

@@ -310,6 +310,12 @@ fn finding_row(plugin_id: String, f: Finding, expanded: RwSignal<Option<String>>
     let recommended = f.finding_recommended_value.clone();
     let steps = f.finding_remediation_steps.clone();
     let title = f.finding_title.clone();
+    // Which state of the host the check read, and the sentence saying what
+    // that means for the next step. Both come from the type the CLI prints
+    // from, so the two cannot word a source differently, and both are `None`
+    // for a scan stored before findings carried one, which renders nothing.
+    let state_source = f.finding_state_source.label();
+    let state_meaning = f.finding_state_source.meaning();
     // A finding with no exception key renders no accept/remove control at all,
     // rather than one that fails the moment it is pressed.
     let key = f.finding_exception_key.clone();
@@ -445,6 +451,9 @@ fn finding_row(plugin_id: String, f: Finding, expanded: RwSignal<Option<String>>
                 }
             >
                 <span class="finding-title">{f.finding_title.clone()}</span>
+                {state_source.map(|label| view! {
+                    <span class="finding-tag finding-source">{label}</span>
+                })}
                 <span class="finding-tag">{category}</span>
                 <IconChevron class="finding-chevron"/>
             </div>
@@ -452,6 +461,9 @@ fn finding_row(plugin_id: String, f: Finding, expanded: RwSignal<Option<String>>
                 <div class="finding-detail">
                     <p class="finding-desc">{f.finding_description.clone()}</p>
                     <p class="finding-explain">{f.finding_explanation.clone()}</p>
+                    {state_meaning.map(|line| view! {
+                        <p class="finding-source-note">{line}</p>
+                    })}
                     {exception_reason.clone().map(|reason| view! {
                         <p class="finding-exception-reason">
                             <span class="finding-exception-label">

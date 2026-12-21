@@ -467,3 +467,29 @@ test.describe('Compliance', () => {
     await expect(unexplained).toContainText('Audit Hardening');
     await expect(unexplained).not.toContainText('PAM');
   });
+
+  // T-FIND-16: A finding says which state of the host its check read
+  //
+  // ssh-001 carries finding_state_source 'Saved' in gui-tests/tauri-mock.js
+  // and kernel-001 carries 'Running'. The label is asserted by its text on
+  // the row that owns it, because a label on the wrong row is the defect
+  // that matters: it would send an operator to reload a daemon whose saved
+  // config was never the problem. The row is found through a page-rooted
+  // `has:`, since an inner locator built from the row itself matches nothing.
+  test('T-FIND-16: a finding row names the state its check read', async ({ page }) => {
+    await loadApp(page, '/analysis');
+    await runScan(page);
+
+    const sshRow = page.locator('.finding-row', {
+      has: page.getByText('Root login via SSH enabled'),
+    });
+    await expect(sshRow.locator('.finding-source')).toHaveText('saved config');
+
+    const kernelRow = page.locator('.finding-row', {
+      has: page.getByText('ASLR not fully enabled'),
+    });
+    await expect(kernelRow.locator('.finding-source')).toHaveText('running state');
+
+    await sshRow.locator('.finding-row-head').click();
+    await expect(sshRow.locator('.finding-source-note')).toContainText('reloaded or restarted');
+  });

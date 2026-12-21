@@ -4540,6 +4540,10 @@ details[open] summary { border-bottom: 1px solid var(--border); }
 
 .finding-desc { margin: 0 0 var(--space-sm); color: var(--text-secondary); }
 .finding-explain { margin: 0 0 var(--space-md); color: var(--text-primary); }
+/* What the state a check read means for the next step (#240). Muted and
+   caption-sized like the remediation label below it: it qualifies the
+   verdict and is never the verdict, so it takes no state colour. */
+.finding-source-note { margin: 0 0 var(--space-md); color: var(--text-muted); font-size: var(--font-size-caption); }
 
 /* Why the deviation was accepted. Sits above the current/recommended pair so
    the reason is read before the values it explains. */
