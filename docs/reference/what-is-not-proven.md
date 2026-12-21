@@ -820,11 +820,13 @@ or in CI. What it does not cover:
 `apply --confirm-within` arms a transient systemd timer for each checkpoint the
 `ssh` and `firewall` plugins take, and `hardener confirm` stops them. The unit
 tests pin the arguments `systemd-run` is given, each refusal, and what `confirm`
-does with systemctl's answers, all against a mock. Two properties of systemd
+does with systemctl's answers, all against a mock. Three properties of systemd
 itself were measured by hand on systemd 262 on 2026-12-21, with harmless user
-units: a transient timer armed this way waits and can be stopped, and two that
+units: a transient timer armed this way waits and can be stopped; two that
 come due together run one after the other when the second is ordered `After=`
-the first and both are `Type=oneshot`. What is not proved:
+the first and both are `Type=oneshot`; and a timer that has run out still
+reads `active` while its service reads `activating`, which is why `confirm`
+asks for the service's state before it stops a timer. What is not proved:
 
 - **That the timer's rollback restores access.** `scripts/test/timed-rollback-suite.sh`
   cuts the root login on purpose in a booted container, through sshd and
@@ -842,6 +844,9 @@ the first and both are `Type=oneshot`. What is not proved:
   changes have no timed rollback.
 - **Changes made outside `hardener` during the window.** The rollback restores
   what the checkpoint holds and nothing else.
+- **A confirm in the instant the window ends.** `confirm` reads the service's
+  state and then stops the timer, as two commands. A rollback that starts
+  between them is reported as confirmed. The gap is one `systemctl` call wide.
 
 Two things bound the risk rather than adding to it. Authentication is key and
 agent based with no password path anywhere in the code, so there is no password

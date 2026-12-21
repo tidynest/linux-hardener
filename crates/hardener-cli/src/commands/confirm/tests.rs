@@ -20,6 +20,14 @@ fn exits(exit_code: i32, stderr: &str) -> CommandOutput {
     }
 }
 
+fn prints(stdout: &str) -> CommandOutput {
+    CommandOutput {
+        stdout: stdout.to_string(),
+        stderr: String::new(),
+        exit_code: 0,
+    }
+}
+
 const FIVE_MINUTES: Duration = Duration::from_secs(300);
 
 fn as_strs(args: &[String]) -> Vec<&str> {
@@ -362,6 +370,12 @@ fn the_notice_says_how_long_and_gives_the_command_to_keep_the_change() {
 }
 
 const TIMER: &str = "linux-hardener-rollback-cp_1.timer";
+const SERVICE_STATE: [&str; 4] = [
+    "show",
+    "--property=ActiveState",
+    "--value",
+    "linux-hardener-rollback-cp_1.service",
+];
 
 /// Only `is-active` is registered. A `stop` would be an unregistered command
 /// and an error, so reaching `NotArmed` proves no stop was sent.
@@ -381,11 +395,9 @@ async fn confirming_with_no_timer_waiting_is_not_a_confirmation() {
 #[tokio::test]
 async fn a_waiting_timer_is_stopped_and_one_that_will_not_stop_is_said_to_be_armed() {
     let waiting = || {
-        MockExecutor::new().with_command(
-            "systemctl",
-            &["is-active", "--quiet", TIMER],
-            exits(0, ""),
-        )
+        MockExecutor::new()
+            .with_command("systemctl", &["is-active", "--quiet", TIMER], exits(0, ""))
+            .with_command("systemctl", &SERVICE_STATE, prints("inactive\n"))
     };
 
     let stops = waiting().with_command("systemctl", &["stop", TIMER], exits(0, ""));
@@ -401,6 +413,43 @@ async fn a_waiting_timer_is_stopped_and_one_that_will_not_stop_is_said_to_be_arm
     );
 }
 
+/// The timer of a rollback that is running still reads as active. No `stop`
+/// is registered, so reaching `Started` proves none was sent, and a state
+/// systemctl could not give is a failure to confirm, never a confirmation.
+#[tokio::test]
+async fn a_rollback_that_has_started_is_not_confirmed() {
+    let waiting = || {
+        MockExecutor::new().with_command(
+            "systemctl",
+            &["is-active", "--quiet", TIMER],
+            exits(0, ""),
+        )
+    };
+
+    let running = waiting().with_command("systemctl", &SERVICE_STATE, prints("activating\n"));
+    assert_eq!(
+        disarm(&running, "cp_1").await.expect("ran"),
+        Disarm::Started("activating".to_string())
+    );
+
+    let unreadable = waiting().with_command("systemctl", &SERVICE_STATE, exits(1, "no bus\n"));
+    let Disarm::Failed(reason) = disarm(&unreadable, "cp_1").await.expect("ran") else {
+        panic!("a state that could not be read must not confirm");
+    };
+    assert!(reason.ends_with("no bus"), "got: {reason}");
+
+    let err = run(
+        &["cp_1".to_string()],
+        OutputFormat::Json,
+        true,
+        &running,
+        None,
+    )
+    .await
+    .expect_err("a rollback under way is not a confirmation");
+    assert_eq!(err.to_string(), "1 of 1 not confirmed");
+}
+
 /// Two ids, one waiting and one not: the waiting one is confirmed, the
 /// command still fails, and the audit trail holds the confirmation alone.
 #[tokio::test]
@@ -412,6 +461,7 @@ async fn confirm_exits_non_zero_when_any_id_had_no_timer_and_records_the_one_it_
     let gone = "linux-hardener-rollback-cp_2.timer";
     let executor = MockExecutor::new()
         .with_command("systemctl", &["is-active", "--quiet", TIMER], exits(0, ""))
+        .with_command("systemctl", &SERVICE_STATE, prints("inactive\n"))
         .with_command("systemctl", &["stop", TIMER], exits(0, ""))
         .with_command("systemctl", &["is-active", "--quiet", gone], exits(3, ""));
 

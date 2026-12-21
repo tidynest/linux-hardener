@@ -312,6 +312,11 @@ back, was confirmed before, or was never armed, and `hardener checkpoint list`
 with the audit log shows which. A rollback that has already run leaves a
 `Before rollback to ...` checkpoint behind, which is how to undo it.
 
+A confirm that arrives after the window has ended, while the rollback is still
+running, is refused too. systemd keeps a timer active until its service ends,
+so `confirm` asks for the service's state before it stops anything, and says
+that the change is being undone when the service has started.
+
 ---
 
 ## rollback

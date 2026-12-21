@@ -35,6 +35,10 @@ const LONGEST_SECS: u64 = 24 * 60 * 60;
 /// checkpoint id.
 const UNIT_PREFIX: &str = "linux-hardener-rollback-";
 
+/// What `systemctl show --property=ActiveState` prints for a service that has
+/// not been started, whether or not the unit is loaded.
+const SERVICE_NOT_STARTED: &str = "inactive";
+
 /// Where systemd keeps its runtime state, which exists only on a host it
 /// booted. `sd_booted(3)` asks the same question the same way.
 const SYSTEMD_RUNTIME_DIR: &str = "/run/systemd/system";
@@ -354,6 +358,9 @@ pub(crate) enum Disarm {
     /// No timer is waiting under this id. It ran, was confirmed already, or
     /// was never armed.
     NotArmed,
+    /// The timer ran out and its rollback is under way. Holds the state
+    /// systemd reports for the service.
+    Started(String),
     /// systemd would not stop a timer that is waiting.
     Failed(String),
 }
@@ -363,13 +370,38 @@ pub(crate) enum Disarm {
 /// The question comes first because `systemctl stop` on a unit that is not
 /// loaded answers differently across systemd versions, and "nothing to stop"
 /// must not read as "confirmed".
+///
+/// A second question follows it. A timer that has run out stays active until
+/// its service ends, measured on systemd 262 with a service that slept: the
+/// timer read `active` while the service read `activating`. Stopping that
+/// timer succeeds and stops nothing, so without this a confirm that lands
+/// while the rollback runs would report a change as kept that is being undone.
 pub(crate) async fn disarm(executor: &dyn SystemExecutor, checkpoint_id: &str) -> Result<Disarm> {
-    let timer = format!("{}.timer", unit_name(checkpoint_id)?);
+    let unit = unit_name(checkpoint_id)?;
+    let timer = format!("{unit}.timer");
     let waiting = executor
         .execute_command("systemctl", &["is-active", "--quiet", &timer])
         .await?;
     if !waiting.success() {
         return Ok(Disarm::NotArmed);
+    }
+    let service = format!("{unit}.service");
+    let state = executor
+        .execute_command(
+            "systemctl",
+            &["show", "--property=ActiveState", "--value", &service],
+        )
+        .await?;
+    if !state.success() {
+        return Ok(Disarm::Failed(format!(
+            "systemctl could not say whether the rollback has started: {}",
+            state.stderr.trim()
+        )));
+    }
+    // A service nothing has started reads `inactive`, loaded or not.
+    let service_state = state.stdout.trim();
+    if service_state != SERVICE_NOT_STARTED {
+        return Ok(Disarm::Started(service_state.to_string()));
     }
     let stopped = executor
         .execute_command("systemctl", &["stop", &timer])
@@ -411,6 +443,17 @@ pub async fn run(
                         "No timed rollback is waiting for {id}. It has already run, was \
                          confirmed before, or was never armed. `hardener checkpoint list` \
                          and the audit log show which."
+                    ),
+                );
+                None
+            }
+            Disarm::Started(state) => {
+                unconfirmed += 1;
+                output::error(
+                    &format,
+                    &format!(
+                        "The rollback of {id} has already started: systemd reports its \
+                         service as `{state}`. The change is being undone, not kept."
                     ),
                 );
                 None
