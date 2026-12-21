@@ -4952,12 +4952,17 @@ details[open] summary { border-bottom: 1px solid var(--border); }
    `--color-critical-bright` clears every theme on all three surfaces at once.
    Rendered on arch: worst case 5.20 on `--bg-tertiary` and 6.50 on
    `--bg-primary`, both Sentinel. Computed for `--bg-secondary`: 5.91. */
-.host-row-error {
+.host-row-error,
+.host-row-note {
   padding: 0 14px 10px 56px;
   font-size: var(--font-size-caption);
   color: var(--color-critical-bright);
   overflow-wrap: anywhere;
 }
+/* A warning under a fleet outcome row, such as a fresh SSH login that could
+   not be verified. Amber, because red is for a real risk to the host. Same
+   token and surface as `.fleet-stat.score-warning` beside it. */
+.host-row-note { color: var(--color-warning-bright); }
 
 /* The shared .score-* classes only colour a .score-value child (a bare <b>
    has none), so the row's framework strip scopes its own colour, mirroring

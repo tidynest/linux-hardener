@@ -7,7 +7,7 @@ use crate::types::{
     FleetFrameworkPosture, RollbackResult, ScanResult, ScanSessionInfo, Severity, ValidationIssue,
     ValidationReport, WrittenException,
 };
-use hardener_types::{ApplyStatus, RollbackStatus, UncheckedTally};
+use hardener_types::{ApplyStatus, LoginCheck, RollbackStatus, UncheckedTally};
 
 /// One plugin's dry-run preview decision after cross-checking the estimate
 /// against the latest persisted scan.
@@ -979,7 +979,8 @@ pub fn severity_class(sev: Severity) -> &'static str {
 /// Which status glyph a fleet outcome row shows: the worst state wins
 /// (`Failed` over `Pending` over `Ok`), so a host that both stages changes
 /// and hit a validation error reads `Failed`, never the gentler `Pending`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The variants are declared mildest first, so `max` picks the worst.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum OutcomeGlyph {
     Ok,
     Pending,
@@ -1010,19 +1011,71 @@ impl OutcomeGlyph {
 
 /// Render-ready view of one host's fleet outcome: a status glyph, zero-or-more
 /// labelled stat cells (each with a band CSS class, `""` for a muted/neutral
-/// cell), and an optional full-width error message. Both apply and rollback,
-/// both dry-run and executed, collapse to this one shape.
+/// cell), an optional full-width error message, and an optional full-width
+/// warning note. Both apply and rollback, both dry-run and executed, collapse
+/// to this one shape.
+///
+/// The cells never wrap, so anything longer than a few words goes on one of
+/// the two full-width lines, which do.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutcomeView {
     pub glyph: OutcomeGlyph,
     pub cells: Vec<(String, &'static str)>,
     pub error: Option<String>,
+    pub note: Option<String>,
 }
 
 /// Maps one apply outcome (dry-run or executed) to its render-ready view.
 /// Only non-zero counts become cells; `would_change` is a warning, `compliant`
-/// is muted context, `failed` is critical, applied successes are good.
+/// is muted context, `failed` is critical, applied successes are good. A
+/// fresh login check, made only by an executed apply that touched SSH or the
+/// firewall, adds one more cell (see [`add_login_check`]).
 pub fn fleet_apply_cells(o: &FleetApplyOutcome) -> OutcomeView {
+    let view = apply_status_cells(o);
+    match &o.login_check {
+        Some(check) => add_login_check(view, check),
+        None => view,
+    }
+}
+
+/// Adds the fresh login check to an apply row. The cell holds a short word
+/// and its band; any reason goes on a full-width line, red only for a login
+/// that failed. The glyph only ever gets worse, so a warning never softens a
+/// host whose plugins failed.
+fn add_login_check(mut view: OutcomeView, check: &LoginCheck) -> OutcomeView {
+    let (label, band, glyph) = match check {
+        LoginCheck::Verified => ("Login verified", "score-good", OutcomeGlyph::Ok),
+        LoginCheck::Failed { reason } => {
+            let line = format!("A fresh SSH login failed after the apply: {reason}");
+            view.error = Some(match view.error.take() {
+                Some(error) => format!("{error}. {line}"),
+                None => line,
+            });
+            ("Login failed", "score-critical", OutcomeGlyph::Failed)
+        }
+        LoginCheck::KeyStepOnly => {
+            view.note = Some(
+                "Fresh login: the key was accepted, and the second step needs a person, \
+                 so it was not finished."
+                    .to_string(),
+            );
+            ("Login not finished", "score-warning", OutcomeGlyph::Pending)
+        }
+        LoginCheck::NotVerified { reason } => {
+            view.note = Some(format!("Fresh login: {reason}"));
+            ("Login not verified", "score-warning", OutcomeGlyph::Pending)
+        }
+        LoginCheck::NotVerifiedLocal => {
+            ("Login not verified", "score-warning", OutcomeGlyph::Pending)
+        }
+    };
+    view.cells.push((label.to_string(), band));
+    view.glyph = view.glyph.max(glyph);
+    view
+}
+
+/// The cells an apply's own status gives, before any login check.
+fn apply_status_cells(o: &FleetApplyOutcome) -> OutcomeView {
     match &o.status {
         ApplyStatus::Validated {
             would_change,
@@ -1051,6 +1104,7 @@ pub fn fleet_apply_cells(o: &FleetApplyOutcome) -> OutcomeView {
                 glyph,
                 cells,
                 error: None,
+                note: None,
             }
         }
         ApplyStatus::Applied { ok, failed, .. } => {
@@ -1073,12 +1127,14 @@ pub fn fleet_apply_cells(o: &FleetApplyOutcome) -> OutcomeView {
                 glyph,
                 cells,
                 error: None,
+                note: None,
             }
         }
         ApplyStatus::Failed { error } => OutcomeView {
             glyph: OutcomeGlyph::Failed,
             cells: Vec::new(),
             error: Some(error.clone()),
+            note: None,
         },
     }
 }
@@ -1090,11 +1146,13 @@ pub fn fleet_rollback_cells(o: &FleetRollbackOutcome) -> OutcomeView {
             glyph: OutcomeGlyph::Pending,
             cells: vec![(format!("{checkpoints} checkpoints would restore"), "")],
             error: None,
+            note: None,
         },
         RollbackStatus::Previewed { .. } | RollbackStatus::NothingToDo => OutcomeView {
             glyph: OutcomeGlyph::Ok,
             cells: vec![("Nothing to roll back".to_string(), "")],
             error: None,
+            note: None,
         },
         // `divergences` is deliberately not read here. The fleet table shows
         // counts and the drill-down that would show the rows is its own piece
@@ -1144,12 +1202,14 @@ pub fn fleet_rollback_cells(o: &FleetRollbackOutcome) -> OutcomeView {
                 glyph,
                 cells,
                 error: None,
+                note: None,
             }
         }
         RollbackStatus::Failed { error } => OutcomeView {
             glyph: OutcomeGlyph::Failed,
             cells: Vec::new(),
             error: Some(error.clone()),
+            note: None,
         },
     }
 }

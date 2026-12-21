@@ -1230,7 +1230,18 @@
               : execute
                 ? { state: 'applied', ok: 2, failed: 1 }
                 : { state: 'validated', plugins: 2, would_change: 5, compliant: 3, failed: 0 },
-          login_check: execute && name !== 'db-01' ? { state: 'verified' } : undefined,
+          // The fresh login check (#238) runs only on a real apply. web-01's is
+          // a warning rather than a pass so the amber cell and its full-width
+          // note line both render on the executed page, where the contrast
+          // sweep measures them; the verified and failed cells are pinned by
+          // `fleet_apply_cells` unit tests. db-01 never connected, so it has
+          // no login result at all.
+          login_check: execute && name !== 'db-01'
+            ? {
+                state: 'not_verified',
+                reason: 'a fresh login did not work before the apply either: Permission denied (publickey).',
+              }
+            : undefined,
         }));
       }
 
