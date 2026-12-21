@@ -272,6 +272,8 @@ sudo hardener apply --dry-run --all     # Preview hardening without changing any
 sudo hardener apply --all               # Apply all recommended hardening
 sudo hardener checkpoint list           # List rollback checkpoints
 sudo hardener rollback <checkpoint-id>  # Roll back to a checkpoint
+sudo hardener apply -p ssh -p firewall --confirm-within 5m  # Undone in 5 minutes unless...
+sudo hardener confirm <checkpoint-id>   # ...you confirm a new login still works
 sudo hardener audit verify              # Check the audit log's hash chain
 hardener history list                   # Recent scan sessions
 ```

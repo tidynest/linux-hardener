@@ -27,6 +27,12 @@ hardener \- comprehensive Linux security automation tool with multi-distribution
 .IR PLUGIN ]
 .RB [ \-a ]
 .RB [ \-\-dry\-run ]
+.RB [ \-\-confirm\-within
+.IR DURATION ]
+.
+.br
+.B hardener confirm
+.IR CHECKPOINT_ID ...
 .
 .br
 .B hardener rollback
@@ -200,6 +206,11 @@ Returns findings categorised by severity (info, low, medium, high, critical).
 .B apply
 Apply hardening recommendations.
 Creates an automatic checkpoint before making changes.
+.TP
+.B confirm
+Keep an apply made with
+.BR \-\-confirm\-within ,
+by stopping the timed rollback armed for each checkpoint named.
 .TP
 .B rollback
 Restore the system to a previous checkpoint.
@@ -692,6 +703,28 @@ Apply all enabled plugins.
 .TP
 .B \-\-dry\-run
 Preview the changes that would be made without actually applying them.
+.TP
+.BR \-\-confirm\-within " " \fIDURATION\fR
+Roll the ssh and firewall changes back when
+.I DURATION
+is up, unless
+.B "hardener confirm"
+is run first.
+.I DURATION
+is a whole number and a unit, from
+.B 30s
+to
+.BR 24h ,
+as in
+.BR 90s ,
+.B 5m
+or
+.BR 1h .
+Each checkpoint those two plugins take gets a transient systemd timer, so the
+rollback still runs after the session that armed it has ended.
+Needs systemd and an apply run as root on the host itself; refused over
+.B \-\-ssh
+and on a host without systemd, before anything is written.
 .
 .SS Exception Options
 .TP

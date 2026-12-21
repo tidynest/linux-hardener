@@ -315,6 +315,15 @@ failure is recorded in the audit trail as `login check @ <host>`; a warning is
 not, because it proves nothing either way. The desktop's fleet apply runs
 `batch apply`, so its host rows carry the same result as a Login cell.
 
+Timed rollback: the fresh login check tells you a login broke while your
+session is still open. For the case where the session is lost too, an apply run
+on the host itself can undo its own `ssh` and `firewall` changes unless you
+confirm them: `sudo hardener apply -p ssh -p firewall --confirm-within 5m`, then
+`sudo hardener confirm <id>` once a new login works. It needs systemd, and it is
+refused over `--ssh`, because the checkpoint is kept on the machine that ran the
+command and a timer on the remote host would have nothing to restore. See
+[`apply`](../reference/cli.md#apply) in the CLI reference.
+
 ### Roll Back Changes
 
 ```bash

@@ -235,6 +235,7 @@ sudo hardener apply [FLAGS]
 | `-a`, `--all` | Apply all available plugins | |
 | `-p`, `--plugin <NAME>` | Apply only this plugin (repeatable for multiple) | |
 | `--dry-run` | Show what would change without writing anything (no root needed) | off |
+| `--confirm-within <DURATION>` | Roll the `ssh` and `firewall` changes back unless [`confirm`](#confirm) is run within this long: `90s`, `5m`, `1h` | off |
 
 Either `--all` or at least one `--plugin` is required. `--all` and `--plugin` are
 mutually exclusive. As with `scan`, a plugin the config disables is named in a
@@ -249,12 +250,67 @@ hardener apply --dry-run --all               # Preview all changes (no root need
 hardener apply --dry-run --plugin pam        # Preview PAM changes only
 sudo hardener apply --all                    # Apply everything (creates checkpoint first)
 sudo hardener apply --plugin kernel          # Apply only kernel sysctl hardening
+sudo hardener apply -p ssh -p firewall --confirm-within 5m   # Undone in 5 minutes unless confirmed
 ```
+
+**Timed rollback (`--confirm-within`).** An SSH or firewall change can cut the
+access you would need to undo it. With this flag, each checkpoint the `ssh` and
+`firewall` plugins take gets a systemd timer that runs `hardener rollback` for
+it when the window ends. The apply prints the command that keeps the change,
+`sudo hardener confirm <id>...`. Log in from a second terminal first, then
+confirm. If nobody confirms, the rollback runs, reloads what it restored and
+records its outcome in the audit log like any other rollback. The timer belongs
+to systemd, so it still fires after your session has ended.
+
+- The window is a whole number and a unit, between `30s` and `24h`. A bare
+  number is refused, since `5` could mean seconds or minutes.
+- It covers what those checkpoints restore and nothing else. A change made
+  outside `hardener` in the meantime is not undone, and the other plugins'
+  changes stay, because they cannot stop a login.
+- It needs systemd. On a host without it the apply is refused before anything
+  is written, instead of going ahead with no safety net.
+- It needs the apply to run as root on the host itself (`sudo hardener apply`).
+  Over `--ssh` it is refused: the checkpoint is kept on the machine that ran the
+  command, so a timer on the remote host would have nothing to restore. Over
+  `--ssh` the fresh login check below does the watching, and the session stays
+  open for `hardener rollback`.
+- A run that selects neither `ssh` nor `firewall` is refused. If both are
+  selected and neither changes anything, nothing is armed and the apply says so.
+- If systemd refuses a timer after the apply has gone through, the apply exits
+  non-zero and names the `hardener rollback` to run by hand.
+- Two timers armed by one apply run one after the other, newest checkpoint
+  first, the order `rollback` asks for.
 
 **Dry-run vs real apply:**
 - `--dry-run` lists each pending change, with an "N already compliant" tail per plugin for settings that already meet policy, then exits. No files are modified, no checkpoint is created, and no privilege is required. **Neither category covers a finding apply cannot act on**, and there is one: on a distribution that keeps configuration under `/usr/etc`, a permission violation in the vendor copy is reported by `scan` and is deliberately absent from the dry run, because the vendor file is never written and so no change is pending. A clean dry run for `permissions` is therefore not the same as a clean `scan`.
 - Over `--ssh`, an apply that includes `ssh` or `firewall` makes a fresh login before it and, if either plugin changed something or failed, another after it. A login that fails after the apply exits non-zero with `A fresh SSH login failed after the apply` and names the checkpoint to roll back to. A login that already failed before the apply is warned about before any plugin runs. A local apply only warns, since a loopback login does not cross the firewall. See "Fresh login check" in [the SSH guide](../guide/ssh-remote-scanning.md).
 - Without `--dry-run`, root or passwordless sudo is required on the target session (local, or the `--ssh` host). A checkpoint is created before any writes, and each plugin's changes are applied to the live system and persisted to config files. Apply is state-aware and idempotent: already-compliant settings are skipped rather than rewritten, unless the value is correct but the line's separator is not, which is repaired in place. The per-plugin summary counts only successful, non-skipped changes ("N change(s) applied"); a plugin that needed nothing reads "no changes needed", and failures are reported as "N failed".
+
+---
+
+## confirm
+
+Keep the changes of an apply made with `--confirm-within`, by stopping the
+timed rollback armed for each checkpoint named. Run it on the host that ran the
+apply, as root. `--ssh` is refused.
+
+```
+sudo hardener confirm <CHECKPOINT_ID>...
+```
+
+| Argument | Description |
+|----------|-------------|
+| `CHECKPOINT_ID` | One or more checkpoint ids, as `apply --confirm-within` printed them |
+
+Confirming removes the safety net, so test a new login first. A confirmed
+change is recorded in the audit log as `timed rollback confirmed: <id>`, next
+to the `timed rollback armed for <window>: <id>` entry the apply wrote.
+
+**Exit codes:** `0` = every id named had a timer waiting and it is stopped; `1`
+= at least one did not. An id with no timer waiting has already been rolled
+back, was confirmed before, or was never armed, and `hardener checkpoint list`
+with the audit log shows which. A rollback that has already run leaves a
+`Before rollback to ...` checkpoint behind, which is how to undo it.
 
 ---
 

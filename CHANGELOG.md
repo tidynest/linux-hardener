@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An apply can roll itself back unless it is confirmed (#239).** `apply
+  --confirm-within <duration>` arms a systemd timer for each checkpoint the
+  `ssh` and `firewall` plugins take. When the window ends the timer runs
+  `hardener rollback` for it, so a change that cut remote access is undone
+  with nobody at the console. The new `hardener confirm <id>...` stops the
+  timers and keeps the change. It works for an apply run as root on the host
+  itself. Over `--ssh`, on a host without systemd, or when neither plugin is
+  selected, the apply is refused before anything is written. Arming and
+  confirming are recorded in the audit log. A container suite,
+  `scripts/test/timed-rollback-suite.sh`, cuts SSH on purpose and waits for the
+  timer to bring it back; it is written and has not been run yet.
 - **An apply over SSH checks that a new login still works (#238).** The
   session running an apply survives it, so it could not show that the apply
   had locked everyone else out. `apply --ssh` and `batch apply --execute` now

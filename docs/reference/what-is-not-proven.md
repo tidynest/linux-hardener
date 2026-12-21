@@ -816,6 +816,33 @@ or in CI. What it does not cover:
 - **The desktop's Login cell** is asserted over the GUI mock
   (`gui-tests/tauri-mock.js`), not over a real fleet apply.
 
+**The timed rollback (#239) has unit tests and no run on a real system yet.**
+`apply --confirm-within` arms a transient systemd timer for each checkpoint the
+`ssh` and `firewall` plugins take, and `hardener confirm` stops them. The unit
+tests pin the arguments `systemd-run` is given, each refusal, and what `confirm`
+does with systemctl's answers, all against a mock. Two properties of systemd
+itself were measured by hand on systemd 262 on 2026-12-21, with harmless user
+units: a transient timer armed this way waits and can be stopped, and two that
+come due together run one after the other when the second is ordered `After=`
+the first and both are `Type=oneshot`. What is not proved:
+
+- **That the timer's rollback restores access.** `scripts/test/timed-rollback-suite.sh`
+  cuts the root login on purpose in a booted container, through sshd and
+  through the firewall, and waits for it to come back. It is written and has
+  not been run on any distribution.
+- **Older systemd.** The hand measurements used systemd 262. RHEL 9 ships 252,
+  and the suite is what would show a difference.
+- **A host without systemd.** The apply refuses before writing anything, by
+  asking for `/run/systemd/system` and `systemd-run`. That is unit-tested only,
+  because every test container boots systemd.
+- **An apply over `--ssh`.** It is refused, not covered: the checkpoint is kept
+  on the operator's machine, so nothing on the remote host could restore it.
+- **A plugin that errored before it reported a checkpoint.** No timer can name
+  a checkpoint the command never learnt, so the apply warns and that plugin's
+  changes have no timed rollback.
+- **Changes made outside `hardener` during the window.** The rollback restores
+  what the checkpoint holds and nothing else.
+
 Two things bound the risk rather than adding to it. Authentication is key and
 agent based with no password path anywhere in the code, so there is no password
 handling to get wrong. And `batch apply` and `batch rollback` are dry-run by
