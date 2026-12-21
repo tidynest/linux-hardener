@@ -203,6 +203,32 @@ array alongside `findings`, so automation can distinguish "no issue" from
 "not checked". Run `sudo hardener scan` for a fully privileged scan, with no
 check left unchecked for want of root.
 
+**Which state a verdict read.** Each finding line ends with a dimmed label
+naming the state of the host its check read, and so does the line of a plugin
+with no issues:
+
+```text
+  • [HIGH] Insecure SSH setting: PermitRootLogin [saved config]
+✓ Kernel Hardening - No issues found [running state and saved config]
+```
+
+- `[running state]`: What the host is doing now, such as a `/proc/sys` value,
+  the live firewall ruleset or `systemctl is-active`. A restart or reboot can
+  change it.
+- `[saved config]`: What the host loads at its next start, reload or boot, such
+  as sshd_config or `systemctl is-enabled`. A running service keeps its old
+  settings until it is reloaded or restarted.
+- `[running state and saved config]`: Both, either because the check read both
+  or because nothing caches the thing it read, as with a file mode or a PAM
+  file.
+
+A finding or plugin that does not say prints no label, and a scan read back
+from history that was stored before the label existed is one of them. After
+the totals, `scan` prints one sentence for each of the first two labels it
+showed, saying what it means for the next step. In `--format json` the
+finding's source is `finding_state_source` and the plugin's is `plugin_reads`,
+each one of `Running`, `Saved`, `Both` or `Unknown`.
+
 **Examples:**
 
 ```bash

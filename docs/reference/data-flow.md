@@ -63,20 +63,29 @@ This document describes the data flow for all major operations in the system.
            results rendered in plugin order, not completion order)
 ┌──────────────────────────────────────────────────────────────┐
 │  Plugin.scan(&ctx)                                           │
-│  ├─ Read system state (READ-ONLY)                            │
-│  │   • SSH: /etc/ssh/sshd_config                             │
-│  │   • Kernel: /proc/sys/*                                   │
-│  │   • Firewall: firewall-cmd/nft/ufw status                 │
-│  │   • PAM: /etc/pam.d/*, /etc/security/*                    │
-│  │   • Services: two batched systemctl listings              │
-│  │     (list-unit-files + list-units, pattern-filtered)      │
+│  ├─ Read system state (READ-ONLY); [R] running state,        │
+│  │   [S] saved config, [B] both                              │
+│  │   • SSH: sshd_config and its Include drop-ins [S]         │
+│  │   • Kernel: /proc/sys/* [R]; sysctl.d and ufw's sysctl    │
+│  │     file, which load at the next boot [S]                 │
+│  │   • Firewall: The live ruleset through firewall-cmd, nft  │
+│  │     or ufw [R]; systemctl is-enabled of its unit [S]      │
+│  │   • PAM: /etc/pam.d/*, /etc/security/*, /etc/login.defs,  │
+│  │     stored hash schemes in /etc/shadow [B]                │
+│  │   • Services: Two batched systemctl listings,             │
+│  │     list-unit-files [S] and list-units [R], one finding   │
+│  │     per unit naming which of the two it is in             │
 │  │   • Permissions: stat on critical paths, and on the       │
 │  │     /usr/etc copy of any /etc path the host does not hold │
-│  │   • Audit: /etc/audit/rules.d/*                           │
-│  │   • MAC: getenforce/aa-status                             │
+│  │     [B]                                                   │
+│  │   • Audit: auditctl -l and systemctl is-active [R];       │
+│  │     systemctl is-enabled [S]; whether auditd exists [B]   │
+│  │   • MAC: /sys/fs/selinux, /sys/kernel/security/apparmor,  │
+│  │     getenforce, aa-status [R]                             │
 │  │   • Updates: package manager queries, the age of the      │
 │  │     package lists, Gentoo GLSAs (glsa-check), and on Arch │
-│  │     the last full upgrade in /var/log/pacman.log          │
+│  │     the last full upgrade in /var/log/pacman.log [B];     │
+│  │     automatic-update config and timers [S]                │
 │  ├─ Compare against secure baseline                          │
 │  ├─ Generate Finding for each deviation                      │
 │  └─ A source blocked at the current privilege level, or a    │
@@ -151,6 +160,12 @@ struct Finding {
     finding_compliance: Vec<ComplianceMapping>,
     finding_exception: ExceptionOutcome,          // NotConfigured, Applied, or Declined
     finding_exception_key: Option<String>,       // The `exceptions` key that accepts it
+    finding_state_source: StateSource,           // Running, Saved, Both, or Unknown
+}
+
+struct PluginMetadata {
+    // ...
+    plugin_reads: StateSource,   // What the plugin's checks read, for a clean pass
 }
 
 struct UncheckedCheck {

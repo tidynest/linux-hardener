@@ -135,6 +135,11 @@ The rollback takes its own snapshot first, so it too can be undone.
 | **MAC System Hardening** | SELinux and AppArmor detection and status. SELinux changes are runtime-only, and AppArmor reports manual steps rather than editing profiles |
 | **Patch Latency** | pending security updates (affected GLSAs on Gentoo), package lists older than seven days, and whether automatic updates are on. It reads the local package cache, never refreshes it, and its apply changes nothing. Its findings map to no compliance control yet |
 
+Every verdict in `scan` says which state of the host it read: `[running state]`
+for what the host is doing now, `[saved config]` for what it loads at the next
+start, reload or boot, or both. SSH reads sshd_config on disk, so an edit sshd
+has not reloaded is judged by the file.
+
 ### Compliance frameworks
 
 Findings are mapped onto CIS, STIG, NIST 800-53, PCI-DSS, HIPAA, GDPR,
@@ -514,7 +519,9 @@ evasion.
   cannot detect which shape of output it is reading. The fields themselves have
   been stable, and every entry carries `scan_success` and `scan_error`, so a
   failed plugin is distinguishable; what is missing is a way to know that
-  without inspecting the payload.
+  without inspecting the payload. Each entry also names the state of the host
+  its plugin's checks read in `plugin_reads`, and each finding names its own in
+  `finding_state_source`.
 - A compliance **Pass** is judged against linux-hardener's own value for each
   check, never against a number in the control's text. Where a control asks for
   more than the baseline, such as a 15-character password minimum where the

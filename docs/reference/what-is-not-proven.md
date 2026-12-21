@@ -576,6 +576,23 @@ accurate. Do not read its counts: its body predates the current suite and says
 two plugins are covered, where the compared set is now seven under `--pipe` and
 eight in a booted run.
 
+**The label beside a verdict is what its producer states, and nothing checks
+it (#240).** Each finding and each clean plugin says whether it read the
+running state, the saved config, or both. That word is set by hand where the
+finding is built, and no test compares it with what the probe behind it did,
+so a check that reads a file and is labelled `Running` would pass every test.
+SSH findings are all `Saved`, and nothing reads the configuration the running
+sshd holds, so an sshd_config edited and never reloaded is still judged by the
+file, whatever the daemon is doing. Three things from the issue are not built:
+A finding for audit rules the kernel has loaded that differ from the saved
+ones, a finding for an SELinux mode that differs from `/etc/selinux/config`,
+and a comparison of sshd's start time with the modification time of its files.
+Each adds a probe to a scan, and a scan test fails on any probe it did not
+register, so they wait for a session that can run the tests. The desktop shows
+the label on the findings list only: The fleet host panel and a clean plugin
+carry none, and the one GUI test for it reads the mock. No test written for
+the label has been run on the branch that added it.
+
 ---
 
 ## Will it behave the same on my distribution, my hardware and my kernel?

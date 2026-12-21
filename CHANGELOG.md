@@ -31,6 +31,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   already fails. The desktop's fleet apply shows the result as a Login cell. A
   container suite, `scripts/test/login-check-suite.sh`, runs a negative
   control, a refused port and a clean apply on all seven distributions.
+- **Every verdict says which state of the host it read (#240).** A finding
+  now carries `finding_state_source` and a plugin `plugin_reads`: `Running`
+  for what the host is doing now, `Saved` for what it loads at the next start,
+  reload or boot, `Both`, or `Unknown` where the producer did not say. `scan`
+  prints the label after each finding's title and after a clean plugin's
+  line, as `[saved config]`, `[running state]` or `[running state and saved
+  config]`, and closes with one sentence for each label it showed. The JSON
+  carries both fields, and scan history stores the finding's in a new
+  column. A scan stored before this reads as `Unknown` and shows no label.
+  The desktop findings list shows the same label on each row and the
+  sentence in the row's detail. The tests for it are written and have not
+  been run yet.
+
+### Changed
+
+- **A services finding says whether the unit is running, enabled, or both.**
+  The title read "is running" for a unit that was only enabled. It now ends
+  "is running", "is enabled" or "is running and enabled", and the
+  description says what that means for the next boot. The current value is
+  worded as before.
 
 ### Fixed
 

@@ -978,6 +978,7 @@ pub struct Finding {
     pub finding_compliance: Vec<ComplianceMapping>,
     pub finding_exception: ExceptionOutcome,
     pub finding_exception_key: Option<String>,
+    pub finding_state_source: StateSource,
 }
 
 pub struct Rule {

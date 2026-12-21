@@ -44,7 +44,9 @@ picking them back up did not fix.
 Per-method contract:
 
 - **`metadata()`**: returns `PluginMetadata` (`plugin_id`, `plugin_name`,
-  `plugin_version`, `plugin_description`, `plugin_category`). All nine
+  `plugin_version`, `plugin_description`, `plugin_category`,
+  `plugin_reads`). `plugin_reads` labels a clean pass; see "Say which state a
+  check read" below. All nine
   plugins hand-write it, along with `dependencies()`, `scan()`, `apply()`,
   `validate()` and `divergences_after_rollback()`; `reloads_for_path()` and
   `reload_after_rollback()` are the only opt-in overrides with defaults. The
@@ -278,6 +280,32 @@ suite permanently red against a tool behaving exactly as designed; the assertion
 that can fail is whether `scan` reported the violation. If a new plugin gains a
 layered read, its oracle needs the same treatment (see
 [testing](testing.md#differential-suite-ask-the-system-not-the-tool)).
+
+## Say which state a check read
+
+Every `Finding` sets `finding_state_source`, and every plugin sets
+`plugin_reads` in its metadata. Neither type derives `Default`, so the compiler
+asks each producer for the value. Choose it by what the verdict holds for, not
+by which file the check opened:
+
+- `StateSource::Running`: The verdict holds for what the host is doing now,
+  such as a `/proc/sys` value, the live firewall ruleset, `getenforce`,
+  `auditctl -l` or `systemctl is-active`. Nothing says it survives a restart.
+- `StateSource::Saved`: The verdict holds for what the host loads at its next
+  start, reload or boot, such as sshd_config, a sysctl.d file or `systemctl
+  is-enabled`. The running process may still use something else.
+- `StateSource::Both`: The verdict holds for both, either because the check
+  read both and they agree, or because nothing caches the thing it read: A
+  file mode, or a PAM file, which every authentication reads again.
+- `StateSource::Unknown`: Only for test scaffolding. Renderers print no label
+  for it, and a registry test fails for a registered plugin that declares it.
+
+`plugin_reads` is the variant true of the plugin's checks taken together: A
+plugin with some `Running` and some `Saved` findings reads `Both`. When one
+finding can describe either state, set its source from what the scan found, as
+the services plugin does for a unit that is running, enabled, or both. The
+label is a claim the producer makes; no test compares it with what a probe did,
+so read the probe before choosing.
 
 ## Checkpoints before changes
 
