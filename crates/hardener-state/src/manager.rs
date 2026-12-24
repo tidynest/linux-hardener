@@ -557,10 +557,29 @@ impl CheckpointManager {
         checkpoint_name: &str,
         file_paths: &[&Path],
     ) -> Result<CheckpointId> {
+        self.create_checkpoint_leaving_out(executor, checkpoint_name, file_paths, &|_| false)
+            .await
+    }
+
+    /// [`create_checkpoint`](Self::create_checkpoint) without the captured rows
+    /// `leave_out` picks, so a rollback does not touch those paths.
+    ///
+    /// For a caller about to create or remove a path a rollback should leave
+    /// alone, which has to have its checkpoint before it changes anything.
+    ///
+    /// # Errors
+    /// As [`create_checkpoint`](Self::create_checkpoint).
+    pub async fn create_checkpoint_leaving_out(
+        &self,
+        executor: &dyn SystemExecutor,
+        checkpoint_name: &str,
+        file_paths: &[&Path],
+        leave_out: &(dyn Fn(&FileState) -> bool + Sync),
+    ) -> Result<CheckpointId> {
         let mut file_states = Vec::new();
         for file_path in file_paths {
             let states = self.capture_file_state(executor, file_path).await?;
-            file_states.extend(states);
+            file_states.extend(states.into_iter().filter(|state| !leave_out(state)));
         }
 
         self.persist_signed_checkpoint(executor, checkpoint_name, file_states)

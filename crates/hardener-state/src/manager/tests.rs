@@ -2572,3 +2572,34 @@ async fn a_checkpoint_id_that_was_never_created_is_not_a_database_error() {
         "the sqlx wording survived into the operator-facing message: {message}"
     );
 }
+
+/// A row left out must be gone from the checkpoint, and nothing else with it.
+#[tokio::test]
+async fn a_checkpoint_leaves_out_only_the_rows_the_caller_picked() {
+    let manager = test_manager().await;
+    let host = MockExecutor::new()
+        .with_directory("/etc/audit/rules.d")
+        .with_file("/etc/audit/rules.d/kept.rules", "kept\n")
+        .with_file("/etc/audit/rules.d/old.backup", "old\n");
+
+    let id = manager
+        .create_checkpoint_leaving_out(
+            &host,
+            "leaves-out",
+            &[Path::new("/etc/audit/rules.d")],
+            &|state| state.file_path == "/etc/audit/rules.d/old.backup",
+        )
+        .await
+        .expect("the checkpoint must be created");
+
+    let (_, captured) = manager.get_checkpoint(&id).await.expect("checkpoint");
+    let mut paths: Vec<&str> = captured
+        .iter()
+        .map(|state| state.file_path.as_str())
+        .collect();
+    paths.sort_unstable();
+    assert_eq!(
+        paths,
+        ["/etc/audit/rules.d", "/etc/audit/rules.d/kept.rules"]
+    );
+}
