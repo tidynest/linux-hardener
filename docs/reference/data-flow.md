@@ -1009,12 +1009,13 @@ Every path is shell-escaped before interpolation (`shell_escape` in
 | `link_target_as_writer(path)` | `sh -c <probe> _ {path} "sudo -n"`, with the path and the elevation both passed as positional arguments. The probe runs its whole body inside one `sudo -n sh -c` invocation, so it answers at the privilege `write_file` writes at (trait default; a local executor passes an empty elevation instead) |
 | `command_exists(prog)` | `sh -c <probe> sh {prog}`, a `command -v` probe with the name passed as a positional argument so metacharacters cannot alter what runs (trait default) |
 
-`path_exists` reads the answer `stat` gives: `E` means the path is there, and
-only a message ending in "No such file or directory" or "Not a directory" means
-it is absent. Anything else, such as "Permission denied" on a parent directory,
-is an error that carries the message. `file_metadata` asks that same question
-and reads the metadata in one round trip. A parsed metadata line is the stronger
-evidence, and a `stat` that merely failed is never read as absence.
+`path_exists` reads the answer `stat` gives: `E` means the path is there. It is
+absent only when `stat` says it "cannot stat" the path and the message ends in
+"No such file or directory" or "Not a directory". Anything else, such as
+"Permission denied" on a parent directory or a `stat` that cannot load its
+libraries, is an error that carries the message. `file_metadata` asks that same
+question and reads the metadata in one round trip. A parsed metadata line is the
+stronger evidence, and a `stat` that merely failed is never read as absence.
 `read_link`, `link_target_as_writer` and `command_exists` are provided methods
 on `SystemExecutor` in `hardener-common`, so local and remote answer them
 identically. `link_target_as_writer` is the only one of the three that

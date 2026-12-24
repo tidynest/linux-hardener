@@ -463,6 +463,15 @@ fn path_exists_probe_command(path: &Path) -> String {
     format!("LC_ALL=C stat -L -c E {escaped} 2>&1")
 }
 
+/// How `stat` starts a complaint about a path it was asked for. `cannot stat`
+/// also covers the `cannot statx` of newer GNU versions; `can't stat` is BusyBox.
+///
+/// Only a `stat` that ran can print these. The program name alone proves
+/// nothing, because the dynamic loader borrows it: a `stat` with a library
+/// missing prints `stat: error while loading shared libraries: libc.so.6:
+/// cannot open shared object file: No such file or directory` for every path.
+const PATH_COMPLAINTS: [&str; 2] = ["stat: cannot stat", "stat: can't stat"];
+
 /// How a `stat` message ends when the path is confirmed absent: ENOENT, or
 /// ENOTDIR for a path below something that is not a directory. The numbered
 /// forms are how Rust prints the same two errors, for a `stat` written in Rust.
@@ -475,22 +484,24 @@ const ABSENT_REASONS: [&str; 4] = [
 
 /// Classifies the output of [`path_exists_probe_command`].
 ///
-/// Absence needs a message from `stat` itself that ends in one of
-/// [`ABSENT_REASONS`]. The start is checked because a shell that cannot find
-/// `stat` may also say "No such file or directory", about the program. The
-/// reason is matched at the end because the path comes before it and could
-/// contain any text.
+/// Absence needs a message that starts with one of [`PATH_COMPLAINTS`] and ends
+/// in one of [`ABSENT_REASONS`]. The start is checked because the shell and the
+/// dynamic loader also say "No such file or directory", about `stat` or one of
+/// its libraries and not about the path. The reason is matched at the end
+/// because the path comes before it and could contain any text.
 ///
 /// Everything else is an `Err` carrying what the host said: a permission
-/// failure, a login banner, a `stat` that does not know the options. Rollback's
-/// undeletable-path guard reads `Err` as "cannot be determined" and refuses to
-/// delete. Pure (no I/O) so the classification is unit-testable without a live
-/// connection.
+/// failure, a login banner, a `stat` that cannot start or does not know the
+/// options. Rollback's undeletable-path guard reads `Err` as "cannot be
+/// determined" and refuses to delete. Pure (no I/O) so the classification is
+/// unit-testable without a live connection.
 fn parse_path_exists_probe(stdout: &str) -> Result<bool> {
     match stdout.trim() {
         "E" => Ok(true),
         message
-            if message.starts_with("stat: ")
+            if PATH_COMPLAINTS
+                .iter()
+                .any(|start| message.starts_with(start))
                 && ABSENT_REASONS.iter().any(|end| message.ends_with(end)) =>
         {
             Ok(false)

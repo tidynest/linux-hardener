@@ -141,7 +141,12 @@ fn parse_stat_regular_file_parses_all_fields() {
 /// What GNU `stat` prints for a missing path, copied from a real run.
 const STAT_ABSENT: &str = "stat: cannot statx '/etc/gone': No such file or directory\n";
 
-/// The same for a path under a directory the user may not search.
+/// What the dynamic loader prints, for any path, when `stat` needs a library
+/// the host does not have. Copied from a real run of a `stat` edited to name one.
+const STAT_CANNOT_START: &str = "stat: error while loading shared libraries: libq.so.6: \
+    cannot open shared object file: No such file or directory\n";
+
+/// What GNU `stat` prints for a path under a directory the user may not search.
 const STAT_DENIED: &str = "stat: cannot statx '/etc/audit/rules.d': Permission denied\n";
 
 #[test]
@@ -216,19 +221,21 @@ fn path_exists_probe_confirms_absence() {
         "stat: cannot statx '/etc/hosts/child': Not a directory\n",
         "stat: cannot stat '/etc/gone': No such file or directory (os error 2)\n",
         "stat: cannot stat '/etc/hosts/child': Not a directory (os error 20)\n",
+        "stat: can't stat '/etc/gone': No such file or directory\n",
     ] {
         let exists = parse_path_exists_probe(message).expect("stat named the path as missing");
         assert!(!exists, "must report absence: {message}");
     }
 }
 
-/// Each of these once read as absence, or could: a permission failure, noise
-/// ahead of an answer, a path that spells out the reason, and a shell that
-/// found no `stat` to run.
+/// Each of these once read as absence, or could: a permission failure, a `stat`
+/// that cannot start, noise ahead of an answer, a path that spells out the
+/// reason, and a shell that found no `stat` to run.
 #[test]
 fn path_exists_probe_never_reads_an_unanswered_question_as_absence() {
     for output in [
         STAT_DENIED,
+        STAT_CANNOT_START,
         "Last login: Tue Jan  1 00:00:00 2026\nE",
         "Last login: Tue Jan  1 00:00:00 2026\nstat: cannot statx '/a': No such file or directory",
         "stat: cannot statx '/a: No such file or directory': Permission denied",
@@ -372,6 +379,18 @@ fn run_probe(probe: &str, fake_bin_dir: Option<&Path>) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
+/// Writes `script` as an executable `stat` in a new directory under `dir`, and
+/// returns that directory for [`run_probe`] to put first on PATH.
+fn fake_stat(dir: &ScratchDir, script: &str) -> PathBuf {
+    let fake_bin = dir.path().join("fakebin");
+    std::fs::create_dir_all(&fake_bin).expect("create fake bin dir");
+    let program = fake_bin.join("stat");
+    std::fs::write(&program, script).expect("write fake stat");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+        .expect("make fake stat executable");
+    fake_bin
+}
+
 #[test]
 fn metadata_probe_execution_confirms_an_existing_readable_path() {
     let dir = ScratchDir::new("exists");
@@ -406,16 +425,7 @@ fn metadata_probe_execution_flags_an_existing_unreadable_path_as_unverifiable() 
     // Shadow `stat` on PATH with one that answers the existence probe and
     // fails the metadata one, the shape a `stat` without these format
     // letters produces on a real host.
-    let fake_bin = dir.path().join("fakebin");
-    std::fs::create_dir_all(&fake_bin).expect("create fake bin dir");
-    let fake_stat = fake_bin.join("stat");
-    std::fs::write(&fake_stat, b"#!/bin/sh\n[ \"$1\" = -L ] && echo E\n")
-        .expect("write fake stat binary");
-    let mut perms = std::fs::metadata(&fake_stat)
-        .expect("stat the fake stat binary")
-        .permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&fake_stat, perms).expect("make fake stat executable");
+    let fake_bin = fake_stat(&dir, "#!/bin/sh\n[ \"$1\" = -L ] && echo E\n");
 
     let stdout = run_probe(&metadata_probe_command(&file), Some(&fake_bin));
     assert_eq!(
@@ -430,6 +440,31 @@ fn metadata_probe_execution_flags_an_existing_unreadable_path_as_unverifiable() 
         message.contains("could not be read"),
         "error must say the metadata was unreadable, got: {message}"
     );
+}
+
+/// A `stat` that cannot start says nothing about the path, so neither probe may
+/// call an existing file absent. The stand-in answers as the dynamic loader
+/// does: the message on stderr and exit code 127, whatever the arguments.
+#[test]
+fn probes_refuse_to_call_a_path_absent_when_stat_cannot_start() {
+    let dir = ScratchDir::new("loader");
+    let file = dir.path().join("target");
+    std::fs::write(&file, b"content").expect("write fixture file");
+    let script = format!("#!/bin/sh\ncat >&2 <<'EOF'\n{STAT_CANNOT_START}EOF\nexit 127\n");
+    let fake_bin = fake_stat(&dir, &script);
+
+    let existence = run_probe(&path_exists_probe_command(&file), Some(&fake_bin));
+    let metadata = run_probe(&metadata_probe_command(&file), Some(&fake_bin));
+    let errors = [
+        parse_path_exists_probe(&existence).expect_err("a stat that never ran is no answer"),
+        parse_metadata_probe(&metadata).expect_err("a stat that never ran is not absence"),
+    ];
+    for err in errors {
+        assert!(
+            format!("{err}").contains("error while loading shared libraries"),
+            "the error must carry what the host said, got: {err}"
+        );
+    }
 }
 
 /// A path below a directory this user may not search is unknown to both
