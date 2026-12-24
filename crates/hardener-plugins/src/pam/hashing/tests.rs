@@ -1557,3 +1557,34 @@ fn a_sha_minimum_defined_twice_is_judged_by_its_last_line_alone() {
         );
     }
 }
+
+/// pam_unix has no DES token, so its path is on the built-in default while
+/// shadow reads SHA512. The value shown is the one that failed, and an
+/// exception for the other line does not cover it.
+#[test]
+fn an_exception_for_the_last_method_does_not_excuse_an_unusable_first_one() {
+    let mut config = PluginConfig::default();
+    config
+        .exceptions
+        .insert("ENCRYPT_METHOD".to_string(), exception("SHA512"));
+    let h = Hashing::new(
+        &config,
+        "ENCRYPT_METHOD DES\nENCRYPT_METHOD SHA512\n".to_string(),
+        lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD),
+        capable(),
+        ROOMY,
+    );
+    assert_eq!(h.method.weakest, None);
+    assert_eq!(h.method.display, "DES");
+    assert!(!h.method_excepted);
+    assert_eq!(h.method_write, Some(HashMethod::Yescrypt));
+
+    // The other way round it is shadow that fails, on the last line.
+    let reading = read_method(
+        "ENCRYPT_METHOD SHA512\nENCRYPT_METHOD bogus\n",
+        &lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD),
+        &capable(),
+    );
+    assert_eq!(reading.weakest, None);
+    assert_eq!(reading.display, "bogus");
+}

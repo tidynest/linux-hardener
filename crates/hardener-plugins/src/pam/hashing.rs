@@ -811,7 +811,16 @@ pub(super) fn read_method(
     } else {
         paths.into_iter().flatten().min()
     };
-    let display = match (weakest, raw) {
+    // With no usable weakest, show what the failing reader saw: an exception is
+    // matched on this value, so naming the other reader's line would let it
+    // excuse a path nobody approved.
+    let seen = if shadow_view.is_some() && pam_view.is_none() && stack_uses_login_defs_method(stack)
+    {
+        pam_raw
+    } else {
+        raw
+    };
+    let display = match (weakest, seen) {
         (Some(method), _) => method.login_defs_name().to_string(),
         (None, Some(value)) => value,
         (None, None) => "not set".to_string(),
