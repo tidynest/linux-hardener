@@ -43,7 +43,11 @@ fn sanitise_error(msg: &str) -> String {
     let sanitised = msg
         .replace("/etc/linux-hardener/", "[config]/")
         .replace("/var/lib/linux-hardener/", "[data]/")
-        .replace("/var/log/linux-hardener/", "[log]/");
+        .replace("/var/log/linux-hardener/", "[log]/")
+        // The same directories named without a trailing slash, which the loop
+        // below would cut to one and the same last part.
+        .replace("/etc/linux-hardener", "[config]")
+        .replace("/var/lib/linux-hardener", "[data]");
 
     // Strip remaining absolute paths (keep the basename for context)
     let mut result = String::with_capacity(sanitised.len());

@@ -82,6 +82,27 @@ fn accept_json_output_rejects_other_exit_codes_even_with_valid_json() {
     );
 }
 
+/// The CLI refuses an apply whose checkpoint store does not open with exit 1
+/// and nothing on stdout, so the desktop shows its stderr. The refusal names
+/// two directories to check, and both used to reach the screen as
+/// `linux-hardener`.
+#[test]
+fn a_refused_apply_still_names_both_directories_on_the_desktop() {
+    let refusal = "check that the data directory /var/lib/linux-hardener and the \
+                   configuration directory /etc/linux-hardener can be written to";
+    let raw = privileged_output(Some(1), "", refusal);
+
+    let shown = safe_err(accept_json_output::<serde_json::Value>(&raw).unwrap_err());
+
+    assert!(
+        shown.contains(
+            "check that the data directory [data] and the configuration directory [config] \
+             can be written to"
+        ),
+        "{shown}"
+    );
+}
+
 fn plugin_result(
     plugin: &str,
     findings: Vec<Finding>,
