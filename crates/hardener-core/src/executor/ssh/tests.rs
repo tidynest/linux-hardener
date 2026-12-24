@@ -290,6 +290,22 @@ fn metadata_probe_escapes_a_path_with_spaces() {
 // review. The tests below run the real command through a real shell
 // instead, so they exercise the actual branch behaviour.
 
+/// No remote command may print its answer with `|| echo`, which gives the same
+/// marker for every way a command can fail. Two probes here did, and both read
+/// a permission failure as absence. Comments are skipped so they can still name
+/// the pattern.
+#[test]
+fn no_remote_command_prints_its_answer_on_failure() {
+    let offenders: Vec<&str> = include_str!("../ssh.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//") && line.contains("|| echo"))
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "read the command's own message or exit code instead: {offenders:?}"
+    );
+}
+
 /// Scratch directory unique to one test run, so parallel test binaries and
 /// repeated runs never collide. Removed on drop, including on panic, so a
 /// failing assertion never leaks a directory under the system temp dir.

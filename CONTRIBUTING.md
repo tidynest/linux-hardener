@@ -233,6 +233,29 @@ Before submitting a PR, ensure:
 
 No hook checks these for you. See [Git Hooks](#git-hooks) above.
 
+### Patterns That Have Caused Wrong Answers
+
+Most of the serious bugs in this project looked the same: The code could not
+find something out, and then reported it as a clean answer. If your change
+probes a host or decides a verdict, look for these before you open the pull
+request:
+
+- **A failed probe read as absence.** `Err` means nobody knows whether the path,
+  package or service is there. Only a confirmed `Ok(false)` means it is missing.
+  Rollback deletes paths that a checkpoint recorded as absent, so this one can
+  remove a real file.
+- **A default that decides a verdict.** `unwrap_or_default()` or
+  `unwrap_or(false)` on a `Result` turns an error into an answer. Match on the
+  error instead. If a default really is the safe direction, say why in a comment.
+- **An early return that says nothing.** A check that stops without a finding and
+  without an unchecked entry looks the same as a check that passed. Record what
+  could not be checked, with the reason.
+- **A marker printed by `|| echo`.** In `cmd || echo no`, the `no` is printed for
+  every kind of failure, a permission error included. Read the message or the
+  exit code of the command itself. A unit test in
+  `crates/hardener-core/src/executor/ssh/tests.rs` fails if the SSH executor
+  uses this again; elsewhere it is up to you and the reviewer.
+
 ## Types of Contributions
 
 ### Bug Reports
