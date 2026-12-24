@@ -10,7 +10,7 @@ use crate::tauri_bindings::{
     invoke_list_remote_hosts, invoke_remote_scan, listen_event,
 };
 use crate::types::{ComplianceProfile, FleetHostScan, FleetHostStatus, SeverityTallies};
-use crate::utils::{adhoc_canonical, adhoc_target_error};
+use crate::utils::{adhoc_canonical, adhoc_target_error, shown_user};
 use hardener_types::remote::{
     FLEET_PROGRESS_EVENT, FleetProgress, RemoteConnectionInfo, RemoteConnectionStatus,
     RemoteHostProfile,
@@ -347,7 +347,7 @@ pub fn HostsPage() -> impl IntoView {
                             let key = h.name.clone();
                             let detail = format!(
                                 "{}@{}:{}",
-                                h.user.clone().unwrap_or_else(|| "root".to_string()), h.hostname, h.port
+                                shown_user(&h), h.hostname, h.port
                             );
                             row_view(
                                 key.clone(), h.name.clone(), detail, Some(h.clone()),

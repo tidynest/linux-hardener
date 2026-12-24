@@ -1079,6 +1079,16 @@ fn adhoc_target_error_names_the_saved_host_it_repeats() {
         adhoc_target_error("root@10.0.0.7:22", &[], &saved_web()),
         expected
     );
+
+    // The row of a host saved without a user reads `root@10.0.0.7:22`.
+    let mut blank_user = saved_web();
+    blank_user[0].user = None;
+    assert_eq!(
+        adhoc_target_error("root@10.0.0.7", &[], &blank_user),
+        expected
+    );
+    assert!(adhoc_target_error("10.0.0.7", &[], &blank_user).is_some());
+    assert_eq!(adhoc_target_error("admin@10.0.0.7", &[], &blank_user), None);
 }
 
 #[test]

@@ -133,7 +133,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The desktop refuses a webhook URL the daemon would skip**, such as one with
   a private address, both when saving and when testing.
 - **A fleet target you type in is refused when it is already a saved host.** The
-  same machine could be scanned or hardened twice, and it was counted twice.
+  same machine could be scanned or hardened twice, and it was counted twice. A
+  host saved without an SSH user counts as `root`, which is what its row shows.
 - **Two scans of this machine no longer run at once in the desktop.** A plain
   scan started during a privileged one could finish last and overwrite its
   results. This covers the buttons, Ctrl+Shift+S and the scan offered after an

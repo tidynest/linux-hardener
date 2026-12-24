@@ -614,13 +614,20 @@ pub fn framework_score_cells(
         .collect()
 }
 
+/// The login user a saved host's row shows. A blank SSH User reads as `root`,
+/// the form's placeholder, although ssh picks the account itself.
+pub fn shown_user(profile: &RemoteHostProfile) -> &str {
+    profile.user.as_deref().unwrap_or("root")
+}
+
 /// Client-side validation for one ad-hoc `user@host[:port]` target, mirroring
 /// the backend guard. Shared by the Hosts and Fleet Apply pages. `existing`
 /// holds already-added canonical targets.
 ///
 /// A target that is already in `saved` is refused as well, because one machine
 /// listed twice is scanned or hardened twice and inflates the host count.
-/// Another user or port on the same hostname is a different target.
+/// Another user or port on the same hostname is a different target. Users are
+/// compared as the row shows them, so typing what a row says is always refused.
 pub fn adhoc_target_error(
     target: &str,
     existing: &[String],
@@ -634,7 +641,11 @@ pub fn adhoc_target_error(
         return Some(format!("Invalid target '{target}': invalid hostname"));
     }
     let canonical = profile.target();
-    if let Some(host) = saved.iter().find(|h| h.target() == canonical) {
+    if let Some(host) = saved.iter().find(|h| {
+        h.hostname == profile.hostname
+            && h.port == profile.port
+            && shown_user(h) == shown_user(&profile)
+    }) {
         return Some(format!("'{canonical}' is already saved as '{}'", host.name));
     }
     if existing.contains(&canonical) {
