@@ -5217,7 +5217,7 @@ async fn every_ssh_finding_and_the_plugin_say_they_read_the_saved_config() {
 
 /// The compliant host with an emptied drop-in, its `stat` answering `times` and
 /// its systemctl answering `shown` for `sshd`. The drop-in is empty on purpose:
-/// it sets nothing, and emptying it is still a change sshd has to load.
+/// It sets nothing, and emptying it is still a change sshd has to load.
 fn host_with_file_times(times: &str, shown: &str) -> MockExecutor {
     host_with_dropin(
         &format!("Include /etc/ssh/sshd_config.d/*.conf\n{COMPLIANT_SSHD_CONFIG}"),
@@ -5266,7 +5266,7 @@ async fn completed_scan_findings(executor: MockExecutor) -> Vec<hardener_core::p
 const ACTIVE_SINCE_2000: &str = "ActiveState=active\nStateChangeTimestamp=@2000\n";
 
 /// A file edited after sshd last loaded its configuration is the case every
-/// other SSH check is blind to: the files pass and the daemon serves the old
+/// other SSH check is blind to: The files pass and the daemon serves the old
 /// ones. The finding names the newest file, not the main one.
 #[tokio::test]
 async fn a_config_file_newer_than_the_running_sshd_is_a_finding() {

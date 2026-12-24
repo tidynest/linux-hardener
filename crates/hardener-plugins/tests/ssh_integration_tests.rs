@@ -416,7 +416,7 @@ async fn remote_apply_then_rollback_restores_remote_file() {
 }
 
 /// The first global line in `config` setting `keyword`, as the algorithm names
-/// it lists. A plain line read, on purpose: the plugin's own resolver is part
+/// it lists. A plain line read, on purpose: The plugin's own resolver is part
 /// of what the test below checks. sshd prints one lower-case `keyword value`
 /// pair per line, so the same read serves `sshd -T`.
 fn algorithms_set(config: &str, keyword: &str) -> Vec<String> {
