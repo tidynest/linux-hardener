@@ -269,8 +269,8 @@ fn critical_paths_map_fedramp_moderate_controls() {
 /// This divergence is no longer reachable only by calling the decision
 /// functions directly. [`MockExecutor`] gained `with_metadata_error` and
 /// `with_path_exists`, which let its `path_exists` and `file_metadata`
-/// disagree the way `SshExecutor` genuinely can (`test -e` succeeding
-/// while `stat` fails for an unrelated reason), and
+/// disagree the way `SshExecutor` genuinely can (the `stat -L` existence
+/// probe succeeding while the metadata `stat` fails), and
 /// `permissions_mock_tests.rs` now reproduces exactly that divergence
 /// through the plugin's public `apply`:
 /// `apply_hardens_an_exact_directive_with_an_unverifiable_mode` and
