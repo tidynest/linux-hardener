@@ -7,7 +7,8 @@
 // Error mode: add ?error_mode=scan|apply|authCancel|checkpoint|export|exception|configPick|hostSave|all
 // to URL to trigger errors. Outcome shape: ?apply_mode=mixed,
 // ?rollback_mode=partial|reload_failed|error|cancelled|hold,
-// ?checkpoint_source=unreadable, ?fleet_scan=hold.
+// ?checkpoint_source=unreadable, ?fleet_scan=hold. Scan shape: ?skip_marker=1,
+// ?unchecked=1.
 // =============================================================================
 
 (function () {
@@ -130,6 +131,11 @@
   // dedicated scenario, so the default fixture every other test relies on
   // keeps its six scanned entries.
   const skipMarker = params.get('skip_marker') === '1';
+
+  // `?unchecked=1` gives a plain scan one check that only root can read, and
+  // a deep scan none. Without it no plain scan here leaves anything unchecked,
+  // so the "Verify with sudo" button never renders.
+  const uncheckedMode = params.get('unchecked') === '1';
 
   // ---- Mock Data ----
 
@@ -384,9 +390,9 @@
     ),
   }));
 
-  // Serves every scan command; `skip_marker` swaps PAM's scanned entry for
+  // Serves every plain scan command; `skip_marker` swaps PAM's scanned entry for
   // its marker, leaving the other five untouched.
-  const scanResults = skipMarker
+  let scanResults = skipMarker
     ? SCAN_RESULTS.map((entry) =>
         entry.scan_plugin_id === 'pam-hardening'
           ? {
@@ -401,6 +407,25 @@
           : entry,
       )
     : SCAN_RESULTS;
+  if (uncheckedMode) {
+    scanResults = scanResults.map((entry) =>
+      entry.scan_plugin_id === 'ssh-hardening'
+        ? {
+            ...entry,
+            scan_unchecked: [
+              {
+                unchecked_check_id: 'ssh-unchecked-001',
+                unchecked_title: 'SSH setting: MaxAuthTries',
+                unchecked_category: 'Authentication',
+                unchecked_reason: 'reading /etc/ssh/sshd_config requires root',
+                unchecked_blocker: 'Privilege',
+                unchecked_compliance: [],
+              },
+            ],
+          }
+        : entry,
+    );
+  }
 
   const APPLY_RESULTS = [
     {
@@ -891,6 +916,11 @@
       case 'run_scan':
         scanHasRun = true;
         return scanResults;
+
+      // Root reads everything, so nothing comes back unchecked.
+      case 'run_deep_scan':
+        scanHasRun = true;
+        return SCAN_RESULTS;
 
       case 'run_scan_filtered': {
         scanHasRun = true;

@@ -1,16 +1,36 @@
 //! Compliance tab content for the Analysis page.
 //!
 //! A framework chip picker over the ten supported frameworks, then one report
-//! section per generated framework: a score-band bar, a compact status-count
-//! row, and hairline control rows. A bottom-right Export/Generate footer stays
+//! section per generated framework the chips select: a score-band bar, a row of
+//! status counts that filter the controls, and hairline control rows. The chips
+//! also stage what Generate and Export ask for. A bottom-right Export/Generate footer stays
 //! visible so a report can be generated from the empty state. Presentation-only
 //! over the frozen report bindings.
 
 use crate::state::AppState;
 use crate::tauri_bindings::{invoke_export_report, invoke_generate_report};
+use crate::types::{ComplianceFramework, ComplianceReport, ControlStatus};
 use crate::utils::control_status_class;
 use crate::utils::{score_band, score_band_class};
 use leptos::prelude::*;
+
+/// Whether the chip picker's selected ids include `framework`.
+fn framework_is_selected(selected: &[String], framework: ComplianceFramework) -> bool {
+    selected.iter().any(|id| id == framework.id())
+}
+
+/// Whether a control row shows under `filter`. No filter shows every row.
+fn control_is_shown(filter: Option<&ControlStatus>, status: &ControlStatus) -> bool {
+    filter.is_none_or(|wanted| wanted == status)
+}
+
+/// The filter after pressing a count: pressing the active one clears it.
+fn pressed_filter(
+    current: Option<&ControlStatus>,
+    pressed: ControlStatus,
+) -> Option<ControlStatus> {
+    (current != Some(&pressed)).then_some(pressed)
+}
 
 /// Compliance tab: framework chip picker, per-framework reports, and a
 /// persistent Export/Generate footer.
@@ -20,7 +40,7 @@ pub fn ComplianceTab() -> impl IntoView {
 
     // The ten frameworks as (id, full name), from the shared enum so the
     // picker cannot drift when a framework is added.
-    let frameworks: Vec<(&'static str, &'static str)> = hardener_types::ComplianceFramework::ALL
+    let frameworks: Vec<(&'static str, &'static str)> = ComplianceFramework::ALL
         .iter()
         .map(|f| (f.id(), f.full_name()))
         .collect();
@@ -38,6 +58,18 @@ pub fn ComplianceTab() -> impl IntoView {
                 s.push(id);
             }
         });
+    };
+
+    // The generated reports the chips select. Filtering here is what lets a chip
+    // hide or show a report without generating it again.
+    let shown_reports = move || {
+        let ids = selected.get();
+        app_state
+            .compliance_reports
+            .get()
+            .into_iter()
+            .filter(|report| framework_is_selected(&ids, report.report_framework))
+            .collect::<Vec<_>>()
     };
 
     let on_generate = move |_| {
@@ -75,7 +107,14 @@ pub fn ComplianceTab() -> impl IntoView {
 
     view! {
         <div class="compliance-tab">
-            <div class="compliance-frameworks" role="group" aria-label="Compliance frameworks">
+            <p id="compliance-frameworks-label" class="compliance-frameworks-label">
+                "Frameworks to include"
+            </p>
+            <div
+                class="compliance-frameworks"
+                role="group"
+                aria-labelledby="compliance-frameworks-label"
+            >
                 {frameworks.into_iter().map(|(id, label)| {
                     let id_str = id.to_string();
                     let id_check = id_str.clone();
@@ -107,66 +146,28 @@ pub fn ComplianceTab() -> impl IntoView {
                     </div>
                 }
             >
-                {move || app_state.compliance_reports.get().into_iter().map(|report| {
-                    let name = report.report_framework.full_name();
-                    let summary = report.report_summary.clone();
-                    let score = summary.summary_score_percentage;
-                    let band_cls = score_band_class(score_band(score.round() as i32));
-                    let total = summary.summary_total_controls;
-                    let pass = summary.summary_passing;
-                    let fail = summary.summary_failing;
-                    let manual = summary.summary_manual_review;
-                    let na = summary.summary_not_applicable;
-                    let controls = report.report_controls.clone();
-                    view! {
-                        <section class=format!("compliance-report {band_cls}")>
-                            <div class="compliance-report-head">
-                                <h3 class="compliance-report-name">{name}</h3>
-                                <span class="compliance-report-assessed">
-                                    {format!("{total} controls assessed")}
-                                </span>
-                            </div>
-                            <div class="compliance-report-score">
-                                {format!("{:.0}", score)}
-                                <span class="compliance-report-max">"/100"</span>
-                            </div>
-                            <div class="score-bar">
-                                <div
-                                    class="score-bar-fill"
-                                    style=format!("width: {}%", score.clamp(0.0, 100.0))
-                                ></div>
-                            </div>
-                            <div class="compliance-counts">
-                                <span class="compliance-count">
-                                    <span class="count-num status-pass">{pass}</span>" Pass"
-                                </span>
-                                <span class="compliance-count">
-                                    <span class="count-num status-fail">{fail}</span>" Fail"
-                                </span>
-                                <span class="compliance-count">
-                                    <span class="count-num status-manual">{manual}</span>" Manual review"
-                                </span>
-                                <span class="compliance-count">
-                                    <span class="count-num status-na">{na}</span>" N/A"
-                                </span>
-                            </div>
-                            <ul class="compliance-controls-list">
-                                {controls.into_iter().map(|c| {
-                                    let sc = control_status_class(&c.control_status);
-                                    view! {
-                                        <li class="control-row">
-                                            <span class="control-id">{c.control_id}</span>
-                                            <span class="control-title">{c.control_title}</span>
-                                            <span class=format!("control-status {sc}")>
-                                                {c.control_status.to_string()}
-                                            </span>
-                                        </li>
-                                    }
-                                }).collect::<Vec<_>>()}
-                            </ul>
-                        </section>
+                <Show
+                    when=move || !shown_reports().is_empty()
+                    fallback=|| view! {
+                        <div class="empty-state">
+                            <p class="empty-state-title">"No report for the selected frameworks"</p>
+                            <p class="empty-state-hint">
+                                "Reports exist for other frameworks. Select one of those, or select at least one framework and generate a report."
+                            </p>
+                        </div>
                     }
-                }).collect::<Vec<_>>()}
+                >
+                    // Keyed, so a chip press leaves the filter of every report
+                    // that stays on screen alone. The timestamp is in the key
+                    // because a regenerated report must replace the old one.
+                    <For
+                        each=shown_reports
+                        key=|report| (report.report_framework, report.report_generated_at)
+                        let:report
+                    >
+                        <ReportSection report=report />
+                    </For>
+                </Show>
             </Show>
 
             <div class="compliance-actions">
@@ -200,5 +201,149 @@ pub fn ComplianceTab() -> impl IntoView {
                 </button>
             </div>
         </div>
+    }
+}
+
+/// One framework's report: score, status counts and control rows.
+///
+/// Each count is a toggle that narrows the rows to its status. The numbers
+/// always describe the whole report, so a filter never changes them.
+#[component]
+fn ReportSection(report: ComplianceReport) -> impl IntoView {
+    let name = report.report_framework.full_name();
+    let summary = report.report_summary;
+    let controls = report.report_controls;
+    let score = summary.summary_score_percentage;
+    let band_cls = score_band_class(score_band(score.round() as i32));
+    let total = summary.summary_total_controls;
+    let counts = [
+        (ControlStatus::Pass, summary.summary_passing, "Pass"),
+        (ControlStatus::Fail, summary.summary_failing, "Fail"),
+        (
+            ControlStatus::ManualReview,
+            summary.summary_manual_review,
+            "Manual review",
+        ),
+        (
+            ControlStatus::NotApplicable,
+            summary.summary_not_applicable,
+            "N/A",
+        ),
+    ];
+    let status_filter = RwSignal::new(None::<ControlStatus>);
+
+    view! {
+        <section class=format!("compliance-report {band_cls}")>
+            <div class="compliance-report-head">
+                <h3 class="compliance-report-name">{name}</h3>
+                <span class="compliance-report-assessed">
+                    {format!("{total} controls assessed")}
+                </span>
+            </div>
+            <div class="compliance-report-score">
+                {format!("{:.0}", score)}
+                <span class="compliance-report-max">"/100"</span>
+            </div>
+            <div class="score-bar">
+                <div
+                    class="score-bar-fill"
+                    style=format!("width: {}%", score.clamp(0.0, 100.0))
+                ></div>
+            </div>
+            <div
+                class="compliance-counts"
+                role="group"
+                aria-label=format!("Filter {name} controls by status")
+            >
+                {counts.into_iter().map(|(status, count, label)| {
+                    let num_cls = format!("count-num {}", control_status_class(&status));
+                    let has_none = count == 0;
+                    let pressed_status = status.clone();
+                    let is_pressed = Signal::derive(move || {
+                        status_filter.get().as_ref() == Some(&pressed_status)
+                    });
+                    view! {
+                        <button
+                            type="button"
+                            class="framework-chip compliance-count"
+                            class:selected=move || is_pressed.get()
+                            aria-pressed=move || is_pressed.get().to_string()
+                            disabled=has_none
+                            on:click=move |_| status_filter.update(|filter| {
+                                *filter = pressed_filter(filter.as_ref(), status.clone());
+                            })
+                        >
+                            <span class=num_cls>{count}</span>
+                            {format!(" {label}")}
+                        </button>
+                    }
+                }).collect::<Vec<_>>()}
+            </div>
+            <ul class="compliance-controls-list">
+                {move || {
+                    let filter = status_filter.get();
+                    controls
+                        .iter()
+                        .filter(|c| control_is_shown(filter.as_ref(), &c.control_status))
+                        .map(|c| {
+                            let sc = control_status_class(&c.control_status);
+                            view! {
+                                <li class="control-row">
+                                    <span class="control-id">{c.control_id.clone()}</span>
+                                    <span class="control-title">{c.control_title.clone()}</span>
+                                    <span class=format!("control-status {sc}")>
+                                        {c.control_status.to_string()}
+                                    </span>
+                                </li>
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                }}
+            </ul>
+        </section>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The chips hold ids and a report holds the enum, so the match has to go
+    /// through `id()`. PCI-DSS is the case where the id is not simply the
+    /// variant name in lower case.
+    #[test]
+    fn a_report_shows_only_while_its_framework_is_selected() {
+        let selected = ["cis".to_string(), "pci-dss".to_string()];
+        assert!(framework_is_selected(&selected, ComplianceFramework::CIS));
+        assert!(framework_is_selected(
+            &selected,
+            ComplianceFramework::PCIDSS
+        ));
+        assert!(!framework_is_selected(
+            &selected,
+            ComplianceFramework::HIPAA
+        ));
+        assert!(!framework_is_selected(&[], ComplianceFramework::CIS));
+    }
+
+    #[test]
+    fn a_filter_shows_only_controls_of_its_own_status() {
+        let filter = Some(&ControlStatus::Fail);
+        assert!(control_is_shown(filter, &ControlStatus::Fail));
+        assert!(!control_is_shown(filter, &ControlStatus::Pass));
+        assert!(!control_is_shown(filter, &ControlStatus::ManualReview));
+        assert!(control_is_shown(None, &ControlStatus::NotApplicable));
+    }
+
+    #[test]
+    fn pressing_the_active_count_clears_the_filter() {
+        let fail = pressed_filter(None, ControlStatus::Fail);
+        assert_eq!(fail, Some(ControlStatus::Fail));
+        assert_eq!(
+            pressed_filter(fail.as_ref(), ControlStatus::Pass),
+            Some(ControlStatus::Pass),
+            "another count switches the filter"
+        );
+        assert_eq!(pressed_filter(fail.as_ref(), ControlStatus::Fail), None);
     }
 }

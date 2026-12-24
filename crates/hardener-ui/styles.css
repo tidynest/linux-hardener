@@ -4648,6 +4648,13 @@ details[open] summary { border-bottom: 1px solid var(--border); }
    Analysis - Compliance tab (Phase 4b)
    ============================================================ */
 
+.compliance-frameworks-label {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .compliance-frameworks {
   display: flex;
   flex-wrap: wrap;
@@ -4672,6 +4679,13 @@ details[open] summary { border-bottom: 1px solid var(--border); }
   color: var(--text-primary);
   border-color: var(--color-accent);
   background: var(--color-accent-bg);
+}
+
+/* Only a status count of zero is ever disabled: there is no row to show. */
+.framework-chip:disabled {
+  color: var(--text-muted);
+  border-color: var(--border);
+  cursor: default;
 }
 
 .compliance-report + .compliance-report { margin-top: var(--space-lg); }
@@ -4723,13 +4737,17 @@ details[open] summary { border-bottom: 1px solid var(--border); }
 .compliance-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-lg);
+  gap: var(--space-sm);
   margin: var(--space-md) 0;
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
 }
 
 .count-num { font-weight: 700; margin-right: var(--space-xs); }
+
+/* A pressed count drops its status hue for the chip's own text colour. The
+   hues are tuned for bare surfaces and the pressed fill sits under them. The
+   weight says "pressed" without relying on colour. */
+.compliance-count.selected { font-weight: 600; }
+.compliance-count.selected .count-num { color: inherit; }
 
 .compliance-controls-list {
   list-style: none;

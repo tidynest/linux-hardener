@@ -1,11 +1,18 @@
 // =============================================================================
 // HARDENING TESTS - Configure (T-CONF-01..10) + History (T-HIST-01..06,
-// T-HIST-11..13) + Apply (T-APPLY-01..04) + Divergence (T-DIVG-01..05, of
+// T-HIST-11..16) + Apply (T-APPLY-01..04) + Divergence (T-DIVG-01..05, of
 // which T-DIVG-03 runs once per viewport width, so 5 ids over 6 tests)
 // =============================================================================
 
 const { test, expect } = require('@playwright/test');
-const { loadApp, runScan, runApply, runRollback, takeScreenshot } = require('./helpers');
+const {
+  loadApp,
+  runScan,
+  commandCount,
+  runApply,
+  runRollback,
+  takeScreenshot,
+} = require('./helpers');
 
 // ---------------------------------------------------------------------------
 // CONFIGURE SECTION
@@ -451,6 +458,28 @@ test.describe('History', () => {
 
     await page.getByText(/I understand this can affect/).click();
     await expect(apply).toBeEnabled();
+  });
+
+  // T-HIST-16: An apply refreshes the checkpoint list, clearing its result does not
+  //
+  // The final Refresh is what lets "did not reload" be asserted without a
+  // timed wait. Its call comes after any the Done press would have caused, so
+  // a reload on clearing makes the count 4 rather than 3.
+  test('T-HIST-16: an apply refreshes the checkpoints, Done does not', async ({ page }) => {
+    const checkpointCalls = () => commandCount(page, 'get_checkpoints');
+    await expect(rollbackButtons(page)).toHaveCount(3);
+    expect(await checkpointCalls()).toBe(1);
+
+    await runApply(page);
+    await expect(page.locator('.done-panel')).toBeVisible({ timeout: 15000 });
+    await expect.poll(checkpointCalls).toBe(2);
+
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(page.locator('.done-panel')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'History' }).click();
+    await page.getByRole('button', { name: /Refresh/i }).click();
+    await expect.poll(checkpointCalls).toBe(3);
+    await expect(rollbackButtons(page)).toHaveCount(3);
   });
 });
 

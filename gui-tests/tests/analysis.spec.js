@@ -1,10 +1,10 @@
 // =============================================================================
-// ANALYSIS TESTS - Findings (T-FIND-01..12) + Compliance (T-COMP-01..08)
+// ANALYSIS TESTS - Findings (T-FIND-01..18) + Compliance (T-COMP-01..12)
 // + Exceptions (T-EXC-01..05)
 // =============================================================================
 
 const { test, expect } = require('@playwright/test');
-const { loadApp, runScan } = require('./helpers');
+const { loadApp, runScan, commandCount } = require('./helpers');
 
 // ---------------------------------------------------------------------------
 // FINDINGS TAB
@@ -334,7 +334,7 @@ test.describe('Findings', () => {
 const compliancePanel = (page) => page.getByRole('tabpanel', { name: 'Compliance' });
 
 const frameworkToggles = (page) =>
-  page.getByRole('group', { name: 'Compliance frameworks' }).getByRole('button');
+  page.getByRole('group', { name: 'Frameworks to include' }).getByRole('button');
 
 const setAllFrameworks = async (page, pressed) => {
   const toggles = frameworkToggles(page);
@@ -348,6 +348,15 @@ const setAllFrameworks = async (page, pressed) => {
 const selectAllFrameworks = (page) => setAllFrameworks(page, true);
 const deselectAllFrameworks = (page) => setAllFrameworks(page, false);
 
+const frameworkToggle = (page, name) =>
+  page.getByRole('group', { name: 'Frameworks to include' }).getByRole('button', { name });
+
+// One report's section, found by the heading that names its framework.
+const reportSection = (page, name) =>
+  compliancePanel(page).locator('.compliance-report', {
+    has: page.getByRole('heading', { name, level: 3 }),
+  });
+
 test.describe('Compliance', () => {
   test.beforeEach(async ({ page }) => {
     await loadApp(page, '/analysis');
@@ -356,7 +365,7 @@ test.describe('Compliance', () => {
 
   // T-COMP-01: Tab switch shows compliance content
   test('T-COMP-01: compliance tab shows framework selection', async ({ page }) => {
-    await expect(page.getByRole('group', { name: 'Compliance frameworks' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Frameworks to include' })).toBeVisible();
   });
 
   // T-COMP-02: Every supported framework is offered
@@ -443,6 +452,78 @@ test.describe('Compliance', () => {
     await expect(btn).not.toHaveText(/Generating/i, { timeout: 10000 });
     await expect(compliancePanel(page).getByRole('heading', { level: 3 })).toHaveCount(10);
   });
+
+  // T-COMP-09: A status count filters the control rows of its own report
+  //
+  // The mock's CIS report lists three controls, one each of pass, fail and
+  // manual review, so a filter that did nothing leaves three rows. The count
+  // itself reads 5, not 1, and must go on reading 5: it describes the report,
+  // not the rows on screen.
+  test('T-COMP-09: a status count filters the controls and a second press clears it', async ({ page }) => {
+    await page.getByRole('button', { name: /Generate Report/i }).click();
+    const report = reportSection(page, 'CIS Benchmark');
+    const rows = report.locator('.control-row');
+    await expect(rows).toHaveCount(3);
+
+    const fail = report.getByRole('button', { name: '5 Fail' });
+    await expect(fail).toHaveAttribute('aria-pressed', 'false');
+    await fail.click();
+    await expect(fail).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.locator('.control-status')).toHaveText('Fail');
+    await expect(report.getByRole('button', { name: '33 Pass' })).toBeVisible();
+
+    await fail.click();
+    await expect(fail).toHaveAttribute('aria-pressed', 'false');
+    await expect(rows).toHaveCount(3);
+  });
+
+  // T-COMP-10: A count of zero offers no filter
+  test('T-COMP-10: a status count of zero is disabled', async ({ page }) => {
+    await page.getByRole('button', { name: /Generate Report/i }).click();
+    const report = reportSection(page, 'CIS Benchmark');
+    await expect(report.getByRole('button', { name: '0 N/A' })).toBeDisabled();
+    await expect(report.getByRole('button', { name: '5 Fail' })).toBeEnabled();
+  });
+
+  // T-COMP-11: The chips filter the reports that exist, without a new run
+  //
+  // A scan generates all ten reports while only CIS is selected, which is
+  // where the chips and the list used to disagree. The command count is what
+  // separates filtering from regenerating: both end with the right reports.
+  test('T-COMP-11: the framework chips filter the shown reports', async ({ page }) => {
+    await runScan(page);
+    const headings = compliancePanel(page).getByRole('heading', { level: 3 });
+    await expect(headings).toHaveCount(1);
+    await expect(headings).toHaveText('CIS Benchmark');
+
+    const before = await commandCount(page, 'generate_compliance_report');
+    await selectAllFrameworks(page);
+    await expect(headings).toHaveCount(10);
+
+    await deselectAllFrameworks(page);
+    await expect(headings).toHaveCount(0);
+    const emptyTitle = compliancePanel(page).locator('.empty-state-title');
+    await expect(emptyTitle).toHaveText('No report for the selected frameworks');
+    // Generate is disabled while nothing is selected, so the hint has to name
+    // the selection step first.
+    await expect(compliancePanel(page).getByRole('button', { name: 'Generate Report' })).toBeDisabled();
+    await expect(compliancePanel(page).locator('.empty-state-hint'))
+      .toContainText('select at least one framework and generate a report');
+    expect(await commandCount(page, 'generate_compliance_report')).toBe(before);
+  });
+
+  // T-COMP-12: A filter belongs to one report and outlives a chip press
+  test('T-COMP-12: a status filter stays on its own report', async ({ page }) => {
+    await runScan(page);
+    const cis = reportSection(page, 'CIS Benchmark');
+    await cis.getByRole('button', { name: '5 Fail' }).click();
+    await expect(cis.locator('.control-row')).toHaveCount(1);
+
+    await frameworkToggle(page, /STIG/).click();
+    await expect(reportSection(page, /STIG/).locator('.control-row')).toHaveCount(3);
+    await expect(cis.locator('.control-row')).toHaveCount(1);
+  });
 });
 
   // T-FIND-15: A config-skipped plugin is named with its remedy, apart from
@@ -493,3 +574,51 @@ test.describe('Compliance', () => {
     await sshRow.locator('.finding-row-head').click();
     await expect(sshRow.locator('.finding-source-note')).toContainText('reloaded or restarted');
   });
+
+  // T-FIND-17: The scan history reloads itself when a scan ends
+  //
+  // Two readers share `get_scan_history`: the "last scanned" stamp in `App`
+  // and the Scan History tab. Each asks once on load and once after a scan, so
+  // the count goes 2, then 4. The stamp alone would reach only 3, and a tab
+  // that loaded twice on mount would start at 3.
+  test('T-FIND-17: a finished scan refreshes the scan history', async ({ page }) => {
+    await loadApp(page, '/analysis');
+    const historyCalls = () => commandCount(page, 'get_scan_history');
+    await expect.poll(historyCalls).toBe(2);
+    await expect(page.locator('.header-subtitle')).toHaveText(/^Last scanned \S/);
+
+    await runScan(page);
+    await expect.poll(historyCalls).toBe(4);
+  });
+
+  // T-FIND-18: The privileged run says it changes nothing, and neither kind of
+  // scan can start while the other runs
+  //
+  // A plain scan started during a privileged one used to finish second and
+  // overwrite its results. `__mockLatency` holds each scan open long enough to
+  // look at the other button. Both buttons keep their resting names while the
+  // other scan runs, so each can be found by name. Once for each of the two
+  // places the offer renders.
+  for (const [label, path] of [['analysis', '/analysis'], ['dashboard', '/']]) {
+    test(`T-FIND-18-${label}: verifying with sudo and scanning lock each other out`, async ({ page }) => {
+      await loadApp(page, path, 'unchecked=1');
+      await runScan(page);
+      await page.evaluate(() => {
+        window.__mockLatency = { run_scan: 2000, run_deep_scan: 2000 };
+      });
+      const verify = page.getByRole('button', { name: 'Verify with sudo' });
+      const scan = page.getByRole('button', { name: 'Run Security Scan' });
+      await expect(verify).toBeEnabled();
+      await expect(page.getByText('changes nothing')).toBeVisible();
+
+      await scan.click();
+      await expect(verify).toBeDisabled();
+      await expect(scan).toBeEnabled({ timeout: 10000 });
+
+      await verify.click();
+      await expect(scan).toBeDisabled();
+      await expect(scan).toBeEnabled({ timeout: 10000 });
+      // The privileged result left nothing unverified, so the offer is gone.
+      await expect(verify).toHaveCount(0);
+    });
+  }
