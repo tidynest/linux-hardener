@@ -2,7 +2,7 @@
 //!
 //! Displays apply results and checkpoint management.
 
-use crate::components::{ConfirmDeleteButton, CopyButton, RollbackModal};
+use crate::components::{ConfirmDeleteButton, CopyButton, LoadError, RollbackModal};
 use crate::state::AppState;
 use crate::tauri_bindings::{
     invoke_create_checkpoint, invoke_delete_checkpoint, invoke_get_checkpoint_detail,
@@ -20,6 +20,7 @@ pub fn HistorySection() -> impl IntoView {
     // Local checkpoint state
     let checkpoints = RwSignal::new(Vec::<CheckpointInfo>::new());
     let is_loading = RwSignal::new(false);
+    let load_error = RwSignal::new(None::<String>);
     // Whether the root-owned system database was skipped. Rendered as a note
     // under the guidance bar; without it an incomplete list reads as complete.
     let system_unreadable = RwSignal::new(false);
@@ -47,16 +48,17 @@ pub fn HistorySection() -> impl IntoView {
             is_loading.set(true);
             match invoke_get_checkpoints().await {
                 Ok(list) => {
+                    load_error.set(None);
                     checkpoints.set(list.checkpoints);
                     system_unreadable.set(list.system_unreadable);
                     other_host_count.set(list.other_host_count);
                 }
-                Err(e) => {
-                    web_sys::console::error_1(&format!("Failed to load checkpoints: {}", e).into());
-                    app_state
-                        .error_message
-                        .set(Some(format!("Failed to load checkpoints: {}", e)));
-                }
+                // With nothing listed the reason takes the list's place. A
+                // failed refresh keeps the old list, so it goes in the banner.
+                Err(e) if checkpoints.with_untracked(Vec::is_empty) => load_error.set(Some(e)),
+                Err(e) => app_state
+                    .error_message
+                    .set(Some(format!("Failed to load checkpoints: {e}"))),
             }
             is_loading.set(false);
         });
@@ -239,6 +241,14 @@ pub fn HistorySection() -> impl IntoView {
                             <div class="empty-state">
                                 <p class="empty-state-title">"Loading checkpoints..."</p>
                             </div>
+                        }.into_any()
+                    } else if let Some(reason) = load_error.get() {
+                        view! {
+                            <LoadError
+                                title="Could not load the checkpoints"
+                                reason=reason
+                                on_retry=move |()| load_checkpoints()
+                            />
                         }.into_any()
                     } else {
                         view! {

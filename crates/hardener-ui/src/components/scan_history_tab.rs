@@ -5,6 +5,7 @@
 //! and switches to the Findings tab. Completed sessions read
 //! neutral; a failed session is red with Load disabled.
 
+use crate::components::LoadError;
 use crate::state::AppState;
 use crate::tauri_bindings::{invoke_get_scan_history, invoke_get_scan_session};
 use crate::types::ScanSessionInfo;
@@ -27,15 +28,22 @@ pub fn ScanHistoryTab(active_tab: RwSignal<usize>) -> impl IntoView {
     let app_state = expect_context::<AppState>();
     let sessions = RwSignal::new(Vec::<ScanSessionInfo>::new());
     let is_loading = RwSignal::new(false);
+    let load_error = RwSignal::new(None::<String>);
 
     let load_history = move || {
         is_loading.set(true);
         leptos::task::spawn_local(async move {
             match invoke_get_scan_history(Some(20)).await {
-                Ok(history) => sessions.set(history),
-                Err(e) => {
-                    web_sys::console::error_1(&format!("Failed to load scan history: {e}").into())
+                Ok(history) => {
+                    load_error.set(None);
+                    sessions.set(history);
                 }
+                // With nothing listed the reason takes the list's place. A
+                // failed refresh keeps the old list, so it goes in the banner.
+                Err(e) if sessions.with_untracked(Vec::is_empty) => load_error.set(Some(e)),
+                Err(e) => app_state
+                    .error_message
+                    .set(Some(format!("Failed to load scan history: {e}"))),
             }
             is_loading.set(false);
         });
@@ -96,6 +104,14 @@ pub fn ScanHistoryTab(active_tab: RwSignal<usize>) -> impl IntoView {
                             <div class="empty-state">
                                 <p class="empty-state-title">"Loading scan history..."</p>
                             </div>
+                        }.into_any()
+                    } else if let Some(reason) = load_error.get() {
+                        view! {
+                            <LoadError
+                                title="Could not load the scan history"
+                                reason=reason
+                                on_retry=move |()| load_history()
+                            />
                         }.into_any()
                     } else {
                         view! {

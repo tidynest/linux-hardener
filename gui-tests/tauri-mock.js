@@ -4,7 +4,7 @@
 // Injected before WASM loads to simulate window.__TAURI__.core.invoke().
 // Field names match Rust struct definitions exactly (serde snake_case).
 //
-// Error mode: Add ?error_mode=scan|apply|authCancel|checkpoint|export|exception|configPick|hostSave|all
+// Error mode: Add ?error_mode=scan|apply|authCancel|export|exception|configPick|hostSave|all
 // to URL to trigger errors. Outcome shape: ?apply_mode=mixed,
 // ?rollback_mode=partial|reload_failed|error|cancelled|hold,
 // ?checkpoint_source=unreadable, ?fleet_scan=hold. Scan shape: ?skip_marker=1,
@@ -75,7 +75,6 @@
     if (errorMode === 'authCancel' && (cmd === 'run_apply' || cmd === 'run_apply_dry_run')) {
       return true;
     }
-    if (errorMode === 'checkpoint' && cmd === 'get_checkpoints') return true;
     // `export` fails only the export itself, deliberately narrower than `all`.
     // `.status-error` renders the rejection message, and it is one of the two
     // translucent-fill badges that carry real text, so `contrast.spec.js`
@@ -895,6 +894,12 @@
     const extra = (window.__mockLatency || {})[cmd];
     if (extra) await new Promise((r) => setTimeout(r, extra));
 
+    // One command's failure, set and cleared by a test through addInitScript or
+    // evaluate. Unlike `error_mode` it can stop, which is what a test of a
+    // retry needs.
+    const failure = (window.__mockFailures || {})[cmd];
+    if (failure) throw failure;
+
     if (shouldError(cmd)) {
       switch (cmd) {
         case 'run_scan':
@@ -904,8 +909,6 @@
           throw errorMode === 'authCancel'
             ? 'Authentication cancelled. Root privileges are required for this operation.'
             : 'Authentication required: pkexec agent not available';
-        case 'get_checkpoints':
-          throw 'Failed to load checkpoints: database locked';
         default:
           throw `Mock error for command: ${cmd}`;
       }

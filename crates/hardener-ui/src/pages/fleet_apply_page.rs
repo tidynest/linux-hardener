@@ -22,7 +22,7 @@ fn selection_key(
 }
 
 use crate::components::{
-    AdhocHostInput, FleetOutcomeRow, Modal, SegmentedControl, plugin_display_name,
+    AdhocHostInput, FleetOutcomeRow, LoadError, Modal, SegmentedControl, plugin_display_name,
 };
 use crate::tauri_bindings::{
     invoke_fleet_apply, invoke_fleet_rollback, invoke_list_plugins, invoke_list_remote_hosts,
@@ -68,11 +68,18 @@ pub fn FleetApplyPage() -> impl IntoView {
     let confirm_open = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
 
+    let hosts_error = RwSignal::new(None::<String>);
+    let load_hosts = move || {
+        hosts_error.set(None);
+        leptos::task::spawn_local(async move {
+            match invoke_list_remote_hosts().await {
+                Ok(l) => hosts.set(l),
+                Err(e) => hosts_error.set(Some(e)),
+            }
+        });
+    };
+    load_hosts();
     leptos::task::spawn_local(async move {
-        match invoke_list_remote_hosts().await {
-            Ok(l) => hosts.set(l),
-            Err(e) => error.set(Some(e)),
-        }
         match invoke_list_plugins().await {
             Ok(l) => plugins.set(l),
             Err(e) => error.set(Some(e)),
@@ -91,8 +98,6 @@ pub fn FleetApplyPage() -> impl IntoView {
     let invalidate = move || previewed_key.set(None);
 
     let host_count = move || sel_hosts.get().len() + adhoc.get().len();
-    // The areas are sent for a rollback too, though that mode hides the picker,
-    // so the ticket names a narrowed scope in both modes.
     let selection_scope = move || {
         let areas = match sel_plugins.get().len() {
             0 => "all areas".to_string(),
@@ -212,6 +217,16 @@ pub fn FleetApplyPage() -> impl IntoView {
                     <fieldset class="pick-set">
                         <legend>"Hosts"</legend>
                         {move || {
+                            if let Some(reason) = hosts_error.get() {
+                                return view! {
+                                    <LoadError
+                                        title="Could not load the hosts"
+                                        reason=reason
+                                        on_retry=move |()| load_hosts()
+                                    />
+                                }
+                                .into_any();
+                            }
                             let list = hosts.get();
                             if list.is_empty() {
                                 return view! {
@@ -256,10 +271,16 @@ pub fn FleetApplyPage() -> impl IntoView {
                         on_change=Callback::new(move |_| invalidate())
                     />
 
-                    <Show when=move || mode.get() == "apply">
+                    // Shown in both modes, because both send the selection.
                         <fieldset class="pick-set">
                             <legend>"Areas"</legend>
-                            <p class="pick-hint">"Leave all unchecked to apply every area"</p>
+                            <p class="pick-hint">
+                                {move || if mode.get() == "apply" {
+                                    "Leave all unchecked to apply every area"
+                                } else {
+                                    "Leave all unchecked to roll back every area"
+                                }}
+                            </p>
                             <div class="pick-grid pick-grid-areas">
                                 {move || {
                                     // Sorted by the name shown, not by the id sent. The
@@ -297,7 +318,6 @@ pub fn FleetApplyPage() -> impl IntoView {
                                 }}
                             </div>
                         </fieldset>
-                    </Show>
                 </div>
 
                 // The run ticket: the armed selection beside the one button that

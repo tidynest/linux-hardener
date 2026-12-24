@@ -1,9 +1,9 @@
 // =============================================================================
-// ERROR HANDLING TESTS (T-ERR-01..04)
+// ERROR HANDLING TESTS (T-ERR-01..06)
 // =============================================================================
 
 const { test, expect } = require('@playwright/test');
-const { loadApp } = require('./helpers');
+const { loadApp, expectLoadErrorAndRetry } = require('./helpers');
 
 test.describe('Error Handling', () => {
   // T-ERR-01: Scan error shows error banner
@@ -32,14 +32,20 @@ test.describe('Error Handling', () => {
     await expect(banner).toContainText(/Authentication|failed/i);
   });
 
-  // T-ERR-03: Checkpoint load error shows error banner
-  test('T-ERR-03: checkpoint error shows error banner', async ({ page }) => {
-    await loadApp(page, '/hardening', 'error_mode=checkpoint');
+  // T-ERR-03: A refresh that fails keeps the list and shows the banner
+  test('T-ERR-03: a failed checkpoint refresh shows error banner', async ({ page }) => {
+    await loadApp(page, '/hardening');
     await page.getByRole('tab', { name: 'History' }).click();
-    // Checkpoint loading should fail
+    const checkpoint = page.locator('.timeline-node').first();
+    await expect(checkpoint).toBeVisible();
+    await page.evaluate(() => {
+      window.__mockFailures = { get_checkpoints: 'database locked' };
+    });
+    await page.getByRole('button', { name: 'Refresh' }).click();
     const banner = page.locator('.error-banner');
     await expect(banner).toBeVisible({ timeout: 10000 });
-    await expect(banner).toContainText(/database|locked|failed/i);
+    await expect(banner).toContainText('database locked');
+    await expect(checkpoint).toBeVisible();
   });
 
   // T-ERR-04: Dismiss error banner
@@ -55,5 +61,29 @@ test.describe('Error Handling', () => {
     await expect(banner).toBeVisible({ timeout: 10000 });
     await page.getByRole('button', { name: 'Dismiss error' }).click();
     await expect(banner).not.toBeVisible();
+  });
+
+  // T-ERR-05: Checkpoints that could not be read are not reported as none
+  test('T-ERR-05: a failed checkpoint list says so and can be retried', async ({ page }) => {
+    await expectLoadErrorAndRetry(page, {
+      path: '/hardening',
+      command: 'get_checkpoints',
+      title: 'Could not load the checkpoints',
+      empty: 'No checkpoints yet',
+      open: () => page.getByRole('tab', { name: 'History' }).click(),
+    });
+    await expect(page.locator('.timeline-node').first()).toBeVisible();
+  });
+
+  // T-ERR-06: Nor is the scan history
+  test('T-ERR-06: a failed scan history says so and can be retried', async ({ page }) => {
+    await expectLoadErrorAndRetry(page, {
+      path: '/analysis',
+      command: 'get_scan_history',
+      title: 'Could not load the scan history',
+      empty: 'No scan history yet',
+      open: () => page.getByRole('tab', { name: 'Scan History' }).click(),
+    });
+    await expect(page.locator('.timeline-node').first()).toBeVisible();
   });
 });

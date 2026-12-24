@@ -3,7 +3,7 @@
 //! and the single save handler; the two sections are presentational over the
 //! bundle.
 
-use crate::components::{NotificationSection, ScheduleSection};
+use crate::components::{LoadError, NotificationSection, ScheduleSection};
 use crate::state::{AppState, SchedulerForm};
 use crate::tauri_bindings;
 use crate::utils::{SCHEDULE_PRESETS, effective_schedule_cron, preset_label_for_cron};
@@ -16,14 +16,17 @@ pub fn SchedulerPage() -> impl IntoView {
     let save_status = RwSignal::new(None::<(bool, String)>);
 
     // Load config on mount.
-    leptos::task::spawn_local(async move {
-        match tauri_bindings::invoke_get_scheduler_config().await {
-            Ok(config) => app_state.scheduler_config.set(Some(config)),
-            Err(e) => {
-                web_sys::console::warn_1(&format!("Failed to load scheduler config: {e}").into());
+    let load_error = RwSignal::new(None::<String>);
+    let load_config = move || {
+        load_error.set(None);
+        leptos::task::spawn_local(async move {
+            match tauri_bindings::invoke_get_scheduler_config().await {
+                Ok(config) => app_state.scheduler_config.set(Some(config)),
+                Err(e) => load_error.set(Some(e)),
             }
-        }
-    });
+        });
+    };
+    load_config();
 
     // The sole sync Effect: populate the whole bundle from the loaded config,
     // ONCE, and record that it has happened so the form below can wait for it.
@@ -140,12 +143,21 @@ pub fn SchedulerPage() -> impl IntoView {
             // identifies itself; what waits is only what the load owns.
             <Show
                 when=move || hydrated.get()
-                fallback=|| {
-                    view! {
+                fallback=move || match load_error.get() {
+                    Some(reason) => view! {
+                        <LoadError
+                            title="Could not load the schedule"
+                            reason=reason
+                            on_retry=move |()| load_config()
+                        />
+                    }
+                    .into_any(),
+                    None => view! {
                         <p class="scheduler-loading" role="status" aria-live="polite">
                             "Loading configuration..."
                         </p>
                     }
+                    .into_any(),
                 }
             >
                 <section class="scheduler-block">

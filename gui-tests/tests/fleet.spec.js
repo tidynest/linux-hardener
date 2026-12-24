@@ -14,7 +14,7 @@
 // "Not scanned yet", and scanning one leaves one.
 
 const { test, expect } = require('@playwright/test');
-const { loadApp } = require('./helpers');
+const { loadApp, expectLoadErrorAndRetry } = require('./helpers');
 
 const selectHost = (page, name) => page.getByRole('checkbox', { name: `Select ${name}` });
 const scanButton = (page) => page.getByRole('button', { name: /Scan Selected/i });
@@ -320,5 +320,42 @@ test.describe('Fleet Scan', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText(/could not be reloaded: .*config unreadable/)).toBeVisible();
     await expect(selectHost(page, 'web-01')).toBeVisible();
+  });
+
+  // T-FLEET-15: A host that failed can still be opened, fixed and deleted
+  test('T-FLEET-15: a failed host opens and offers its actions', async ({ page }) => {
+    await selectHost(page, 'db-01').check();
+    await page.getByRole('button', { name: /Scan Selected/i }).click();
+    await expect(page.locator('.host-row-failed')).toBeVisible();
+
+    const expander = expandHost(page, 'db-01');
+    await expander.click();
+    await expect(expander).toHaveAttribute('aria-expanded', 'true');
+    for (const action of ['Connect', 'Edit', 'Delete']) {
+      await expect(button(page, action)).toBeVisible();
+    }
+  });
+
+  // T-FLEET-16: Hosts that could not be read are not reported as none
+  test('T-FLEET-16: a failed host list says so and can be retried', async ({ page }) => {
+    await expectLoadErrorAndRetry(page, {
+      path: '/fleet',
+      command: 'list_remote_hosts',
+      title: 'Could not load the hosts',
+      empty: 'No hosts yet',
+    });
+    await expect(selectHost(page, 'web-01')).toBeVisible();
+  });
+
+  // T-FLEET-17: Nor is one host's history
+  test('T-FLEET-17: a failed host history says so and can be retried', async ({ page }) => {
+    await expectLoadErrorAndRetry(page, {
+      path: '/fleet',
+      command: 'get_host_history',
+      title: 'Could not load the scan history',
+      empty: /No persisted history/,
+      open: () => expandHost(page, 'web-01').click(),
+    });
+    await expect(page.locator('.host-session-total').first()).toBeVisible();
   });
 });

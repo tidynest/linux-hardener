@@ -1,10 +1,10 @@
 // =============================================================================
-// SCHEDULER TESTS (T-SCHED-01..10) - Linux Hardener GUI Tests
+// SCHEDULER TESTS (T-SCHED-01..11) - Linux Hardener GUI Tests
 // =============================================================================
 // Scheduled-scan config, notification config, save, and test-notification.
 
 const { test, expect } = require('@playwright/test');
-const { loadApp } = require('./helpers');
+const { loadApp, expectLoadErrorAndRetry } = require('./helpers');
 
 test.describe('Scheduler', () => {
   test.beforeEach(async ({ page }) => {
@@ -188,5 +188,17 @@ test.describe('Scheduler', () => {
 
     await page.getByText('Enable scheduled scanning').click();
     await expect(toggle).toBeChecked();
+  });
+
+  // T-SCHED-11: A configuration that could not be read does not load for ever
+  test('T-SCHED-11: a failed load says so and can be retried', async ({ page }) => {
+    await expectLoadErrorAndRetry(page, {
+      path: '/scheduler',
+      command: 'get_scheduler_config',
+      title: 'Could not load the schedule',
+      empty: /Loading configuration/,
+    });
+    await expect(page.getByLabel('When to scan')).toHaveValue('Daily at 02:00 UTC');
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   });
 });

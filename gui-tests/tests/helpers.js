@@ -60,6 +60,26 @@ async function commandCount(page, command) {
 }
 
 /**
+ * Load a page while one command fails, check that the page says so instead of
+ * claiming to be empty, then let the command succeed and press Try again.
+ */
+async function expectLoadErrorAndRetry(page, { path, command, title, empty, open }) {
+  await page.addInitScript((name) => {
+    window.__mockFailures = { [name]: 'database locked' };
+  }, command);
+  await loadApp(page, path);
+  if (open) await open();
+  const problem = page.getByRole('alert').filter({ hasText: title });
+  await expect(problem).toContainText('database locked');
+  await expect(page.getByText(empty)).toHaveCount(0);
+  await page.evaluate(() => {
+    window.__mockFailures = {};
+  });
+  await problem.getByRole('button', { name: 'Try again' }).click();
+  await expect(problem).toHaveCount(0);
+}
+
+/**
  * Switch to a named theme via the theme dropdown.
  */
 async function selectTheme(page, themeValue) {
@@ -137,6 +157,7 @@ async function runRollback(page) {
 module.exports = {
   waitForApp,
   loadApp,
+  expectLoadErrorAndRetry,
   runScan,
   commandCount,
   runApply,

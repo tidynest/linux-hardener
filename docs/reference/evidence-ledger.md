@@ -50,7 +50,7 @@ do not all pass while the counts wait for a run.
 | Test binaries reporting a result | `cargo test --workspace` piped through `grep -c "^test result:"` | 67 |
 | Documentation and naming validators | `python3 scripts/validate/validate_all.py` | All 30 validations passed |
 | Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 3043 |
-| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 3043 across 377 files |
+| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 3043 across 378 files |
 
 Three of these rows are re-derived from the tree on every `validate_all.py` run
 by `scripts/validate/validate_test_counts.py`: the annotation count, the

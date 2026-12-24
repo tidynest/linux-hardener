@@ -1,11 +1,11 @@
 // =============================================================================
-// FLEET APPLY TESTS (T-FAPPLY-01..09) - Linux Hardener GUI Tests
+// FLEET APPLY TESTS (T-FAPPLY-01..11) - Linux Hardener GUI Tests
 // =============================================================================
 // Mutating fleet page. Execute is gated behind a mandatory dry-run for the EXACT
 // current selection plus a confirm modal; any selection change re-arms the gate.
 
 const { test, expect } = require('@playwright/test');
-const { loadApp } = require('./helpers');
+const { loadApp, expectLoadErrorAndRetry } = require('./helpers');
 
 // Hosts are checkboxes named "<host> (<address>)" inside a group of their own,
 // which is what separates them from the plugin selector; `.fleet-host-select`
@@ -127,5 +127,44 @@ test.describe('Fleet Apply', () => {
     // Roll back previews in its own terms: checkpoints to restore, not changes
     // to make.
     await expect(page.getByText(/would restore/)).toBeVisible();
+  });
+
+  // T-FAPPLY-10: The areas a rollback will use are on screen
+  //
+  // The picker used to hide in this mode while its selection was still sent,
+  // so areas ticked for an apply narrowed the rollback out of sight.
+  test('T-FAPPLY-10: roll back shows and sends the chosen areas', async ({ page }) => {
+    await page.evaluate(() => {
+      const { core } = window.__TAURI__;
+      const invoke = core.invoke;
+      core.invoke = (cmd, args) => {
+        // The bindings send their arguments as a Map, which Tauri accepts.
+        if (cmd === 'run_fleet_rollback') window.sentPlugins = args.get('plugins');
+        return invoke(cmd, args);
+      };
+    });
+    const areas = page.getByRole('group', { name: 'Areas', exact: true });
+    await areas.getByRole('checkbox', { name: 'Firewall' }).check();
+    await page.getByRole('radio', { name: 'Roll back' }).check();
+
+    await expect(areas.getByRole('checkbox', { name: 'Firewall' })).toBeChecked();
+    await expect(areas).toContainText('Leave all unchecked to roll back every area');
+
+    await areas.getByRole('checkbox', { name: 'Firewall' }).uncheck();
+    await areas.getByRole('checkbox', { name: 'SSH Hardening' }).check();
+    await host(page, 'web-01').check();
+    await dryRun(page);
+    expect(await page.evaluate(() => window.sentPlugins)).toEqual(['ssh-hardening']);
+  });
+
+  // T-FAPPLY-11: Hosts that could not be read are not reported as none
+  test('T-FAPPLY-11: a failed host list says so and can be retried', async ({ page }) => {
+    await expectLoadErrorAndRetry(page, {
+      path: '/fleet-apply',
+      command: 'list_remote_hosts',
+      title: 'Could not load the hosts',
+      empty: /No saved hosts/,
+    });
+    await expect(host(page, 'web-01')).toBeVisible();
   });
 });

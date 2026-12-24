@@ -753,7 +753,7 @@ pointed somewhere other than its cause:
 - **Browser**: System Chromium auto-detected per distribution (no bundled browser)
 - **Test Runner**: Playwright (npm) with `gui-tests/playwright.config.js`
 
-### Spec Inventory (13 Specs, 213 Tests)
+### Spec Inventory (13 Specs, 222 Tests)
 
 Counted off `npx playwright test --list` on 2026-08-21, and confirmed by the
 second 2026-08-27 sweep, which executed all 171. The three added that day,
@@ -764,21 +764,22 @@ reach only the browser console. The twelfth spec, added 2026-09-01, is
 the divergence section T-DIVG already covered); the nine first ran on
 2026-09-02 and passed on all seven on 2026-12-20.
 The thirteenth, `modal.spec.js`, came on 2026-12-24.
-**164 `test()` call sites produce 213 cases**, because four sites are
+**173 `test()` call sites produce 222 cases**, because four sites are
 parameterised and
 generate their cases at collection time: `themes.spec.js:200` produces 42
 screenshots (6 states x 7 themes), `contrast.spec.js:743` produces one case per
 theme, `hardening.spec.js:702` produces one per viewport width, and `T-FIND-18`
 in `analysis.spec.js` runs on two pages. Reading the
 runner rather than grepping the sources is therefore deliberate: a count of
-`test(` calls is 164 and understates the suite by 49.
+`test(` calls is 173 and understates the suite by 49.
 
 This is a **collection** count, worked out from the spec files by
 `validate_cross_document_facts.py`. The v1.11.1 release run of 2026-12-20
-executed 187 of the 213 on all seven. The other 26 came after it and have not run
-in the container suite: `T-FIND-16` to `T-FIND-19`, `T-COMP-09` to `T-COMP-12`,
-`T-DASH-13`, `T-FLEET-12` to `T-FLEET-14`, `T-HIST-16`, `T-APPLY-05`,
-`T-SCHED-09`, `T-SCHED-10` and all of `modal.spec.js`. Only `T-FIND-16` has run at
+executed 187 of the 222 on all seven. The other 35 came after it and have not run
+in the container suite: `T-FIND-16` to `T-FIND-20`, `T-COMP-09` to `T-COMP-12`,
+`T-DASH-13`, `T-FLEET-12` to `T-FLEET-17`, `T-HIST-16`, `T-APPLY-05`,
+`T-SCHED-09` to `T-SCHED-11`, `T-ERR-05`, `T-ERR-06`, `T-FAPPLY-10`,
+`T-FAPPLY-11` and all of `modal.spec.js`. Only `T-FIND-16` has run at
 all, on the host. The validator is therefore red about the two places above that
 state the current reading, and it stays red until the suite runs.
 
@@ -796,14 +797,14 @@ was a run.
 | `hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..16, T-APPLY-01..05, T-DIVG-01..05 | 39 | Profiles, plugin toggles, preview, cancel; a blocked preview's summary and a cancelled password prompt; checkpoints, rollback, signature verification, unread sources, another host's checkpoints and an unreadable detail; the config picker's apply-tier warning and its dialog failure; what an executed apply produces; checkpoints that refresh after an apply; the scan offered after an apply, which never overlaps another; the rollback modal's divergence section. T-DIVG-03 runs once per viewport width, so this spec has 38 ids over 39 tests, and T-HIST-07..10 do not exist. This row read 29 with ids to T-HIST-13 while the file held 31, because adding a test moves a total the validator checks and a per-spec row it does not |
 | `rollback-modal.spec.js` | T-RBM-01..09 | 9 | The rollback modal's lifecycle around the divergence section T-DIVG covers: the Confirm preview and its kinds, Cancel proven not to have run anything (the mock's call log), the unreadable-preview arm, the Restoring stage with Escape held inert by `rollback_mode=hold`, the auth-cancel return, the hard-error banner, the reload section the mock never returned before 2026-09-01 (`#[serde(default)]` read its absence as empty), the `reloads_ok()` half of the header predicate posed by `rollback_mode=reload_failed`, and Done dismissing into a live history section. Authored 2026-09-01, first executed 2026-09-02 |
 | `modal.spec.js` | T-MODAL-01..09 | 9 | What the shared modal shell gives every dialog: Tab and Shift+Tab stay inside it, focus returns to the control that opened it, and Escape closes the dialog alone. The last four use the host dialog: A failed save, Escape from Edit, a dialog that cannot be dismissed while its save runs, and a page change during a save. Added 2026-12-24, not run yet |
-| `analysis.spec.js` | T-FIND-01..19, T-COMP-01..12, T-EXC-01..05 | 37 | Findings grouping and detail expander, the state label on a row, the plugins that produced no result and a plugin skipped by configuration, the history that refreshes after a scan, a plain and a privileged scan that never run at once, framework selection, report generation, the status counts and chips as filters, the per-finding accept/remove exception controls. T-FIND-18 runs on Analysis and on the Dashboard, so this spec has 36 ids over 37 tests |
+| `analysis.spec.js` | T-FIND-01..20, T-COMP-01..12, T-EXC-01..05 | 38 | Findings grouping and detail expander, the state label on a row, the plugins that produced no result and a plugin skipped by configuration, the history that refreshes after a scan, a plain and a privileged scan that never run at once, framework selection, report generation, the status counts and chips as filters, the per-finding accept/remove exception controls. T-FIND-18 runs on Analysis and on the Dashboard, so this spec has 36 ids over 37 tests |
 | `dashboard.spec.js` | T-DASH-01..13 | 13 | Score display, scan trigger, navigation, activity feed, the header subtitle's scanned state, T-DASH-11 asserting that only a framework carrying exclusions gets the excluded annotation, and T-DASH-12 asserting the area map's nine tiles and the band it takes from the scan, and T-DASH-13 the shortcuts to Fleet Apply and Settings |
-| `fleet.spec.js` | T-FLEET-01..14 | 14 | Fleet scan view, per-host results, row expander, delete confirmation, the expanded host's persisted history rail, the state label on its findings, an ad-hoc target refused because it is a saved host, and a host list that fails to reload after a save |
-| `fleet-apply.spec.js` | T-FAPPLY-01..09 | 9 | Fleet Apply mode toggle, selection, confirm modal |
+| `fleet.spec.js` | T-FLEET-01..17 | 17 | Fleet scan view, a failed host that still opens, a host list and a host history that fail to load, per-host results, row expander, delete confirmation, the expanded host's persisted history rail, the state label on its findings, an ad-hoc target refused because it is a saved host, and a host list that fails to reload after a save |
+| `fleet-apply.spec.js` | T-FAPPLY-01..11 | 11 | Fleet Apply mode toggle, selection, confirm modal, the areas a rollback sends, and a host list that fails to load |
 | `settings.spec.js` | T-SET-01..08 | 8 | Settings page |
 | `contrast.spec.js` | T-CONTRAST | 7 | One case per theme over the computed cascade (#158). Carries two vacuity guards, because a sweep that collects nothing would otherwise pass: a floor on pairings measured, and since 2026-08-20 a separate one on partly-translucent fills, which the colour-only rules would otherwise clear on their behalf. **13 routes**, 11 of which need a state the default fixture does not produce: a scan, an apply under `apply_mode=mixed`, a failed export under `error_mode=export`, a fleet scan with the failing host expanded and the same host left open across a scan that fails it, three states of the fleet apply page, and a scan held mid-flight. The count in this cell said five until 2026-08-21, having gone stale twice while routes were added, and is registered in `validate_cross_document_facts.py` as of 2026-08-21 so that it cannot go stale a third time; the routes themselves are guarded by `MUST_REACH`. Several exist solely to render one rule: `.partial-row-badge-failed` and `.status-error` are the only rules in the stylesheet putting real text over a translucent fill, `.severity_low` is text on exactly one of its two call sites, and the fleet apply pair was added because `.host-row-error` has a second caller on a page nothing had ever loaded. Two of them, added 2026-08-21, are the first that open a MODAL: no route ever had, which is why `.restore-error` and `.exception-modal .modal-error` could fail WCAG permanently in five themes each with both checks silent. They are the only routes carrying a `scope`, confining the sweep to `.modal`, because `.modal-backdrop` is an overlay rather than an ancestor and the page behind an open dialog would otherwise be measured as though undimmed. That is a false pass, since compositing rgba(0, 0, 0, .5) over text and fill alike makes the rendered contrast worse than the computed number |
-| `scheduler.spec.js` | T-SCHED-01..10 | 10 | Scheduler and notification configuration, a test send with unsaved values and the setup hint for each destination, the two notes that appear only while scheduled scanning is off, and that nothing on the page is editable before the config it is made of has arrived |
-| `errors.spec.js` | T-ERR-01..04 | 4 | Scan/apply/checkpoint errors, dismiss |
+| `scheduler.spec.js` | T-SCHED-01..11 | 11 | A failed load and its retry, scheduler and notification configuration, a test send with unsaved values and the setup hint for each destination, the two notes that appear only while scheduled scanning is off, and that nothing on the page is editable before the config it is made of has arrived |
+| `errors.spec.js` | T-ERR-01..06 | 6 | Scan/apply/checkpoint errors, dismiss, and a checkpoint list and a scan history that fail to load |
 | `remote.spec.js` | T-REMOTE-01..03 | 3 | The `/remote` redirect, the saved host list, the Add Host form |
 
 ### Per-Distro Notes

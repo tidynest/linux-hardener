@@ -3,7 +3,7 @@
 //! row per host. Replaces the old Remote and Fleet pages.
 
 use crate::components::form_helpers::input_value;
-use crate::components::{HostConnState, HostForm, HostRow, Modal};
+use crate::components::{HostConnState, HostForm, HostRow, LoadError, Modal};
 use crate::state::AppState;
 use crate::tauri_bindings::{
     invoke_connect_remote, invoke_delete_remote_host, invoke_disconnect_remote, invoke_fleet_scan,
@@ -53,15 +53,16 @@ pub fn HostsPage() -> impl IntoView {
     let adhoc_draft = RwSignal::new(String::new());
     let adhoc_error = RwSignal::new(None::<String>);
     let adhoc_open = RwSignal::new(false);
-    let loaded = RwSignal::new(false);
-
-    leptos::task::spawn_local(async move {
-        match invoke_list_remote_hosts().await {
-            Ok(list) => app.remote_hosts.set(list),
-            Err(e) => error.set(Some(e)),
-        }
-        loaded.set(true);
-    });
+    // The first read of the saved hosts: `None` until it has answered.
+    let loaded = RwSignal::new(None::<Result<(), String>>);
+    let load_hosts = move || {
+        loaded.set(None);
+        leptos::task::spawn_local(async move {
+            let read = invoke_list_remote_hosts().await;
+            loaded.set(Some(read.map(|list| app.remote_hosts.set(list))));
+        });
+    };
+    load_hosts();
 
     // --- selection helpers ---
     let saved_names = move || {
@@ -84,20 +85,10 @@ pub fn HostsPage() -> impl IntoView {
         let full = selected.get().len() == all.len() && !all.is_empty();
         selected.set(if full { HashSet::new() } else { all });
     };
-    // Failed hosts must not expand: a failed row has no panel content worth
-    // opening, and letting it open regressed a Task-3 review finding. Guard so
-    // a failed host can only ever close (if somehow already open), never open.
+    // A failed host opens like any other: The panel holds Connect, Edit and
+    // Delete, which are what a host that cannot be reached needs.
     let toggle_expand = move |key: String| {
         let currently_open = expanded.get().as_deref() == Some(key.as_str());
-        let is_failed = scans.with(|m| {
-            matches!(
-                m.get(&key).map(|s| &s.status),
-                Some(FleetHostStatus::Failed(_))
-            )
-        });
-        if is_failed && !currently_open {
-            return;
-        }
         expanded.update(|c| *c = if currently_open { None } else { Some(key) });
     };
 
@@ -386,16 +377,29 @@ pub fn HostsPage() -> impl IntoView {
                 </div>
             </Show>
 
+            // Above the table, which can still hold ad-hoc targets or the hosts
+            // an earlier visit read.
+            {move || loaded.get().and_then(Result::err).map(|reason| view! {
+                <LoadError
+                    title="Could not load the hosts"
+                    reason=reason
+                    on_retry=move |()| load_hosts()
+                />
+            })}
+
             // --- inventory ---
             {move || {
                 let hosts = app.remote_hosts.get();
                 let adhoc_list = adhoc.get();
                 if hosts.is_empty() && adhoc_list.is_empty() {
                     // An empty list means nothing before the saved one is read.
-                    if !loaded.get() {
-                        return view! {
+                    match loaded.get() {
+                        None => return view! {
                             <p class="hosts-loading">"Loading hosts\u{2026}"</p>
-                        }.into_any();
+                        }.into_any(),
+                        // The message above says it.
+                        Some(Err(_)) => return ().into_any(),
+                        Some(Ok(())) => {}
                     }
                     return view! {
                         <div class="hosts-empty empty-state">

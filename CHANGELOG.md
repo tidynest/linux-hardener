@@ -114,6 +114,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Score bars could stay empty in the desktop window.** Their width was set in
   a `style` attribute, which the app's content security policy refuses. The
   widths are now set in a way the policy allows.
+- **Fleet Apply shows the areas a rollback will use.** The picker disappeared
+  in Roll back mode while its selection was still sent, so areas ticked for an
+  apply narrowed the rollback out of sight.
+- **A host whose scan failed can be opened.** It could not be expanded, which
+  put Connect, Edit and Delete out of reach for the host that needed them.
+- **A list that could not be read says so.** Hosts, checkpoints, the scan
+  history and a host's own history claimed to be empty, and the Scheduler page
+  said it was loading for ever. Each now gives the reason and a "Try again"
+  button.
+- **A scan that found nothing no longer says "No findings yet".** It says "No
+  findings", and still names the checks it could not verify.
 - **One applied change reads "1 change made".** It read "1 changes made".
 - **A PAM setting defined twice is judged by the line its reader obeys.** The
   scan took the first line everywhere, so a good value with a weak one below it

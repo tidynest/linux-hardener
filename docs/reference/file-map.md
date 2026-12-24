@@ -626,6 +626,7 @@ pub struct ScanRunner {
 | `src/components/theme_picker.rs` | Settings page theme picker: WAI-ARIA radiogroup of plates, each a miniature of the dashboard in that theme's own tokens, one per `THEMES` entry | `ThemePicker` |
 | `src/components/status_icons.rs` | Shared status/flag inline SVG icon set (applied/failed/manual/skipped plus the issue mark), declared through a `status_icon!` macro and re-exported from `components/mod.rs` | `IconCheck`, `IconInfo`, `IconX`, `IconWrench`, `IconMinus` |
 | `src/components/icons.rs` | The brand mark, a Vickers hardness indent, and the disclosure chevron. The module is private; callers reach it as `super::icons::...` | `IconMark`, `IconChevron` |
+| `src/components/load_error.rs` | What a list shows when it could not be read: The reason and a "Try again" button, in place of an empty state | `LoadError` |
 | `src/components/host_form.rs` | Add/edit remote host profile form. The page owns its saving flag, so the dialog cannot be dismissed while a save runs | `HostForm` |
 | `src/components/host_panel.rs` | Expanded per-host panel: The connection and its actions in the head, collapsible compliance detail beside collapsible findings, and the scan history; rendered when a `HostRow` is expanded | `HostPanel`, `HostConnState` |
 | `src/components/host_row.rs` | One Hosts-page inventory row (name, target, connection, severity counts, framework scores) that expands in place into a `HostPanel` | `HostRow` |
@@ -1063,9 +1064,9 @@ counts measured the same way as the table above, last re-counted on
 
 ## GUI Tests (Playwright + Desktop)
 
-**213 Playwright tests in 13 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 26 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
+**222 Playwright tests in 13 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 35 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
 
-The rows below were counted again from the spec files on 2026-12-24, and they add up to the 213. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
+The rows below were counted again from the spec files on 2026-12-24, and they add up to the 222. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
 
 ### Test Files
 
@@ -1081,18 +1082,18 @@ The rows below were counted again from the spec files on 2026-12-24, and they ad
 | `gui-tests/debug-tabs.mjs` | Tab system debugging helper |
 | `gui-tests/tests/helpers.js` | Shared test helpers and utilities |
 | `gui-tests/tests/dashboard.spec.js` | T-DASH-01..13 (13 tests): Score, scan trigger, navigation and its shortcuts, activity, the area map |
-| `gui-tests/tests/analysis.spec.js` | T-FIND-01..19, T-COMP-01..12, T-EXC-01..05 (37 tests): Findings, the state label, the lockout between a plain and a privileged scan, compliance and its filters, and finding-row exception authoring. T-FIND-18 runs once on Analysis and once on the Dashboard |
+| `gui-tests/tests/analysis.spec.js` | T-FIND-01..20, T-COMP-01..12, T-EXC-01..05 (38 tests): Findings, the state label, the lockout between a plain and a privileged scan, compliance and its filters, and finding-row exception authoring. T-FIND-18 runs once on Analysis and once on the Dashboard |
 | `gui-tests/tests/hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..16, T-APPLY-01..05, T-DIVG-01..05 (39 tests): Configure, history, what an executed apply produces, and the rollback modal's divergence section. T-DIVG-03 is parameterised over two widths (`-wide`, `-narrow`), so the five DIVG ids run as 6 tests |
 | `gui-tests/tests/rollback-modal.spec.js` | T-RBM-01..09 (9 tests): the rollback modal's lifecycle around that divergence section |
 | `gui-tests/tests/modal.spec.js` | T-MODAL-01..09 (9 tests): What the shared modal shell gives every dialog, which is the Tab trap, focus return and Escape, and the host dialog while its save runs |
 | `gui-tests/tests/themes.spec.js` | T-THEME-01..09 (9 tests + 42 screenshots): all 7 themes. T-THEME-08 covers High Contrast and reads `body`'s computed colours as well as the attribute, because a beaten cascade renders as no theme and still carries the attribute; T-THEME-09 holds the selector's option list against this file's own list, so the next theme added cannot arrive uncovered. The 42 are generated at collection time from 6 states x 7 themes, the sixth being the rollback modal so that `.modal` is weighed in every theme rather than in one |
-| `gui-tests/tests/errors.spec.js` | T-ERR-01..04 (4 tests): error handling and dismiss |
+| `gui-tests/tests/errors.spec.js` | T-ERR-01..06 (6 tests): error handling, dismiss, and lists that fail to load |
 | `gui-tests/tests/contrast.spec.js` | T-CONTRAST (7 tests, one per theme): the computed-cascade half of contrast checking (#158). Drives 13 routes, 11 of them into a state the default fixture does not produce. [distribution-validation.md](distribution-validation.md) carries the full row in its Spec Inventory |
 | `gui-tests/tests/contrast-math.js` | The WCAG arithmetic behind `contrast.spec.js`: relative luminance, contrast ratio, source-over compositing of a translucent backdrop stack, which it no longer holds alone now that `validate_contrast.py` composites against declared surfaces, and the large-text threshold. Split out so it can be proved without a browser; `node gui-tests/tests/contrast-math.js` runs a self-check whose oracle is #158's own hand measurements |
-| `gui-tests/tests/fleet.spec.js` | T-FLEET-01..14 (14 tests): Fleet scan view, including the expanded host's persisted history rail, the state label on its findings, a refused duplicate target and a list that fails to reload after a save |
-| `gui-tests/tests/fleet-apply.spec.js` | T-FAPPLY-01..09 (9 tests): Fleet Apply mode toggle, selection and confirm modal |
+| `gui-tests/tests/fleet.spec.js` | T-FLEET-01..17 (17 tests): Fleet scan view, including a failed host that still opens, lists that fail to load, the expanded host's persisted history rail, the state label on its findings, a refused duplicate target and a list that fails to reload after a save |
+| `gui-tests/tests/fleet-apply.spec.js` | T-FAPPLY-01..11 (11 tests): Fleet Apply mode toggle, selection, confirm modal, the areas a rollback sends, and a host list that fails to load |
 | `gui-tests/tests/remote.spec.js` | T-REMOTE-01..03 (3 tests): the `/remote` redirect, the saved host list, the Add Host form |
-| `gui-tests/tests/scheduler.spec.js` | T-SCHED-01..10 (10 tests): Scheduler and notification configuration, the two notes shown only while scheduled scanning is off, a page that is not editable before its config arrives, and a test send with unsaved values |
+| `gui-tests/tests/scheduler.spec.js` | T-SCHED-01..11 (11 tests): A failed load and its retry, Scheduler and notification configuration, the two notes shown only while scheduled scanning is off, a page that is not editable before its config arrives, and a test send with unsaved values |
 | `gui-tests/tests/settings.spec.js` | T-SET-01..08 (8 tests): the Settings page, the Appearance theme swatch grid (`ThemePicker`'s roving-tabindex keyboard nav and `aria-checked` state), and the About block's version/build identity |
 | `gui-tests/output-dir.js` | Per-distro output/report path helper (`test-results/<distro>`, `test-reports/<distro>.json`), required by `playwright.config.js` and `tests/helpers.js` so the two do not disagree about the path |
 

@@ -1,5 +1,5 @@
 // =============================================================================
-// ANALYSIS TESTS - Findings (T-FIND-01..19) + Compliance (T-COMP-01..12)
+// ANALYSIS TESTS - Findings (T-FIND-01..20) + Compliance (T-COMP-01..12)
 // + Exceptions (T-EXC-01..05)
 // =============================================================================
 
@@ -661,4 +661,26 @@ test.describe('Compliance', () => {
 
     await page.keyboard.press('Control+Shift+S');
     await expect.poll(() => commandCount(page, 'run_scan')).toBe(2);
+  });
+
+  // T-FIND-20: A scan that found nothing does not read as no scan
+  //
+  // What it could not verify is said too, or a clean result claims too much.
+  test('T-FIND-20: a clean scan says so and names what it could not verify', async ({ page }) => {
+    await loadApp(page, '/analysis', 'unchecked=1');
+    await expect(page.getByText('No findings yet')).toBeVisible();
+    await page.evaluate(() => {
+      const { core } = window.__TAURI__;
+      const invoke = core.invoke;
+      core.invoke = async (cmd, args) => {
+        const reply = await invoke(cmd, args);
+        if (cmd !== 'run_scan') return reply;
+        return reply.map((result) => ({ ...result, scan_findings: [] }));
+      };
+    });
+    await runScan(page);
+
+    await expect(page.getByText('No findings', { exact: true })).toBeVisible();
+    await expect(page.getByText('No findings yet')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Verify with sudo' })).toBeVisible();
   });

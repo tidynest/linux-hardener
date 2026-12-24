@@ -770,6 +770,10 @@ input[type="checkbox"]:checked::after {
   color: var(--text-soft);
 }
 
+.empty-state-action {
+  margin-top: var(--space-4);
+}
+
 /* A failure of the app itself. Solid, and at the top of what it concerns. */
 .error-banner {
   display: flex;
@@ -4028,18 +4032,6 @@ details[open] > summary > .disclosure-chevron {
 }
 
 /* A host that failed has nothing to open. */
-.host-row-shut .host-row-chev {
-  visibility: hidden;
-}
-
-.host-row-shut .host-row-expand {
-  cursor: default;
-}
-
-.host-row-shut .host-row-main:hover .host-row-id {
-  background-color: var(--bg-plate);
-}
-
 .host-row-name {
   display: flex;
   flex-wrap: wrap;

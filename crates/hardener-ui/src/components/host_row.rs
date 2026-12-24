@@ -58,9 +58,6 @@ pub fn HostRow(
         <div
             class="host-row"
             class:host-row-open=move || expanded.get()
-            class:host-row-shut=move || !expanded.get() && scan.with(|s| {
-                matches!(s, Some(FleetHostScan { status: FleetHostStatus::Failed(_), .. }))
-            })
         >
             <div class="host-row-main">
                 <input

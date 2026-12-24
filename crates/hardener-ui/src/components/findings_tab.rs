@@ -178,13 +178,21 @@ pub fn FindingsTab() -> impl IntoView {
         <div class="findings-tab">
             <Show
                 when=has_findings
-                fallback=|| view! {
-                    <div class="empty-state">
-                        <p class="empty-state-title">"No findings yet"</p>
-                        <p class="empty-state-hint">
-                            "Run a Security Scan above to analyse your system. Findings are grouped by severity."
-                        </p>
-                    </div>
+                fallback=move || {
+                    let (title, hint) = if app_state.scan_results.with(Vec::is_empty) {
+                        (
+                            "No findings yet",
+                            "Run a Security Scan above to analyse your system. Findings are grouped by severity.",
+                        )
+                    } else {
+                        ("No findings", "None of the checks that ran found a problem.")
+                    };
+                    view! {
+                        <div class="empty-state">
+                            <p class="empty-state-title">{title}</p>
+                            <p class="empty-state-hint">{hint}</p>
+                        </div>
+                    }
                 }
             >
                 <div class="analysis-toolbar">
@@ -239,27 +247,28 @@ pub fn FindingsTab() -> impl IntoView {
                         groups
                     }}
                 </ol>
+            </Show>
 
-                <Show when=move || tally().total != 0>
-                    <div class="finding-group">
-                        <p class="finding-group-head finding-group-unmeasured">"Not verified"</p>
-                        <div class="findings-gap findings-gap-offer">
-                            <p>
-                                {move || unchecked_honesty_line(tally())}
-                                {move || tally().privilege_would_help().then_some(VERIFY_WITH_SUDO_HINT)}
-                            </p>
-                            <Show when=move || tally().privilege_would_help()>
-                                <button
-                                    class="btn btn-secondary"
-                                    on:click=on_deep_scan
-                                    disabled=move || app_state.scan_in_progress()
-                                >
-                                    {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
-                                </button>
-                            </Show>
-                        </div>
+            // Outside the list, because a scan without findings has this gap too.
+            <Show when=move || tally().total != 0>
+                <div class="finding-group">
+                    <p class="finding-group-head finding-group-unmeasured">"Not verified"</p>
+                    <div class="findings-gap findings-gap-offer">
+                        <p>
+                            {move || unchecked_honesty_line(tally())}
+                            {move || tally().privilege_would_help().then_some(VERIFY_WITH_SUDO_HINT)}
+                        </p>
+                        <Show when=move || tally().privilege_would_help()>
+                            <button
+                                class="btn btn-secondary"
+                                on:click=on_deep_scan
+                                disabled=move || app_state.scan_in_progress()
+                            >
+                                {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
+                            </button>
+                        </Show>
                     </div>
-                </Show>
+                </div>
             </Show>
 
             // Below the findings, as the last groups of the same list of plates:

@@ -4,7 +4,7 @@
 //! only when a `HostRow` is expanded.
 
 use super::icons::IconChevron;
-use crate::components::ConfirmDeleteButton;
+use crate::components::{ConfirmDeleteButton, LoadError};
 use crate::tauri_bindings::invoke_get_host_history;
 use crate::types::{Finding, FleetHostScan};
 use crate::utils::{
@@ -84,17 +84,18 @@ pub fn HostPanel(
     #[prop(into)] on_delete: Callback<()>,
     #[prop(into)] on_remove_adhoc: Callback<()>,
 ) -> impl IntoView {
-    // Load persisted history once on mount (the panel exists only while open).
-    let history = RwSignal::new(None::<Vec<HostSessionInfo>>);
-    {
-        let key = history_key.clone();
+    // Load persisted history on mount (the panel exists only while open).
+    let history = RwSignal::new(None::<Result<Vec<HostSessionInfo>, String>>);
+    let history_key = StoredValue::new(history_key);
+    let load_history = move || {
+        history.set(None);
         leptos::task::spawn_local(async move {
-            let rows = invoke_get_host_history(key, Some(10))
-                .await
-                .unwrap_or_default();
-            history.set(Some(rows));
+            history.set(Some(
+                invoke_get_host_history(history_key.get_value(), Some(10)).await,
+            ));
         });
-    }
+    };
+    load_history();
 
     let is_adhoc = profile.is_none();
     let delete_key = profile.as_ref().map(|p| p.name.clone()).unwrap_or_default();
@@ -335,14 +336,21 @@ pub fn HostPanel(
                         </summary>
                         {move || match history.get() {
                             None => view! { <p class="host-panel-note">"Loading history\u{2026}"</p> }.into_any(),
-                            Some(rows) if rows.is_empty() => view! {
+                            Some(Err(reason)) => view! {
+                                <LoadError
+                                    title="Could not load the scan history"
+                                    reason=reason
+                                    on_retry=move |()| load_history()
+                                />
+                            }.into_any(),
+                            Some(Ok(rows)) if rows.is_empty() => view! {
                                 <p class="host-panel-note">
                                     "No persisted history for this host (CLI batch and scheduled scans populate it)."
                                 </p>
                             }.into_any(),
                             // One plate per session, newest first, on the ledger's own
                             // classes. A session that failed says so in words.
-                            Some(rows) => view! {
+                            Some(Ok(rows)) => view! {
                                 <ol class="timeline-nodes">
                                     {rows.into_iter().map(|r| {
                                         let failed = r.status.eq_ignore_ascii_case("failed");
