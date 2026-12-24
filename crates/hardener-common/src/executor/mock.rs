@@ -69,12 +69,24 @@ pub struct MockExecutor {
     read_dir_denied: PermissionDeniedStore,
     metadata_error: PermissionDeniedStore,
     path_exists_error: PermissionDeniedStore,
+    path_exists_denied: PermissionDeniedStore,
     path_exists_override: PathExistsStore,
     symlinks: SymlinkStore,
     unprobeable: UnprobeableStore,
     log: LogStore,
     is_remote: bool,
     description: String,
+}
+
+/// The refusal a denied operation on `path` returns.
+///
+/// A real io::Error rather than a message, so `is_permission_denied` finds it
+/// by downcast the way it would on a host, and not only by matching prose.
+fn permission_denied(path: &Path) -> anyhow::Error {
+    anyhow::Error::new(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!("Permission denied (os error 13): {}", path.display()),
+    ))
 }
 
 impl Default for MockExecutor {
@@ -99,6 +111,7 @@ impl MockExecutor {
             read_dir_denied: Arc::new(Mutex::new(HashSet::new())),
             metadata_error: Arc::new(Mutex::new(HashSet::new())),
             path_exists_error: Arc::new(Mutex::new(HashSet::new())),
+            path_exists_denied: Arc::new(Mutex::new(HashSet::new())),
             path_exists_override: Arc::new(Mutex::new(HashMap::new())),
             symlinks: Arc::new(Mutex::new(HashMap::new())),
             unprobeable: Arc::new(Mutex::new(HashSet::new())),
@@ -457,6 +470,16 @@ impl MockExecutor {
         self
     }
 
+    /// Marks a path whose existence probe fails with a permission error, which
+    /// is what a path below a directory the user may not enter answers.
+    pub fn with_path_exists_permission_denied(self, path: &str) -> Self {
+        self.path_exists_denied
+            .lock()
+            .expect("path_exists_denied mutex poisoned")
+            .insert(PathBuf::from(path));
+        self
+    }
+
     /// Returns the operation log for assertions.
     pub fn log(&self) -> MockExecutorLog {
         self.log.lock().expect("log mutex poisoned").clone()
@@ -567,6 +590,15 @@ impl SystemExecutor for MockExecutor {
                 "Mock: path_exists unavailable: {}",
                 path.display()
             ))));
+        }
+
+        if self
+            .path_exists_denied
+            .lock()
+            .expect("path_exists_denied mutex poisoned")
+            .contains(path)
+        {
+            return Err(permission_denied(path));
         }
 
         if let Some(exists) = self
@@ -744,13 +776,7 @@ impl SystemExecutor for MockExecutor {
             .expect("read_dir_denied mutex poisoned")
             .contains(path)
         {
-            // A real io::Error rather than a message, so `is_permission_denied`
-            // finds it by downcast the way it would on a host, and not only by
-            // matching prose.
-            return Err(anyhow::Error::new(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                format!("Permission denied (os error 13): {}", path.display()),
-            )));
+            return Err(permission_denied(path));
         }
         let meta = self.file_metadata.lock().expect("metadata mutex poisoned");
         Ok(meta

@@ -117,6 +117,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   includes a host whose `find` cannot load its libraries, which reports them in
   the words of a missing directory. A directory given as a symbolic link now
   lists its files.
+- **An `Include` that names one file you may not reach no longer fails the SSH
+  scan.** The scan completes and lists each SSH check as waiting for root, as it
+  already did for a drop-in or a drop-in directory.
 - **A MAC mode that cannot be read is no longer a pass.** The scan lists it as
   unchecked and gives the reason.
 - **A host with AppArmor enabled and no policy loaded gets the High finding

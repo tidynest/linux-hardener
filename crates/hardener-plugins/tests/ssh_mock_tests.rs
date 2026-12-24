@@ -869,6 +869,32 @@ async fn scan_reports_directives_unchecked_when_the_drop_in_directory_is_root_on
     }));
 }
 
+/// An Include that names one file needs no listing, so the refusal comes from
+/// the existence probe instead.
+#[tokio::test]
+async fn scan_reports_directives_unchecked_when_a_literal_include_is_root_only() {
+    const INCLUDED: &str = "/etc/ssh/private/extra.conf";
+    let mock = MockExecutor::new()
+        .with_file("/etc/ssh/sshd_config", &format!("Include {INCLUDED}\n"))
+        .with_path_exists_permission_denied(INCLUDED)
+        .with_command("id", &["-u"], ok_output("1000\n"));
+    let ctx = Context::with_executor(Arc::new(mock));
+    let result = SshHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(result.scan_success);
+    assert!(result.scan_error.is_none(), "{:?}", result.scan_error);
+    assert!(result.scan_findings.is_empty());
+    assert_eq!(result.scan_unchecked.len(), 11);
+    let reason = format!("reading {INCLUDED} requires root");
+    assert!(result.scan_unchecked.iter().all(|unchecked| {
+        unchecked.unchecked_blocker == UncheckedBlocker::Privilege
+            && unchecked.unchecked_reason == reason
+    }));
+}
+
 /// A drop-in that fails to read for any other reason still fails the scan.
 /// Only a refusal is something root would lift, so only a refusal may be
 /// reported as one.

@@ -599,10 +599,14 @@ async fn expand_pattern(
         return match ctx.executor().path_exists(&absolute).await {
             Ok(true) => Ok(vec![absolute]),
             Ok(false) => Ok(Vec::new()),
-            Err(e) => Err(HardeningError::Plugin(format!(
-                "Cannot determine whether the included file {} exists: {e}",
-                absolute.display()
-            ))),
+            Err(e) => Err(unreadable(
+                is_permission_denied(&e),
+                format!("reading {} requires root", absolute.display()),
+                format!(
+                    "Cannot determine whether the included file {} exists: {e}",
+                    absolute.display()
+                ),
+            )),
         };
     }
 
