@@ -302,13 +302,6 @@ fn metadata_probe_escapes_a_path_with_spaces() {
     );
 }
 
-// The two tests above assert on substrings of the command text. A command
-// with `&&`/`||` swapped, or a `stat` gated on the wrong branch, still
-// contains every one of those substrings and would still pass them - that
-// textual match is exactly how the original `|| echo 'NOTFOUND'` survived
-// review. The tests below run the real command through a real shell
-// instead, so they exercise the actual branch behaviour.
-
 /// No remote command may print its answer with `|| echo`, which gives the same
 /// marker for every way a command can fail. Two probes here did, and both read
 /// a permission failure as absence. Comments are skipped so they can still name
@@ -324,6 +317,13 @@ fn no_remote_command_prints_its_answer_on_failure() {
         "read the command's own message or exit code instead: {offenders:?}"
     );
 }
+
+// The tests above assert on substrings of the command text. A command
+// with `&&`/`||` swapped, or a `stat` gated on the wrong branch, still
+// contains every one of those substrings and would still pass them - that
+// textual match is exactly how the original `|| echo 'NOTFOUND'` survived
+// review. The tests below run the real command through a real shell
+// instead, so they exercise the actual branch behaviour.
 
 /// Scratch directory unique to one test run, so parallel test binaries and
 /// repeated runs never collide. Removed on drop, including on panic, so a
