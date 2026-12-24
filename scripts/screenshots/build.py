@@ -38,9 +38,8 @@ shutil.copytree(DIST, SERVE)
 #
 # `tauri-mock.js` is held to the Rust types by
 # `scripts/validate/validate_gui_mock_fixtures.py` on every run of
-# `validate_all.py`, and is driven daily by 165 Playwright
-# cases, so every state the suite reaches is a state this harness can now
-# capture. Its data is the test fixture's rather than a curated demo, which is
+# `validate_all.py`, and is driven by the Playwright suite, so every state the
+# suite reaches is a state this harness can now capture. Its data is the test fixture's rather than a curated demo, which is
 # the trade: reproducible and type-checked, in exchange for web-01 and db-01
 # instead of prettier names.
 shutil.copy(
