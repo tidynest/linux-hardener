@@ -1056,7 +1056,7 @@ counts measured the same way as the table above, last re-counted on
 | `hardener-core/tests/inventory_shared_path.rs` | `load`/`save` against the shared inventory path | 3 |
 | `hardener-core/tests/mock_executor_tests.rs` | MockExecutor unit tests | 15 |
 | `hardener-core/tests/ssh_executor_tests.rs` | SshExecutor unit/integration tests | 19 |
-| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 630 |
+| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 632 |
 | `hardener-plugins/tests/ssh_integration_tests.rs` | Plugin SSH integration tests | 15 |
 
 ---

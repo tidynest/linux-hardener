@@ -86,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sudo", which beside a list of problems looked like an offer to fix them. The
   text next to it now says that it changes nothing.
 - **Scan history and checkpoints refresh by themselves** after a scan or an
-  apply. You had to leave the page and come back.
+  apply. You had to press Refresh or leave the page and come back.
 - **The documentation validators check more.** They hold the framework lists in
   `README.md`, `SECURITY.md` and `CONTRIBUTING.md` to the code, and more of the
   places that state how many plugins there are.
