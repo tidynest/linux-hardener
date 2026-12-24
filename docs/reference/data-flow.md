@@ -1003,7 +1003,7 @@ Every path is shell-escaped before interpolation (`shell_escape` in
 | `write_file(path, content)` | `sudo tee {path} > /dev/null` fed by a quoted heredoc (`tee_command`) |
 | `path_exists(path)` | `test -e {path} && echo yes \|\| echo no` |
 | `file_metadata(path)` | `test -e {path} && echo E \|\| echo N; stat -c '%F %a %s %u %g' {path} 2>/dev/null \|\| true` (`metadata_probe_command`) |
-| `read_dir(path)` | `find {path} -mindepth 1 -maxdepth 1 2>/dev/null` |
+| `read_dir(path)` | `LC_ALL=C find {path} -mindepth 1 -maxdepth 1` (`listing_command`). A missing directory lists as empty, and any other failure is an error |
 | `execute_command(prog, args)` | Direct SSH command execution |
 | `read_link(path)` | `readlink -n -- {path}` (trait default, not SSH-specific) |
 | `link_target_as_writer(path)` | `sh -c <probe> _ {path} "sudo -n"`, with the path and the elevation both passed as positional arguments. The probe runs its whole body inside one `sudo -n sh -c` invocation, so it answers at the privilege `write_file` writes at (trait default; a local executor passes an empty elevation instead) |

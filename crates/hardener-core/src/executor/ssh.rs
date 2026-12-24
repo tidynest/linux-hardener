@@ -41,6 +41,58 @@ fn shell_escape(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// Builds the directory listing: One absolute path per line, for the immediate
+/// children alone.
+///
+/// The message of `find` is the only place it says whether the directory is
+/// missing or could not be opened, because it exits 1 for both.
+/// `LC_ALL=C` keeps that message in English for [`parse_listing`].
+fn listing_command(path: &Path) -> String {
+    let escaped = shell_escape(&path.display().to_string());
+    format!("LC_ALL=C find {escaped} -mindepth 1 -maxdepth 1")
+}
+
+/// Reads what [`listing_command`] answered.
+///
+/// A missing directory lists as empty, which the executor contract promises.
+/// Every other failure is an `Err`, as it is in `LocalExecutor`, because an
+/// empty listing tells the caller there is nothing in the directory. Only lines
+/// from `find` itself count as its answer: A login shell may add a warning of
+/// its own to stderr. Pure (no I/O) so it is testable without a connection.
+fn parse_listing(path: &Path, output: &CommandOutput) -> Result<Vec<PathBuf>> {
+    // Config directory entries never contain newlines.
+    // ponytail: newline-in-filename unsupported.
+    let entries: Vec<PathBuf> = output
+        .stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(PathBuf::from)
+        .collect();
+    if output.success() {
+        return Ok(entries);
+    }
+
+    let mut messages = output
+        .stderr
+        .lines()
+        .filter(|line| line.starts_with("find: "))
+        .peekable();
+    let missing = messages.peek().is_some()
+        && messages.all(|line| line.ends_with(": No such file or directory"));
+    if missing && entries.is_empty() {
+        return Ok(entries);
+    }
+
+    // The reason goes into the message itself, not a `context` layer: Some
+    // callers render `{e}`, which prints the outermost layer alone.
+    anyhow::bail!(
+        "Failed to read dir {}: find exited {}: {}",
+        path.display(),
+        output.exit_code,
+        output.stderr.trim()
+    )
+}
+
 /// Generate a heredoc delimiter guaranteed absent from `content`.
 fn unique_delimiter(content: &str) -> String {
     let mut delim = String::from("HARDENER_EOF");
@@ -416,17 +468,8 @@ impl SystemExecutor for SshExecutor {
     }
 
     async fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
-        let escaped = shell_escape(&path.display().to_string());
-        // find prints one absolute path per line; config-dir entries never
-        // contain newlines. ponytail: newline-in-filename unsupported.
-        let cmd = format!("find {escaped} -mindepth 1 -maxdepth 1 2>/dev/null");
-        let output = self.run_command(&cmd).await?;
-        Ok(output
-            .stdout
-            .lines()
-            .filter(|line| !line.trim().is_empty())
-            .map(PathBuf::from)
-            .collect())
+        let output = self.run_command(&listing_command(path)).await?;
+        parse_listing(path, &output)
     }
 
     async fn execute_command(&self, program: &str, args: &[&str]) -> Result<CommandOutput> {

@@ -378,7 +378,8 @@ pub trait SystemExecutor: Send + Sync {
 
     /// Lists the immediate children of a directory (non-recursive),
     /// mirroring `std::fs::read_dir`. Returns absolute paths.
-    /// A missing or empty directory yields an empty vec; behaviour on a
+    /// A missing or empty directory yields an empty vec, and a directory that
+    /// could not be listed is an `Err`, never an empty vec; behaviour on a
     /// non-directory path is executor-defined (callers gate with `file_metadata`).
     async fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>>;
 

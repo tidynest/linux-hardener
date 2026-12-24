@@ -102,6 +102,96 @@ fn tee_command_writes_empty_content_as_empty_body() {
     );
 }
 
+/// Lists `path` as `read_dir` does, with a local shell in place of the
+/// connection.
+fn listing_of(path: &Path) -> Result<Vec<PathBuf>> {
+    let output = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(listing_command(path))
+        .output()
+        .expect("run the listing under a real shell");
+    parse_listing(
+        path,
+        &CommandOutput {
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            exit_code: output.status.code().unwrap_or(-1),
+        },
+    )
+}
+
+/// A path below a file fails for root as well, which a directory with no
+/// permission bits does not, so this asks the same question wherever it runs.
+#[test]
+fn a_listing_that_failed_is_an_error_and_a_missing_directory_is_empty() {
+    let dir = ScratchDir::new("listing");
+    let file = dir.path().join("10 local.rules");
+    std::fs::write(&file, b"-D\n").expect("write fixture file");
+
+    assert_eq!(
+        listing_of(dir.path()).expect("the directory lists"),
+        [file.clone()]
+    );
+    assert!(
+        listing_of(&dir.path().join("missing"))
+            .expect("a missing directory is not an error")
+            .is_empty()
+    );
+
+    let error = listing_of(&file.join("below")).expect_err("a failed listing is not empty");
+    assert!(error.to_string().contains("Not a directory"), "{error}");
+}
+
+/// Each of these failures once read as the whole content of the directory. The
+/// first is the one an unprivileged login meets, and its reason has to survive
+/// for a scan to offer root.
+#[test]
+fn a_listing_reads_as_empty_only_when_find_says_the_directory_is_missing() {
+    let path = Path::new("/etc/audit/rules.d");
+    let listing = |stdout: &str, stderr: &str, exit_code| {
+        parse_listing(
+            path,
+            &CommandOutput {
+                stdout: stdout.to_string(),
+                stderr: stderr.to_string(),
+                exit_code,
+            },
+        )
+    };
+
+    let refused = listing("", "find: '/etc/audit/rules.d': Permission denied\n", 1)
+        .expect_err("a refusal is not an empty directory");
+    assert!(
+        hardener_common::error::is_permission_denied(&refused),
+        "{refused}"
+    );
+    for (stdout, stderr, exit_code) in [
+        ("", "sh: 1: find: not found\n", 127),
+        ("", "", -1),
+        // A listing cut short is not the whole directory.
+        (
+            "/etc/audit/rules.d/audit.rules\n",
+            "find: '/etc/audit/rules.d': Input/output error\n",
+            1,
+        ),
+    ] {
+        assert!(
+            listing(stdout, stderr, exit_code).is_err(),
+            "{stderr:?} with exit {exit_code}"
+        );
+    }
+
+    // The control: A shell that warns about its locale first still leaves a
+    // host without the directory readable.
+    let missing = "bash: warning: setlocale: LC_ALL: cannot change locale (sv_SE.UTF-8)\n\
+                   find: '/etc/audit/rules.d': No such file or directory\n";
+    assert!(
+        listing("", missing, 1)
+            .expect("a missing directory is not an error")
+            .is_empty()
+    );
+}
+
 #[test]
 fn parse_stat_zero_perm_file_is_not_confused_with_missing() {
     // A remote 0000-perm regular file (e.g. Arch's /etc/shadow): rollback reads
