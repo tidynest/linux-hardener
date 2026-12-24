@@ -61,7 +61,7 @@ install -Dm755 target/release/linux-hardener-desktop \
 cat > %{buildroot}%{_bindir}/linux-hardener-desktop << 'WRAPPER'
 #!/bin/sh
 export WEBKIT_DISABLE_COMPOSITING_MODE=1
-exec /usr/lib/linux-hardener/linux-hardener-desktop "$@"
+exec %{_libdir}/linux-hardener/linux-hardener-desktop "$@"
 WRAPPER
 chmod 755 %{buildroot}%{_bindir}/linux-hardener-desktop
 
