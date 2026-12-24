@@ -2,7 +2,7 @@
 
 use super::apply::login;
 use super::privilege::{is_privileged, refusal_reason};
-use super::state::{get_checkpoint_manager, record_outcome};
+use super::state::{checkpoint_manager_for_apply, get_checkpoint_manager, record_outcome};
 use crate::cli::OutputFormat as CliOutputFormat;
 use crate::commands::daemon::load_scheduler_config;
 use crate::commands::report::{finding_to_scan_finding, scan_grouped};
@@ -1963,7 +1963,7 @@ pub async fn run_apply(opts: BatchApplyOptions) -> anyhow::Result<()> {
         opts.execute,
     ));
     let checkpoint = if opts.execute {
-        Some(get_checkpoint_manager().await?)
+        Some(checkpoint_manager_for_apply().await?)
     } else {
         None
     };

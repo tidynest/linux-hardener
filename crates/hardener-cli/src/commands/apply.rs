@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use super::confirm;
 use super::privilege::require_privilege;
-use super::state::{get_checkpoint_manager, record_outcome};
+use super::state::{checkpoint_manager_for_apply, record_outcome};
 
 pub(crate) mod login;
 
@@ -75,6 +75,9 @@ impl ApplyHostResult {
 ///
 /// Handles plugin iteration, disabled-plugin skipping, audit logging, and
 /// result collection. Rendering and the CLI-level root gate live in `run`.
+///
+/// A dry run needs no `checkpoint`. A real apply without one changes nothing:
+/// Each plugin that would change the host refuses, and is listed in `errored`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_host(
     executor: Arc<dyn SystemExecutor>,
@@ -305,7 +308,7 @@ pub async fn run(
     let checkpoint = if dry_run {
         None
     } else {
-        Some(get_checkpoint_manager().await?)
+        Some(checkpoint_manager_for_apply().await?)
     };
     // The session running this apply survives it, so only a fresh login shows
     // whether the next one works. One now is the baseline the one after is

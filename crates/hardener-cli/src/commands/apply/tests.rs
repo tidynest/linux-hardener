@@ -235,6 +235,12 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
     let path = dir.path().join("audit.log");
     let path_str = path.to_str().expect("utf-8 path");
     let logger = AuditLogger::new(path_str).await.expect("logger");
+    let pool = hardener_state::init_db(Some(&dir.path().join("checkpoints.db")))
+        .await
+        .expect("database");
+    let signer = hardener_state::CheckpointSigner::new_with_path(&dir.path().join("signing.key"))
+        .expect("signer");
+    let manager = CheckpointManager::new_with_signer(pool, signer).expect("manager");
 
     let ids = vec![
         PluginId::new("ssh-hardening"),
@@ -245,7 +251,7 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
         &ids,
         false,
         &HardenerConfig::default(),
-        None,
+        Some(manager),
         Some(logger),
         &OutputFormat::Json,
         true,
@@ -298,6 +304,41 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
             .expect("verify"),
         "the trail must still verify after a failed apply"
     );
+}
+
+/// Without a checkpoint manager no plugin that would change the host may run,
+/// whoever calls this: The command, the fleet apply and the desktop, which
+/// starts one of the two. The dry run beside it is the control.
+#[tokio::test]
+async fn an_apply_without_a_checkpoint_manager_is_refused_and_a_dry_run_is_not() {
+    let ids = vec![
+        PluginId::new("ssh-hardening"),
+        PluginId::new("kernel-hardening"),
+    ];
+    for dry_run in [false, true] {
+        let host = MockExecutor::new().with_file("/etc/ssh/sshd_config", "PermitRootLogin yes\n");
+        let result = apply_host(
+            Arc::new(host.clone()),
+            &ids,
+            dry_run,
+            &HardenerConfig::default(),
+            None,
+            None,
+            &OutputFormat::Json,
+            true,
+        )
+        .await;
+
+        assert!(host.log().files_written.is_empty(), "dry run: {dry_run}");
+        assert!(result.results.is_empty(), "dry run: {dry_run}");
+        if dry_run {
+            assert!(result.errored.is_empty(), "{:?}", result.errored);
+            assert_eq!(result.validation_reports.len(), ids.len());
+        } else {
+            assert_eq!(result.errored, ids);
+            assert!(result.had_failure);
+        }
+    }
 }
 
 /// `apply` refused at the privilege gate used to file nothing, while `batch

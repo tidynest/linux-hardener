@@ -164,3 +164,23 @@ fn no_legacy_key_leaves_the_new_path_alone() {
 
     assert!(!current.exists(), "no key must be invented from nothing");
 }
+
+/// A store that does not open refuses the apply, and the message has to say so
+/// in full: That the host is untouched, where to look and what went wrong.
+#[test]
+fn a_store_that_does_not_open_refuses_the_apply_and_says_what_to_do() {
+    let cause = anyhow!("unable to open database file").context("Database error");
+
+    let refusal = apply_refusal(&cause).to_string();
+
+    for part in [
+        "Apply refused, nothing was changed",
+        SYSTEM_DATA_DIR,
+        SYSTEM_KEY_DIR,
+        "then apply again",
+        "--dry-run",
+        "Database error: unable to open database file",
+    ] {
+        assert!(refusal.contains(part), "{part} is missing from: {refusal}");
+    }
+}

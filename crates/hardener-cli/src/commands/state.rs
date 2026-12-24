@@ -1,6 +1,6 @@
 //! Shared state initialisation - database and signing key paths
 
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use hardener_state::signing::repair_narrowed_directory_mode;
 use hardener_state::{ActionType, AuditLogger, CheckpointManager, CheckpointSigner, init_db};
 use std::os::unix::fs::PermissionsExt;
@@ -105,6 +105,24 @@ pub async fn get_checkpoint_manager() -> Result<CheckpointManager> {
     let pool = init_db(Some(db_path.as_path())).await?;
     let signer = CheckpointSigner::new_with_path(&key_path)?;
     Ok(CheckpointManager::new_with_signer(pool, signer)?)
+}
+
+/// [`get_checkpoint_manager`] for an apply, which must not start without one.
+pub async fn checkpoint_manager_for_apply() -> Result<CheckpointManager> {
+    get_checkpoint_manager()
+        .await
+        .map_err(|cause| apply_refusal(&cause))
+}
+
+/// What an operator reads when an apply is refused because the checkpoint store
+/// did not open: What happened, what to check, and the cause as it was given.
+fn apply_refusal(cause: &anyhow::Error) -> anyhow::Error {
+    anyhow!(
+        "Apply refused, nothing was changed: The checkpoint store could not be opened, so the \
+         apply could not be rolled back. For root, check that {SYSTEM_DATA_DIR} and \
+         {SYSTEM_KEY_DIR} can be written to and that the disk is not full, then apply again. \
+         A `--dry-run` needs no checkpoint. Cause: {cause:#}"
+    )
 }
 
 // The audit log's location, the effective user and the config writer all live
