@@ -1444,3 +1444,116 @@ fn sha_rounds_defined_twice_are_judged_by_the_weaker_reader_and_collapsed() {
         );
     }
 }
+
+/// One definition is left, so it must not take from a reader what it had: the
+/// higher of the two lines survives, whichever order they come in.
+#[test]
+fn a_cost_defined_twice_keeps_the_higher_value() {
+    let config = PluginConfig::default();
+    for (first, last) in [("8", "3"), ("3", "8")] {
+        let h = hashing(
+            &format!(
+                "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR {first}\nYESCRYPT_COST_FACTOR {last}\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+            capable(),
+        );
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("YESCRYPT_COST_FACTOR", "8".to_string())],
+            "{first} then {last}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(
+            projected, "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 8\n",
+            "{first} then {last}"
+        );
+        let again = hashing(
+            &projected,
+            lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+            capable(),
+        );
+        assert!(again.plan_writes(&config).is_empty());
+    }
+}
+
+/// Keeping the higher line would write a cost the host cannot carry, and
+/// keeping the lower would lower one, so neither is written and the run says so.
+#[test]
+fn a_higher_duplicate_the_memory_cannot_carry_is_left_and_reported() {
+    let config = PluginConfig::default();
+    for (first, last) in [("8", "3"), ("3", "8")] {
+        let h = Hashing::new(
+            &config,
+            format!(
+                "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR {first}\nYESCRYPT_COST_FACTOR {last}\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+            capable(),
+            ONE_GIB,
+        );
+        assert!(h.plan_writes(&config).is_empty(), "{first} then {last}");
+        let refusals = h.cost_refusals(&config);
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        let (cost, message) = &refusals[0];
+        assert_eq!(*cost, 8);
+        assert!(message.contains("more than once"), "{message}");
+        assert!(message.contains("set to 6"), "{message}");
+    }
+}
+
+/// pam_unix reads the maximum from the first line and shadow from the last.
+/// With no minimum set, shadow's maximum stands in for it, so a new minimum
+/// is written only where that one is short.
+#[test]
+fn a_sha_maximum_defined_twice_keeps_the_higher_value() {
+    let min = ("SHA_CRYPT_MIN_ROUNDS", "100000".to_string());
+    let max = ("SHA_CRYPT_MAX_ROUNDS", "200000".to_string());
+    for (first, last, expected) in [
+        ("200000", "5000", vec![min, max.clone()]),
+        ("5000", "200000", vec![max]),
+    ] {
+        let h = hashing(
+            &format!(
+                "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MAX_ROUNDS {first}\nSHA_CRYPT_MAX_ROUNDS {last}\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+            rhel9(),
+        );
+        assert_eq!(
+            h.plan_writes(&PluginConfig::default()),
+            expected,
+            "{first} then {last}"
+        );
+    }
+}
+
+/// Only shadow reads the minimum, so its last line is the whole answer: a
+/// higher first line was never in force, and a lower one needs no write.
+#[test]
+fn a_sha_minimum_defined_twice_is_judged_by_its_last_line_alone() {
+    let max = ("SHA_CRYPT_MAX_ROUNDS", "100000".to_string());
+    for (first, last, expected) in [
+        (
+            "200000",
+            "5000",
+            vec![("SHA_CRYPT_MIN_ROUNDS", "100000".to_string()), max.clone()],
+        ),
+        ("5000", "200000", vec![max]),
+    ] {
+        let h = hashing(
+            &format!(
+                "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS {first}\n\
+                 SHA_CRYPT_MIN_ROUNDS {last}\nSHA_CRYPT_MAX_ROUNDS 5000\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+            rhel9(),
+        );
+        assert_eq!(
+            h.plan_writes(&PluginConfig::default()),
+            expected,
+            "{first} then {last}"
+        );
+    }
+}

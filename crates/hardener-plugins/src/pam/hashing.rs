@@ -1100,6 +1100,24 @@ fn plan_method(
     Some(floor.map_or(target, |f| f.max(target)))
 }
 
+/// A cost value as a number, or `None` where it is unset or not one.
+fn cost_number(raw: Option<String>) -> Option<u64> {
+    raw?.trim().parse().ok()
+}
+
+/// The value to write so that every reader gets at least `target`, or `None`
+/// where each reading already does.
+///
+/// The write leaves one definition, so it takes the highest reading rather
+/// than the bare target: a reader that had more than the target keeps it.
+fn raised_cost(readings: &[Option<u64>], target: u64, cap: u64) -> Option<u64> {
+    if readings.iter().all(|r| r.is_some_and(|n| n >= target)) {
+        return None;
+    }
+    let highest = readings.iter().flatten().copied().fold(target, u64::max);
+    Some(highest.min(cap))
+}
+
 /// `content` with `key` set to `value`, written the way login.defs takes it.
 fn set_login_defs(content: &str, key: &str, value: &str) -> String {
     set_config_directive(
@@ -1230,6 +1248,56 @@ impl Hashing {
         Some((name, planned))
     }
 
+    /// The cost directive to raise and the cost to reach, or `None` where every
+    /// path already has it or an exception accepts what is there.
+    fn cost_to_raise(&self, config: &PluginConfig) -> Option<(&'static str, u64)> {
+        let (name, target) = self.planned_cost(config)?;
+        let short = self
+            .read_cost(name, &self.login_defs, target)
+            .lowest
+            .is_none_or(|lowest| lowest < target);
+        (short && !self.cost_excepted(config)).then_some((name, target))
+    }
+
+    /// The one `YESCRYPT_COST_FACTOR` that brings both readers to `target`.
+    fn cost_factor_write(&self, target: u64) -> Option<u64> {
+        let readings = [login_defs_value, pam_login_defs_value]
+            .map(|read| cost_number(read(&self.login_defs, YESCRYPT_COST_FACTOR)));
+        raised_cost(&readings, target, YESCRYPT_COST_MAX)
+    }
+
+    /// The higher cost of a `YESCRYPT_COST_FACTOR` defined twice, where this
+    /// host's memory cannot carry it, and why the lines are left alone. Pure.
+    ///
+    /// Leaving one line would either lower a cost or give the unaffordable one
+    /// to both readers, and this tool does neither, so the choice is the
+    /// operator's.
+    fn duplicate_refusal(&self, config: &PluginConfig) -> Option<(u64, String)> {
+        let (name, target) = self.cost_to_raise(config)?;
+        if name != YESCRYPT_COST_FACTOR {
+            return None;
+        }
+        let cost = self.cost_factor_write(target)?;
+        let reason = unaffordable(cost, &self.mem_total_kib)?;
+        Some((
+            cost,
+            format!(
+                "{reason}. /etc/login.defs defines YESCRYPT_COST_FACTOR more than once and one \
+                 line asks for that cost. apply never lowers a cost, so it leaves those lines \
+                 alone: Keep a single line there, set to {}",
+                affordable_fallback(&self.mem_total_kib)
+            ),
+        ))
+    }
+
+    /// Every yescrypt cost this run refuses to write, each with its message.
+    pub(super) fn cost_refusals(&self, config: &PluginConfig) -> Vec<(u64, String)> {
+        self.cost_refusal(config)
+            .into_iter()
+            .chain(self.duplicate_refusal(config))
+            .collect()
+    }
+
     /// `name`'s reading of `login_defs` against `target`.
     fn read_cost(&self, name: &str, login_defs: &str, target: u64) -> CostReading {
         if name == YESCRYPT_COST_FACTOR {
@@ -1242,43 +1310,42 @@ impl Hashing {
     /// The `login.defs` keys apply writes, in order. Pure, and the one
     /// definition scan, apply and validate all use. Tighten-only throughout:
     /// see [`plan_method`] for the algorithm, and a cost is raised to
-    /// [`Hashing::planned_cost`] only where the file holds less.
+    /// [`Hashing::planned_cost`] only where the file holds less, keeping the
+    /// higher value of a key defined twice (see [`raised_cost`]).
     pub(super) fn plan_writes(&self, config: &PluginConfig) -> Vec<(&'static str, String)> {
         let mut writes = Vec::new();
         if let Some(method) = self.method_write {
             writes.push((ENCRYPT_METHOD, method.login_defs_name().to_string()));
         }
-        if let Some((name, target)) = self.planned_cost(config)
-            && !self.cost_excepted(config)
-            && self
-                .read_cost(name, &self.login_defs, target)
-                .lowest
-                .is_none_or(|lowest| lowest < target)
-        {
-            // The lower of what shadow and pam_unix read, which differ only
-            // where the file defines the key more than once.
-            let number = |key: &str| {
-                let parse = |raw: Option<String>| raw?.trim().parse::<u64>().ok();
-                let shadow = parse(login_defs_value(&self.login_defs, key))?;
-                let pam = parse(pam_login_defs_value(&self.login_defs, key))?;
-                Some(shadow.min(pam))
-            };
-            if name == YESCRYPT_COST_FACTOR {
-                if number(YESCRYPT_COST_FACTOR).is_none_or(|n| n < target) {
-                    writes.push((YESCRYPT_COST_FACTOR, target.to_string()));
-                }
-            } else {
-                // pam_unix reads only the maximum, and shadow lets either
-                // stand in for the other, so the minimum needs writing only
-                // where it is set too low or neither is enough.
-                let max_ok = number(SHA_CRYPT_MAX_ROUNDS).is_some_and(|n| n >= target);
-                let min_ok = number(SHA_CRYPT_MIN_ROUNDS).map_or(max_ok, |n| n >= target);
-                if !min_ok {
-                    writes.push((SHA_CRYPT_MIN_ROUNDS, target.to_string()));
-                }
-                if !max_ok {
-                    writes.push((SHA_CRYPT_MAX_ROUNDS, target.to_string()));
-                }
+        let Some((name, target)) = self.cost_to_raise(config) else {
+            return writes;
+        };
+        if name == YESCRYPT_COST_FACTOR {
+            if self.duplicate_refusal(config).is_none()
+                && let Some(cost) = self.cost_factor_write(target)
+            {
+                writes.push((YESCRYPT_COST_FACTOR, cost.to_string()));
+            }
+            return writes;
+        }
+        // shadow alone reads the minimum, and takes the maximum in its place
+        // where the file sets none, so that is what the minimum must not fall
+        // below. pam_unix reads only the maximum.
+        let shadow_max = cost_number(login_defs_value(&self.login_defs, SHA_CRYPT_MAX_ROUNDS));
+        let pam_max = cost_number(pam_login_defs_value(&self.login_defs, SHA_CRYPT_MAX_ROUNDS));
+        let min = cost_number(login_defs_value(&self.login_defs, SHA_CRYPT_MIN_ROUNDS));
+        for (key, rounds) in [
+            (
+                SHA_CRYPT_MIN_ROUNDS,
+                raised_cost(&[min.or(shadow_max)], target, SHA_ROUNDS_MAX),
+            ),
+            (
+                SHA_CRYPT_MAX_ROUNDS,
+                raised_cost(&[shadow_max, pam_max], target, SHA_ROUNDS_MAX),
+            ),
+        ] {
+            if let Some(rounds) = rounds {
+                writes.push((key, rounds.to_string()));
             }
         }
         writes
@@ -1588,7 +1655,7 @@ pub(super) fn scan_findings(config: &PluginConfig, h: &Hashing) -> HashingScan {
         && reading.lowest.is_none_or(|lowest| lowest < target)
     {
         let mut remediation = Vec::new();
-        if let Some((cost, message)) = h.cost_refusal(config) {
+        for (cost, message) in h.cost_refusals(config) {
             remediation.push(format!(
                 "apply will not raise the cost to {cost} here: {message}"
             ));
@@ -1973,7 +2040,7 @@ pub(super) async fn apply(
         });
     }
 
-    if let Some((cost, message)) = h.cost_refusal(config) {
+    for (cost, message) in h.cost_refusals(config) {
         warn!("Refusing YESCRYPT_COST_FACTOR {}: {}", cost, message);
         success = false;
         changes.push(Change {
@@ -2073,7 +2140,7 @@ pub(super) async fn validate(
         }
     }
 
-    if let Some((cost, message)) = h.cost_refusal(config) {
+    for (cost, message) in h.cost_refusals(config) {
         preview.issues.push(ValidationIssue {
             validation_issue_config_key: Some(YESCRYPT_COST_FACTOR.to_string()),
             validation_issue_message: format!(

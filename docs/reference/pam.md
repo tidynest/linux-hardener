@@ -110,6 +110,14 @@ run shows the refusal as a High issue. A container's cgroup memory limit is not
 read, so choose the cost by hand on a host whose real limit is lower than
 `MemTotal`.
 
+**A cost defined twice keeps the higher value.** shadow reads the last
+`YESCRYPT_COST_FACTOR` or `SHA_CRYPT_MAX_ROUNDS` line and `pam_unix` the first,
+so where either is too low, `apply` leaves one line with the highest of the two
+and the target. Only shadow reads `SHA_CRYPT_MIN_ROUNDS`, so only its last line
+counts. Where the higher yescrypt cost is more than the host's memory can carry,
+`apply` leaves both lines alone and reports it, because it neither lowers a cost
+nor writes one the host cannot afford.
+
 **A cost already in force that the host cannot carry is reported.** The cost
 check only asks whether the cost is high enough, and `apply` never lowers one,
 so a host where a cost was raised by hand (to the 1 GiB of cost 11, say) would
