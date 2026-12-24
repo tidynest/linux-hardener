@@ -79,11 +79,11 @@ enum SavedMode {
 
 /// The mode a SELinux configuration file names.
 ///
-/// The first `SELINUX=` line wins, as it does for SELinux itself. A commented
-/// line is skipped by the prefix match alone, since `#SELINUX=` does not start
-/// with `SELINUX=`; the explicit comment test this replaces could never change
-/// an answer. Only the first word of the value counts, so a trailing note is
-/// not part of the mode and an empty value names none.
+/// The first `SELINUX=` line that names a mode wins. A commented line is
+/// skipped by the prefix match alone, since `#SELINUX=` does not start with
+/// `SELINUX=`; the explicit comment test this replaces could never change an
+/// answer. Only the first word of the value counts, so a trailing note is not
+/// part of the mode and an empty value names none.
 fn selinux_config_mode(content: &str) -> Option<&str> {
     content.lines().find_map(|line| {
         line.trim()
@@ -321,7 +321,9 @@ impl MacHardeningPlugin {
             Some(mode) => SavedMode::Named(mode.to_string()),
             // The file exists, so this is an SELinux host, but it names no
             // mode. Unknown rather than absent, for the same reason.
-            None => SavedMode::Unknown(format!("no SELINUX= directive in {SELINUX_CONFIG_PATH}")),
+            None => SavedMode::Unknown(format!(
+                "no SELINUX= line in {SELINUX_CONFIG_PATH} names a mode"
+            )),
         }
     }
 

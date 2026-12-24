@@ -141,8 +141,8 @@ async fn a_host_with_no_selinux_config_reloads_apparmor() {
 
 #[test]
 fn the_mode_parse_skips_comments_and_takes_the_first_directive() {
-    // Pins the parse contract rather than the fix: SELinux itself takes the
-    // first SELINUX= line, and a commented one sets nothing.
+    // Pins the parse contract rather than the fix: The first SELINUX= line that
+    // names a mode wins, and a commented one sets nothing.
     let argument = |content| selinux_config_mode(content).map(setenforce_argument);
     assert_eq!(
         argument("# SELINUX=disabled\nSELINUX=enforcing\nSELINUX=permissive\n"),
@@ -160,6 +160,10 @@ fn the_mode_parse_skips_comments_and_takes_the_first_directive() {
     );
     assert_eq!(selinux_config_mode("SELINUX=\n"), None);
     assert_eq!(selinux_config_mode("SELINUX=   \n"), None);
+    assert_eq!(
+        selinux_config_mode("SELINUX=\nSELINUX=permissive\n"),
+        Some("permissive")
+    );
 }
 
 #[tokio::test]

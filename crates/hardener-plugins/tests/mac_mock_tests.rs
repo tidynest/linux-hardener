@@ -1737,20 +1737,29 @@ async fn a_saved_mode_that_could_not_be_learned_is_unchecked() {
             "unreadable",
             selinux_enforcing_executor().with_read_permission_denied(SELINUX_CONFIG),
             UncheckedBlocker::Privilege,
+            "could not determine the mode SELinux boots into",
         ),
         (
             "only a commented directive",
             selinux_enforcing_executor().with_file(SELINUX_CONFIG, "#SELINUX=enforcing\n"),
             UncheckedBlocker::Unknown,
+            "no SELINUX= line in /etc/selinux/config names a mode",
+        ),
+        (
+            "a directive with no value",
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, "SELINUX=\n"),
+            UncheckedBlocker::Unknown,
+            "no SELINUX= line in /etc/selinux/config names a mode",
         ),
         (
             "missing",
             selinux_enforcing_executor().without_file(SELINUX_CONFIG),
             UncheckedBlocker::Environment,
+            "/etc/selinux/config does not exist",
         ),
     ];
 
-    for (case, executor, blocker) in cases {
+    for (case, executor, blocker, reason) in cases {
         let result = scan_mac(executor).await;
 
         assert!(
@@ -1765,6 +1774,11 @@ async fn a_saved_mode_that_could_not_be_learned_is_unchecked() {
             "{case}"
         );
         assert_eq!(entry.unchecked_blocker, blocker, "{case}");
+        assert!(
+            entry.unchecked_reason.contains(reason),
+            "{case}: {}",
+            entry.unchecked_reason
+        );
         assert!(
             entry.unchecked_compliance.iter().any(|m| {
                 m.compliance_framework == ComplianceFramework::CIS
