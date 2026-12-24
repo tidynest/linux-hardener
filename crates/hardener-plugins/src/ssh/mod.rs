@@ -19,6 +19,7 @@ mod dropin;
 // parsers; every other consumer meets them through scan, apply and validate.
 pub(crate) mod include;
 mod second_factor;
+mod staleness;
 mod validate;
 
 pub use second_factor::root_cannot_finish_second_step;
@@ -679,60 +680,50 @@ impl SshHardeningPlugin {
     /// to service command for non-systemd systems.
     ///
     /// # Returns
-    /// Ok(()) if restart succeeded, or an error describing the failure.
+    /// Ok(()) if restart succeeded, or an error naming every attempt and what
+    /// it answered.
     async fn restart_ssh_service(ctx: &Context) -> Result<()> {
-        // Try systemctl first (most modern distribution).
-        let systemctl_result = ctx
-            .executor()
-            .execute_command("systemctl", &["restart", "sshd"])
-            .await;
-
-        match systemctl_result {
-            Ok(output) if output.success() => {
-                info!("SSH service restarted successfully via systemctl");
-                return Ok(());
-            }
-            Ok(output) => {
-                warn!("systemctl restart sshd failed: {}", output.stderr);
-            }
-            Err(e) => {
-                warn!("systemctl command failed: {}", e);
-            }
-        }
-
-        // Fallback to the service command, under both names the families use.
+        // systemctl first, which most distributions have. Then the
+        // service command, under both names the families use.
         //
-        // Only reachable once systemctl has already failed, so the host has no
-        // working systemd and its init script is what matters: Debian calls it
-        // `ssh`, the Red Hat family and openSUSE call it `sshd`. This asked for
-        // Debian's name on every distribution, so a non-systemd Rocky or Fedora
-        // host was told to restart a service that does not exist there, and the
-        // message it got back named that absence rather than the real problem.
-        // Trying both costs one extra process on the host where the first name
-        // is wrong, which is cheaper and far more predictable than detecting
-        // the distribution to choose.
+        // The fallback is for a host with no working systemd, where its init
+        // script is what matters: Debian calls it `ssh`, the Red Hat family and
+        // openSUSE call it `sshd`. This asked for Debian's name on every
+        // distribution, so a non-systemd Rocky or Fedora host was told to
+        // restart a service that does not exist there, and the message it got
+        // back named that absence rather than the real problem. Trying both
+        // costs one extra process on the host where the first name is wrong,
+        // which is cheaper and far more predictable than detecting the
+        // distribution to choose.
         //
-        // `sshd` first, to match the systemctl attempt above; the divergence
-        // probe is tied to that same name and says so at `divergence.rs`.
+        // `sshd` first, to match the systemctl attempt; the divergence probe is
+        // tied to that same name and says so at `divergence.rs`.
         let mut attempts = Vec::new();
-        for unit in ["sshd", "ssh"] {
-            match ctx
-                .executor()
-                .execute_command("service", &[unit, "restart"])
-                .await
-            {
+        for (program, args) in [
+            ("systemctl", ["restart", "sshd"]),
+            ("service", ["sshd", "restart"]),
+            ("service", ["ssh", "restart"]),
+        ] {
+            let command = format!("{program} {}", args.join(" "));
+            let answer = match ctx.executor().execute_command(program, &args).await {
                 Ok(output) if output.success() => {
-                    info!("SSH service restarted successfully via `service {unit} restart`");
+                    info!("SSH service restarted successfully via `{command}`");
                     return Ok(());
                 }
-                Ok(output) => attempts.push(format!("`service {unit} restart`: {}", output.stderr)),
-                Err(e) => attempts.push(format!("`service {unit} restart`: {e:#}")),
-            }
+                Ok(output) => output.stderr,
+                Err(e) => format!("{e:#}"),
+            };
+            // systemctl explains a refusal over several lines, and the change
+            // this ends up in is printed as one.
+            let answer = answer.split_whitespace().collect::<Vec<_>>().join(" ");
+            warn!("`{command}` failed: {answer}");
+            attempts.push(format!("`{command}`: {answer}"));
         }
 
-        // Every attempt, not just the last. Reporting one would send an
-        // operator after the wrong init script, and reporting the last would
-        // hide that the other name was tried at all.
+        // Every attempt, systemctl's included. On a systemd host its answer is
+        // the real one, such as a start limit hit, and the service attempts
+        // only say that there is no such command. Reporting those alone sent
+        // the operator after the fallback instead of the failure.
         Err(hardener_common::error::HardeningError::Plugin(format!(
             "Failed to restart SSH service: {}",
             attempts.join("; ")
@@ -1516,6 +1507,9 @@ impl HardeningPlugin for SshHardeningPlugin {
             plugin_id: PluginId::new("ssh-hardening"),
             plugin_name: "SSH Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            // `Saved` although `staleness` asks systemd about the running
+            // unit: That check can miss an unloaded change, so a clean scan
+            // still speaks for the files alone.
             plugin_reads: StateSource::Saved,
         }
     }

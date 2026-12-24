@@ -1235,6 +1235,56 @@ async fn ssh_apply_restart_failure_names_both_service_attempts() {
     );
 }
 
+/// On a systemd host systemctl's answer is the real one, and the `service`
+/// attempts only say there is no such command. Leaving systemctl out made a
+/// start limit read as a missing `service` binary. Asserted on the change an
+/// apply reports and on the error a rollback reports, since both reach the
+/// operator, and as one line, because systemctl explains itself over several.
+#[tokio::test]
+async fn ssh_restart_failure_names_what_systemctl_answered() {
+    let executor = apply_ready_executor("# minimal config\n").with_command(
+        "systemctl",
+        &["restart", "sshd"],
+        CommandOutput {
+            stdout: String::new(),
+            stderr: "Job for sshd.service failed.\nstart request repeated too quickly\n"
+                .to_string(),
+            exit_code: 1,
+        },
+    );
+
+    let applied = run_ssh_apply(&executor)
+        .await
+        .apply_changes
+        .into_iter()
+        .find_map(|change| {
+            change
+                .change_error
+                .filter(|error| error.contains("restart SSH service"))
+        })
+        .expect("the failed restart must be a failed change");
+    let rolled_back = SshHardeningPlugin::new()
+        .reload_after_rollback(&Context::with_executor(Arc::new(executor)), &[])
+        .await
+        .expect_err("a restart nothing could perform must fail the reload")
+        .to_string();
+
+    assert_eq!(applied, rolled_back);
+    let positions: Vec<Option<usize>> = [
+        "`systemctl restart sshd`: Job for sshd.service failed. start request repeated too quickly;",
+        "`service sshd restart`: ",
+        "`service ssh restart`: ",
+    ]
+    .iter()
+    .map(|attempt| applied.find(attempt))
+    .collect();
+    assert!(
+        positions.iter().all(Option::is_some) && positions.is_sorted(),
+        "every attempt must be named, in the order tried, got: {applied}"
+    );
+    assert!(!applied.contains('\n'), "{applied:?}");
+}
+
 /// A candidate `sshd -t` rejects must leave nothing counted as applied.
 ///
 /// The gate runs ahead of the first write precisely so a bad candidate touches
@@ -5142,8 +5192,10 @@ async fn the_preview_flags_refusals_the_files_alone_show() {
 }
 
 /// Every SSH verdict is about sshd_config on disk, which sshd loads at its
-/// next start or reload. The running daemon may still use something else, and
-/// nothing in the scan asks it, so no finding may claim the running state.
+/// next start or reload. The running daemon may still use something else, so no
+/// finding about a directive may claim the running state. The one finding that
+/// asks about the daemon is `ssh-config-not-reloaded`, which this host, with no
+/// systemctl to ask, does not raise.
 #[tokio::test]
 async fn every_ssh_finding_and_the_plugin_say_they_read_the_saved_config() {
     let ctx = Context::with_executor(Arc::new(insecure_ssh_executor()));
@@ -5161,4 +5213,157 @@ async fn every_ssh_finding_and_the_plugin_say_they_read_the_saved_config() {
         );
     }
     assert_eq!(plugin.metadata().plugin_reads, StateSource::Saved);
+}
+
+/// The compliant host with an emptied drop-in, its `stat` answering `times` and
+/// its systemctl answering `shown` for `sshd`. The drop-in is empty on purpose:
+/// It sets nothing, and emptying it is still a change sshd has to load.
+fn host_with_file_times(times: &str, shown: &str) -> MockExecutor {
+    host_with_dropin(
+        &format!("Include /etc/ssh/sshd_config.d/*.conf\n{COMPLIANT_SSHD_CONFIG}"),
+        "50-local.conf",
+        "",
+    )
+    .with_command(
+        "stat",
+        &[
+            "-c",
+            "%Y",
+            "--",
+            "/etc/ssh/sshd_config.d/50-local.conf",
+            "/etc/ssh/sshd_config",
+        ],
+        ok_output(times),
+    )
+    .with_command("systemctl", &show_unit("sshd"), ok_output(shown))
+}
+
+/// The arguments the scan asks systemctl about `unit` with.
+fn show_unit(unit: &str) -> [&str; 7] {
+    [
+        "show",
+        unit,
+        "-p",
+        "ActiveState",
+        "-p",
+        "StateChangeTimestamp",
+        "--timestamp=unix",
+    ]
+}
+
+/// The findings of a scan that must complete with nothing left unchecked.
+async fn completed_scan_findings(executor: MockExecutor) -> Vec<hardener_core::plugin::Finding> {
+    let ctx = Context::with_executor(Arc::new(executor));
+    let result = SshHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .expect("scan must run");
+    assert!(result.scan_success, "{:?}", result.scan_error);
+    assert!(result.scan_unchecked.is_empty());
+    result.scan_findings
+}
+
+const ACTIVE_SINCE_2000: &str = "ActiveState=active\nStateChangeTimestamp=@2000\n";
+
+/// A file edited after sshd last loaded its configuration is the case every
+/// other SSH check is blind to: The files pass and the daemon serves the old
+/// ones. The finding names the newest file, not the main one.
+#[tokio::test]
+async fn a_config_file_newer_than_the_running_sshd_is_a_finding() {
+    let findings =
+        completed_scan_findings(host_with_file_times("2001\n1500\n", ACTIVE_SINCE_2000)).await;
+
+    let ids: Vec<&str> = findings.iter().map(|f| f.finding_id.as_str()).collect();
+    assert_eq!(ids, ["ssh-config-not-reloaded"]);
+    let finding = &findings[0];
+    assert_eq!(finding.finding_severity, Severity::Medium);
+    assert_eq!(finding.finding_state_source, StateSource::Both);
+    assert!(finding.finding_compliance.is_empty());
+    assert_eq!(
+        finding.finding_current_value,
+        "/etc/ssh/sshd_config.d/50-local.conf modified 1970-01-01 00:33:21 UTC, \
+         sshd last started or reloaded 1970-01-01 00:33:20 UTC"
+    );
+    assert!(
+        finding
+            .finding_remediation_steps
+            .iter()
+            .any(|step| step.contains("systemctl reload sshd")),
+        "{:?}",
+        finding.finding_remediation_steps
+    );
+}
+
+/// Debian and Ubuntu name the unit `ssh`. Where `sshd` names no running unit,
+/// the answer and the remedy both have to use the other name.
+#[tokio::test]
+async fn the_debian_unit_name_is_asked_and_named_in_the_remedy() {
+    let executor = host_with_file_times("2001\n1500\n", "ActiveState=inactive\n").with_command(
+        "systemctl",
+        &show_unit("ssh"),
+        ok_output(ACTIVE_SINCE_2000),
+    );
+
+    let findings = completed_scan_findings(executor).await;
+
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(
+        findings[0]
+            .finding_remediation_steps
+            .contains(&"Reload the SSH service: systemctl reload ssh".to_string()),
+        "{:?}",
+        findings[0].finding_remediation_steps
+    );
+}
+
+/// Nothing to say where sshd loaded its files after the last edit or in the
+/// same second, where no unit is running, and where a time cannot be read.
+#[tokio::test]
+async fn a_loaded_stopped_or_unreadable_sshd_is_no_staleness_finding() {
+    let mut raised = Vec::new();
+    for (case, times, shown) in [
+        ("older", "1999\n1500\n", ACTIVE_SINCE_2000),
+        ("same second", "2000\n1500\n", ACTIVE_SINCE_2000),
+        (
+            "inactive",
+            "2001\n1500\n",
+            "ActiveState=inactive\nStateChangeTimestamp=@2000\n",
+        ),
+        (
+            "unparseable unit time",
+            "2001\n1500\n",
+            "ActiveState=active\nStateChangeTimestamp=\n",
+        ),
+        ("unparseable file time", "2001\nsoon\n", ACTIVE_SINCE_2000),
+        ("a file missing", "2001\n", ACTIVE_SINCE_2000),
+    ] {
+        if !completed_scan_findings(host_with_file_times(times, shown))
+            .await
+            .is_empty()
+        {
+            raised.push(case);
+        }
+    }
+    assert!(raised.is_empty(), "raised for: {raised:?}");
+}
+
+/// A host that cannot answer either question stays a completed, clean scan.
+/// The plain compliant fixture registers neither command, and the second host
+/// answers `stat` alone while its systemctl refuses the option.
+#[tokio::test]
+async fn a_probe_that_cannot_run_leaves_the_scan_clean() {
+    let unregistered = completed_scan_findings(secure_ssh_executor()).await;
+    let refused = completed_scan_findings(host_with_file_times("2001\n1500\n", "").with_command(
+        "systemctl",
+        &show_unit("sshd"),
+        CommandOutput {
+            stdout: String::new(),
+            stderr: "Failed to parse timestamp style: unix".to_string(),
+            exit_code: 1,
+        },
+    ))
+    .await;
+
+    assert!(unregistered.is_empty(), "{unregistered:?}");
+    assert!(refused.is_empty(), "{refused:?}");
 }

@@ -9,7 +9,7 @@
 use super::{
     MainConfig, SSH_CRYPTO_DIRECTIVES, SSH_DIRECTIVES, SSHD_ADMIN_CONFIG_PATH, auth_methods,
     crypto_value_is_secure, dropin, get_ssh_compliance_mappings, include, is_second_factor_only,
-    observed_value, resolved_target, second_factor, unchecked_ssh_checks,
+    observed_value, resolved_target, second_factor, staleness, unchecked_ssh_checks,
 };
 
 use hardener_common::{
@@ -353,6 +353,10 @@ pub(super) async fn scan(ctx: &Context, config: &PluginConfig) -> Result<ScanRes
             });
         }
     }
+
+    // Everything above judged the files. This asks whether sshd has loaded
+    // them since they were last changed.
+    findings.extend(staleness::finding(ctx, &resolved).await);
 
     let duration_us = start_time.elapsed().as_micros() as u64;
     Ok(ScanResult {
