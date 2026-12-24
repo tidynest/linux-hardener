@@ -842,13 +842,13 @@ build of `hardener`, and two more on arch:
   after the apply reads the same whether or not the retry happened.
 - **positive**: `apply --plugin ssh --plugin firewall` exits 0 and reports a
   login that works.
-- **key-step** (arch only): a `Match User root` block asks for the key and then
+- **key-step** (arch only): A `Match User root` block asks for the key and then
   the account password, with `PermitRootLogin yes` so root may answer. The apply
   runs through an ssh master that answered the prompt from a script. It must
   exit 0 and warn that only the key step was checked. The case also reads
-  `sshd -T` afterwards: keyboard-interactive has to be off for `testuser` and
+  `sshd -T` afterwards: Keyboard-interactive has to be off for `testuser` and
   still on for root, since the plugin holds only the global value at `no`.
-- **root-step** (arch only): the same block with `PermitRootLogin
+- **root-step** (arch only): The same block with `PermitRootLogin
   prohibit-password`, under which sshd refuses root the password step. It is
   written but not loaded, as in the negative case. The apply must exit non-zero
   and give that refusal as the reason.

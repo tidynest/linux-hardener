@@ -47,7 +47,7 @@
 # The cost of that rule is time, not attention. Expect about an hour and a half
 # unattended on a warm cache, measured 2026-12-20 at v1.11.1 on seven
 # distributions; a cold run has not been timed. Most of it goes on container
-# creation, and it needs a working network throughout: the
+# creation, and it needs a working network throughout: The
 # bootstraps fetch from pacman, apt and podman registries, and the GUI suite
 # installs Playwright inside each container.
 #

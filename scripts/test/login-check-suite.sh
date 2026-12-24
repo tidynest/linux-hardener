@@ -28,7 +28,7 @@
 #              must exit non-zero and give that refusal as the reason.
 #
 # Both second-factor cases log in as root because an SSH apply needs a root
-# session: only file writes go through sudo, so the plugin's backup copy into
+# session: Only file writes go through sudo, so the plugin's backup copy into
 # /etc/ssh and its sshd restart would both fail as testuser.
 #
 # Between cases /etc/ssh is put back to a snapshot taken after setup, so the
@@ -257,11 +257,11 @@ INNER
     reset_or_stop "$distro" "$machine" || continue
 
     if [[ "$distro" == arch ]]; then
-        # --- key-step: a second step the check cannot answer -----------------
+        # --- key-step: A second step the check cannot answer -----------------
         log="$OUT/$distro-key-step.log"
         password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         askpass="$(as_user mktemp /tmp/login-check-askpass-XXXXXX)"
-        # Written as the operator: the kernel's protected_regular stops root
+        # Written as the operator: The kernel's protected_regular stops root
         # opening another user's file in /tmp with O_CREAT.
         printf '#!/bin/sh\necho %s\n' "$password" | as_user tee "$askpass" > /dev/null
         as_user chmod 700 "$askpass"
@@ -280,7 +280,7 @@ INNER
             echo "no ssh master past the second step, so no apply was run" >> "$log"
         fi
         rm -f "$askpass"
-        # What the apply left in force, for the log and the verdict: off for
+        # What the apply left in force, for the log and the verdict: Off for
         # everyone else, still on inside root's block.
         in_machine "$machine" >> "$log" 2>&1 << 'INNER' || true
 for user in root testuser; do
@@ -298,7 +298,7 @@ INNER
         fi
         reset_or_stop "$distro" "$machine" || continue
 
-        # --- root-step: a second step sshd refuses root ----------------------
+        # --- root-step: A second step sshd refuses root ----------------------
         # The baseline login still works, because the block loads only with the
         # apply's own restart. Loaded earlier it would fail the baseline too,
         # and the check only warns when the login was already broken.
