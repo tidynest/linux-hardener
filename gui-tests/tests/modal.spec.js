@@ -1,0 +1,128 @@
+// =============================================================================
+// SHARED MODAL SHELL (T-MODAL-01..05) - Linux Hardener GUI Tests
+// =============================================================================
+// Focus and Escape behaviour that `components/modal.rs` gives every dialog.
+// What a particular dialog shows is covered by that dialog's own spec.
+//
+// Every test waits for the dialog to hold focus before pressing a key. Focus
+// moves in an effect after mount, so a key pressed on visibility alone can
+// still land on the opener.
+// =============================================================================
+
+const { test, expect } = require('@playwright/test');
+const { loadApp, runScan } = require('./helpers');
+
+const dialog = (page) => page.getByRole('dialog');
+
+// Scan, expand one finding, open its exception form. Returns the opener.
+async function openExceptionModal(page) {
+  await loadApp(page, '/analysis');
+  await runScan(page);
+  await page.getByRole('button', { name: 'Bluetooth service enabled' }).click();
+  const opener = page.getByRole('button', { name: 'Accept This Finding', exact: true });
+  await opener.click();
+  await expect(dialog(page)).toBeFocused();
+  return opener;
+}
+
+// History tab -> first checkpoint's Roll back button.
+async function openRollbackModal(page) {
+  await page.getByRole('tab', { name: 'History' }).click();
+  await page.getByRole('button', { name: 'Roll back', exact: true }).first().click();
+  await expect(dialog(page)).toBeFocused();
+}
+
+test.describe('Modal shell', () => {
+  // T-MODAL-01: Tab and Shift+Tab wrap at the ends of the dialog
+  //
+  // "Accept Finding" is the last button in the markup but is disabled until a
+  // reason is typed, so the last stop is Cancel at first. Typing the reason
+  // moves the end, which a list taken once on mount would miss.
+  test('T-MODAL-01: Tab and Shift+Tab stay inside the dialog', async ({ page }) => {
+    await openExceptionModal(page);
+    const reason = page.getByLabel('Reason');
+    const cancel = dialog(page).getByRole('button', { name: 'Cancel', exact: true });
+    const submit = dialog(page).getByRole('button', { name: 'Accept Finding', exact: true });
+
+    await page.keyboard.press('Shift+Tab');
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(reason).toBeFocused();
+
+    await reason.fill('laptop needs it');
+    await expect(submit).toBeEnabled();
+    await page.keyboard.press('Shift+Tab');
+    await expect(submit).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(reason).toBeFocused();
+  });
+
+  // T-MODAL-02: Closing gives focus back to the opener, by either route
+  test('T-MODAL-02: focus returns to the control that opened the dialog', async ({ page }) => {
+    const opener = await openExceptionModal(page);
+    await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    await opener.press('Enter');
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
+  // T-MODAL-03: A stage with no control keeps focus on the dialog
+  //
+  // Restoring has no button. The result stage that replaces it does, and
+  // Shift+Tab must find it without the dialog having been remounted.
+  test('T-MODAL-03: the trap follows a dialog that swaps its contents', async ({ page }) => {
+    await loadApp(page, '/hardening', 'rollback_mode=hold');
+    await openRollbackModal(page);
+    await dialog(page).locator('.modal-actions button.btn-danger').click();
+    await expect(page.locator('.rollback-restoring')).toBeVisible();
+    await expect(dialog(page)).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(dialog(page)).toBeFocused();
+
+    // The mock installs the release function after its own latency.
+    await page.waitForFunction(() => typeof window.__releaseRollback === 'function');
+    await page.evaluate(() => window.__releaseRollback());
+    await expect(page.locator('.rollback-summary')).toBeVisible({ timeout: 15000 });
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(dialog(page).getByRole('button').last()).toBeFocused();
+  });
+
+  // T-MODAL-04: Escape closes the dialog and leaves the open finding open
+  test('T-MODAL-04: Escape in a dialog keeps the finding behind it open', async ({ page }) => {
+    await openExceptionModal(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator('.finding-detail')).toBeVisible();
+  });
+
+  // T-MODAL-05: Escape does not reach the global chain in keyboard.rs
+  //
+  // That chain clears `show_preview`, so an Escape that bubbled out of the
+  // rollback dialog would discard the review waiting on the Configure tab. The
+  // second half presses Escape with no dialog open and expects the review to
+  // go, which proves the first half could have failed.
+  test('T-MODAL-05: Escape in a dialog keeps a pending review', async ({ page }) => {
+    await loadApp(page, '/hardening');
+    await page.getByRole('button', { name: /Preview Changes/i }).click();
+    const review = page.locator('.review-panel');
+    await expect(review).toBeVisible({ timeout: 10000 });
+
+    await openRollbackModal(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Configure' }).click();
+    await expect(review).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(review).toHaveCount(0);
+  });
+});
