@@ -137,7 +137,7 @@ test.describe('Modal shell', () => {
   // Saving disables Save while it holds focus. A browser may then drop focus
   // to the body, where neither Tab nor Escape reaches the dialog.
   test('T-MODAL-06: a failed host save keeps focus in the dialog', async ({ page }) => {
-    await loadApp(page, '/hosts', 'error_mode=hostSave');
+    await loadApp(page, '/fleet', 'error_mode=hostSave');
     await page.getByRole('button', { name: 'Add Host', exact: true }).first().click();
     await expect(dialog(page)).toBeFocused();
     const name = page.getByLabel('Display Name');
