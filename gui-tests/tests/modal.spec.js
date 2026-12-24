@@ -1,5 +1,5 @@
 // =============================================================================
-// SHARED MODAL SHELL (T-MODAL-01..05) - Linux Hardener GUI Tests
+// SHARED MODAL SHELL (T-MODAL-01..06) - Linux Hardener GUI Tests
 // =============================================================================
 // Focus and Escape behaviour that `components/modal.rs` gives every dialog.
 // What a particular dialog shows is covered by that dialog's own spec.
@@ -130,5 +130,29 @@ test.describe('Modal shell', () => {
 
     await page.keyboard.press('Escape');
     await expect(review).toHaveCount(0);
+  });
+
+  // T-MODAL-06: A failed save leaves the host dialog usable from the keyboard
+  //
+  // Saving disables Save while it holds focus. A browser may then drop focus
+  // to the body, where neither Tab nor Escape reaches the dialog.
+  test('T-MODAL-06: a failed host save keeps focus in the dialog', async ({ page }) => {
+    await loadApp(page, '/hosts', 'error_mode=hostSave');
+    await page.getByRole('button', { name: 'Add Host', exact: true }).first().click();
+    await expect(dialog(page)).toBeFocused();
+    const name = page.getByLabel('Display Name');
+    await name.fill('web-09');
+    await page.getByLabel('Hostname / IP').fill('192.0.2.9');
+
+    const save = dialog(page).getByRole('button', { name: 'Save', exact: true });
+    await save.press('Enter');
+    await expect(page.getByText(/Failed to save host/)).toBeVisible();
+    await expect(save).toBeEnabled();
+    await expect(dialog(page)).toBeFocused();
+
+    await page.keyboard.press('Tab');
+    await expect(name).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
   });
 });

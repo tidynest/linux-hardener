@@ -14,14 +14,17 @@
 //! A caller whose dialog swaps its own contents between stages must also
 //! pull focus back after each swap, since removing the focused node drops
 //! focus to `<body>` and out of the subtree. Such a caller passes its own
-//! `dialog_ref` and runs that effect itself; see `rollback_modal.rs`.
+//! `dialog_ref` and runs that effect itself; see `rollback_modal.rs`. The same
+//! goes for a caller that disables the control holding focus, since a browser
+//! may drop focus then too; see `host_form.rs`.
 //!
 //! `aria-modal="true"` promises that the page behind is out of reach, and the
 //! browser does nothing to keep that promise. Tab from the last control would
 //! walk out of the dialog into the page under the backdrop, so the keydown
 //! handler wraps Tab and Shift+Tab at the two ends. The controls are looked up
 //! on every press rather than once on mount, because a dialog can swap its
-//! contents or disable a button while it is open.
+//! contents or disable a button while it is open. The handler sees only presses
+//! that start inside the dialog, so it relies on focus staying there.
 //!
 //! On close, focus goes back to whatever held it before the dialog mounted.
 //! Otherwise it drops to `<body>` and a keyboard user starts again from the

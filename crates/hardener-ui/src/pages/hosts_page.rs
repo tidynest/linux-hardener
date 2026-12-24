@@ -15,6 +15,7 @@ use hardener_types::remote::{
     FLEET_PROGRESS_EVENT, FleetProgress, RemoteConnectionInfo, RemoteConnectionStatus,
     RemoteHostProfile,
 };
+use leptos::html;
 use leptos::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -32,6 +33,7 @@ pub fn HostsPage() -> impl IntoView {
     let expanded = RwSignal::new(None::<String>);
     let connecting_host = RwSignal::new(None::<String>);
     let modal_open = RwSignal::new(false);
+    let dialog_ref = NodeRef::<html::Div>::new();
     let editing = RwSignal::new(None::<RemoteHostProfile>);
     let adhoc_draft = RwSignal::new(String::new());
     let adhoc_error = RwSignal::new(None::<String>);
@@ -371,8 +373,9 @@ pub fn HostsPage() -> impl IntoView {
                 <Modal
                     on_dismiss=Callback::new(move |_| on_modal_close(()))
                     aria_label="Host details"
+                    dialog_ref=dialog_ref
                 >
-                    <HostForm existing=editing.get() on_close=on_modal_close />
+                    <HostForm existing=editing.get() on_close=on_modal_close dialog_ref=dialog_ref />
                 </Modal>
             </Show>
         </div>
