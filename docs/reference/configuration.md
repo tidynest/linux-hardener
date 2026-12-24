@@ -1097,6 +1097,13 @@ that changed nothing about the webhook. That applies to a single hand-written
 endpoint as much as to several. Configure webhooks by file on any host where a
 webhook needs an authentication header.
 
+**Test Notification sends with the values on screen, saved or not**, and writes
+nothing. The form's fields go over the saved section, and what the form does not
+show is kept: the SMTP settings, the first endpoint's `name` and `headers`, and
+any further endpoints. This differs from a save, which drops those `headers`, so
+a webhook that needs one can pass the test and fail once it is saved from the
+desktop.
+
 **A channel switched on with nowhere to send is refused at the save**, for
 webhooks with no URL and for email with no recipient. The daemon also says so
 once when webhooks are enabled and the list is empty, which is the case a

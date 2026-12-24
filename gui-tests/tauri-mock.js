@@ -831,6 +831,17 @@
 
   // ---- Command Handler ----
 
+  // serde_wasm_bindgen serialises `json!({...})` args as a JS Map, not a plain
+  // object (struct-derived args come through as objects). Normalise at every
+  // depth so the handlers below can read args.field uniformly regardless of
+  // binding style, and so a test can read a nested field out of `__mockArgs`.
+  function plain(value) {
+    if (value instanceof Map) {
+      return Object.fromEntries([...value].map(([k, v]) => [k, plain(v)]));
+    }
+    return Array.isArray(value) ? value.map(plain) : value;
+  }
+
   async function handleInvoke(cmd, args) {
     // Every command, in order, for tests that must prove a command was NEVER
     // reached rather than only that its effects are absent. T-RBM-02 is the
@@ -840,14 +851,10 @@
     if (!window.__mockCalls) window.__mockCalls = [];
     window.__mockCalls.push(cmd);
 
-    // serde_wasm_bindgen serialises `json!({...})` args as a JS Map, not a plain
-    // object (struct-derived args come through as objects). Normalise so the
-    // handlers below can read args.field uniformly regardless of binding style.
-    if (args instanceof Map) {
-      const obj = {};
-      args.forEach((v, k) => { obj[k] = v; });
-      args = obj;
-    }
+    args = plain(args);
+    // The latest arguments of each command, for tests that must prove what was
+    // sent and not only that something was.
+    window.__mockArgs = { ...window.__mockArgs, [cmd]: args };
 
     // Simulate network latency
     await new Promise((r) => setTimeout(r, 150 + Math.random() * 200));

@@ -823,7 +823,7 @@ live finding carries, which is why neither command needs an allow-list here.
 |---------|------------|---------|
 | `get_scheduler_config` | None | `SchedulerUiConfig` |
 | `save_scheduler_config` | `config: SchedulerUiConfig` | `String` (saved path) |
-| `test_notification` | None | `TestNotificationResult` |
+| `test_notification` | `notifications: Option<NotificationUiConfig>` | `TestNotificationResult` |
 
 ### AppState Reactive Signals
 

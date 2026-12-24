@@ -8,6 +8,25 @@ use crate::state::{AppState, SchedulerForm};
 use crate::tauri_bindings;
 use leptos::prelude::*;
 
+/// Where to get the webhook URL for a destination. An unknown or empty format
+/// is treated as custom JSON, which is what a save writes for it.
+fn webhook_url_hint(format: &str) -> &'static str {
+    match format {
+        "slack" => {
+            "In Slack, create an app, turn on Incoming Webhooks, add a webhook to a channel \
+             and copy its URL."
+        }
+        "discord" => {
+            "In Discord, open the channel's settings, then Integrations, create a webhook \
+             and copy its URL."
+        }
+        _ => {
+            "Use the http or https URL of a service that accepts a JSON POST. Local and \
+             private network addresses are refused."
+        }
+    }
+}
+
 #[component]
 pub fn NotificationSection(form: SchedulerForm) -> impl IntoView {
     let app_state = expect_context::<AppState>();
@@ -16,8 +35,14 @@ pub fn NotificationSection(form: SchedulerForm) -> impl IntoView {
     let handle_test = move |_| {
         app_state.is_testing_notification.set(true);
         test_result.set(None);
+        let mut notifications = app_state
+            .scheduler_config
+            .get_untracked()
+            .unwrap_or_default()
+            .notifications;
+        form.write_notifications(&mut notifications);
         leptos::task::spawn_local(async move {
-            match tauri_bindings::invoke_test_notification().await {
+            match tauri_bindings::invoke_test_notification(notifications).await {
                 Ok(result) => test_result.set(Some((result.success, result.message))),
                 Err(e) => test_result.set(Some((false, format!("Request failed: {e}")))),
             }
@@ -78,6 +103,13 @@ pub fn NotificationSection(form: SchedulerForm) -> impl IntoView {
                         on:input=move |ev| form.email_from.set(form_helpers::input_value(&ev))
                     />
                 </div>
+                <div class="form-row">
+                    <span class="form-hint">
+                        "The mail server is set in config.toml, under \
+                         [scheduler.notifications.email]: smtp_host, smtp_port, smtp_tls and \
+                         smtp_username. The password is read from HARDENER_SMTP_PASSWORD."
+                    </span>
+                </div>
             </Show>
 
             <h3 class="subsection-title">"Webhook"</h3>
@@ -103,16 +135,19 @@ pub fn NotificationSection(form: SchedulerForm) -> impl IntoView {
                     />
                 </div>
                 <div class="form-row">
-                    <label class="form-label">"Format"</label>
+                    <label class="form-label">"Destination"</label>
                     <select
                         class="form-select"
                         prop:value=move || form.webhook_format.get()
                         on:change=move |ev| form.webhook_format.set(form_helpers::select_value(&ev))
                     >
-                        <option value="generic">"Generic JSON"</option>
+                        <option value="generic">"Custom JSON"</option>
                         <option value="slack">"Slack"</option>
                         <option value="discord">"Discord"</option>
                     </select>
+                    <span class="form-hint">
+                        {move || webhook_url_hint(&form.webhook_format.get())}
+                    </span>
                 </div>
             </Show>
 

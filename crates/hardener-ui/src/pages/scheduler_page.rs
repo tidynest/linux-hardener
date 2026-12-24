@@ -100,22 +100,11 @@ pub fn SchedulerPage() -> impl IntoView {
         let plugins = form.selected_plugins.get_untracked();
         let severity = form.min_severity.get_untracked();
         let is_enabled = form.enabled.get_untracked();
-        let recipients: Vec<String> = form
-            .email_recipients
-            .get_untracked()
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let is_email = form.email_enabled.get_untracked();
-        let from = form.email_from.get_untracked();
-        let is_webhook = form.webhook_enabled.get_untracked();
-        let url = form.webhook_url.get_untracked();
-        let webhook_format = form.webhook_format.get_untracked();
         let mut config = app_state
             .scheduler_config
             .get_untracked()
             .unwrap_or_default();
+        form.write_notifications(&mut config.notifications);
 
         app_state.is_saving_scheduler.set(true);
         save_status.set(None);
@@ -125,12 +114,6 @@ pub fn SchedulerPage() -> impl IntoView {
             config.schedule = cron;
             config.plugins = plugins;
             config.min_severity = severity;
-            config.notifications.email.enabled = is_email;
-            config.notifications.email.recipients = recipients;
-            config.notifications.email.from_address = from;
-            config.notifications.webhooks.enabled = is_webhook;
-            config.notifications.webhooks.url = url;
-            config.notifications.webhooks.format = webhook_format;
 
             match tauri_bindings::invoke_save_scheduler_config(config.clone()).await {
                 Ok(path) => {
