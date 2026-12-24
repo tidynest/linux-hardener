@@ -15,8 +15,8 @@ use crate::tauri_bindings::{
 };
 use crate::types::{ExceptionOutcome, Finding, Severity};
 use crate::utils::{
-    PluginFinding, UnrunPlugins, apply_written_exception, clear_exception,
-    group_findings_by_severity, is_auth_cancelled, severity_class, severity_label,
+    PluginFinding, UnrunPlugins, VERIFY_WITH_SUDO, VERIFY_WITH_SUDO_HINT, apply_written_exception,
+    clear_exception, group_findings_by_severity, is_auth_cancelled, severity_class, severity_label,
     split_policy_excepted, unchecked_honesty_line, unrun_plugins,
 };
 use leptos::prelude::*;
@@ -256,8 +256,13 @@ pub fn FindingsTab() -> impl IntoView {
                     <p class="findings-unchecked">
                         {move || unchecked_honesty_line(tally())}
                         <Show when=move || tally().privilege_would_help()>
-                            <button class="link-button" on:click=on_deep_scan disabled=move || deep_running.get()>
-                                {move || if deep_running.get() { "Scanning..." } else { "Run with sudo" }}
+                            {VERIFY_WITH_SUDO_HINT}
+                            <button
+                                class="link-button"
+                                on:click=on_deep_scan
+                                disabled=move || app_state.scan_in_progress()
+                            >
+                                {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
                             </button>
                         </Show>
                     </p>

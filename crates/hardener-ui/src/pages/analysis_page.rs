@@ -96,7 +96,7 @@ pub fn AnalysisPage() -> impl IntoView {
                 <button
                     class="btn btn-primary"
                     on:click=on_scan
-                    disabled=move || app_state.is_scanning.get()
+                    disabled=move || app_state.scan_in_progress()
                     aria-live="polite"
                 >
                     {move || if app_state.is_scanning.get() { "Scanning..." } else { "Run Security Scan" }}

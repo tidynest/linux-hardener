@@ -711,11 +711,16 @@ and an absence the payload does not explain names an investigation.
 
 **Deep scan (privileged re-scan):** if any scan result carries unchecked
 checks, `SecurityScore` (components/security_score.rs) renders an inline
-honesty line beneath the score bar on the Dashboard, naming the count. Its
-"Run with sudo" button calls `invoke_deep_scan`, which invokes
+honesty line beneath the score bar on the Dashboard, naming the count. Where a
+privileged run would help, the line adds that verifying changes nothing, and its
+"Verify with sudo" button calls `invoke_deep_scan`, which invokes
 `run_deep_scan` (src-tauri/src/commands/scan.rs), a pkexec-elevated sibling of
 `run_scan` that shells out to `hardener scan --format json` as root exactly
 like `run_apply` does for applies, so results match `sudo hardener scan`.
+The findings tab carries the same line and button. The scan buttons on both
+pages are disabled while either kind of scan runs
+(`AppState::scan_in_progress`), so a plain scan started there cannot overwrite
+the privileged results.
 The returned `Vec<ScanResult>` replaces `AppState.scan_results` and a
 follow-up `invoke_generate_report` call regenerates compliance reports.
 Report generation (`generate_compliance_report` and

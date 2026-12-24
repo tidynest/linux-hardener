@@ -38,7 +38,8 @@ use crate::state::{AppState, unchecked_tally};
 use crate::tauri_bindings::{invoke_deep_scan, invoke_generate_report, invoke_scan};
 use crate::types::ComplianceReport;
 use crate::utils::{
-    is_auth_cancelled, score_band, score_band_class, score_band_label, unchecked_honesty_line,
+    VERIFY_WITH_SUDO, VERIFY_WITH_SUDO_HINT, is_auth_cancelled, score_band, score_band_class,
+    score_band_label, unchecked_honesty_line,
 };
 use leptos::prelude::*;
 
@@ -216,7 +217,7 @@ pub fn SecurityScore() -> impl IntoView {
                         <button
                             class="btn btn-primary"
                             on:click=on_run_scan
-                            disabled=move || app_state.is_scanning.get()
+                            disabled=move || app_state.scan_in_progress()
                             aria-live="polite"
                         >
                             {move || if app_state.is_scanning.get() { "Scanning..." } else { "Run Security Scan" }}
@@ -238,7 +239,7 @@ pub fn SecurityScore() -> impl IntoView {
                         <button
                             class="btn btn-primary score-scan-btn"
                             on:click=on_run_scan
-                            disabled=move || app_state.is_scanning.get()
+                            disabled=move || app_state.scan_in_progress()
                             aria-live="polite"
                         >
                             {move || if app_state.is_scanning.get() { "Scanning..." } else { "Run Security Scan" }}
@@ -251,12 +252,13 @@ pub fn SecurityScore() -> impl IntoView {
                         <p class="score-honesty">
                             {move || unchecked_honesty_line(tally())}
                             <Show when=move || tally().privilege_would_help()>
+                                {VERIFY_WITH_SUDO_HINT}
                                 <button
                                     class="link-button"
                                     on:click=on_deep_scan
-                                    disabled=move || deep_running.get()
+                                    disabled=move || app_state.scan_in_progress()
                                 >
-                                    {move || if deep_running.get() { "Scanning..." } else { "Run with sudo" }}
+                                    {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
                                 </button>
                             </Show>
                         </p>

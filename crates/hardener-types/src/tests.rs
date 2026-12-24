@@ -722,7 +722,7 @@ mod serde_compatibility_tests {
         assert!(unchecked_summary(&[]).is_none());
     }
 
-    /// The desktop offers a "Run with sudo" button rather than a sentence, so
+    /// The desktop offers a "Verify with sudo" button rather than a sentence, so
     /// it needs the decision rather than the wording. A run whose unchecked
     /// entries are all beyond privilege must not get the button: pressing it
     /// runs a full privileged scan, prompts for a password through polkit, and

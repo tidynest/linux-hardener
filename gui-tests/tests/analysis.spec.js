@@ -1,5 +1,5 @@
 // =============================================================================
-// ANALYSIS TESTS - Findings (T-FIND-01..17) + Compliance (T-COMP-01..12)
+// ANALYSIS TESTS - Findings (T-FIND-01..18) + Compliance (T-COMP-01..12)
 // + Exceptions (T-EXC-01..05)
 // =============================================================================
 
@@ -585,3 +585,35 @@ test.describe('Compliance', () => {
     await runScan(page);
     await expect.poll(historyCalls).toBe(4);
   });
+
+  // T-FIND-18: The privileged run says it changes nothing, and neither kind of
+  // scan can start while the other runs
+  //
+  // A plain scan started during a privileged one used to finish second and
+  // overwrite its results. `__mockLatency` holds each scan open long enough to
+  // look at the other button. Both buttons keep their resting names while the
+  // other scan runs, so each can be found by name. Once for each of the two
+  // places the offer renders.
+  for (const [label, path] of [['analysis', '/analysis'], ['dashboard', '/']]) {
+    test(`T-FIND-18-${label}: verifying with sudo and scanning lock each other out`, async ({ page }) => {
+      await loadApp(page, path, 'unchecked=1');
+      await runScan(page);
+      await page.evaluate(() => {
+        window.__mockLatency = { run_scan: 2000, run_deep_scan: 2000 };
+      });
+      const verify = page.getByRole('button', { name: 'Verify with sudo' });
+      const scan = page.getByRole('button', { name: 'Run Security Scan' });
+      await expect(verify).toBeEnabled();
+      await expect(page.getByText('changes nothing')).toBeVisible();
+
+      await scan.click();
+      await expect(verify).toBeDisabled();
+      await expect(scan).toBeEnabled({ timeout: 10000 });
+
+      await verify.click();
+      await expect(scan).toBeDisabled();
+      await expect(scan).toBeEnabled({ timeout: 10000 });
+      // The privileged result left nothing unverified, so the offer is gone.
+      await expect(verify).toHaveCount(0);
+    });
+  }

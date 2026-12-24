@@ -817,6 +817,16 @@ pub fn group_findings_by_severity(
     .collect()
 }
 
+/// Label of the button that starts a deep scan, on the score hero and the
+/// findings tab. "Verify" because the run is a scan: "Run with sudo" beside a
+/// list of problems read as an offer to fix them.
+pub const VERIFY_WITH_SUDO: &str = "Verify with sudo";
+
+/// What pressing [`VERIFY_WITH_SUDO`] does, shown just before the button. The
+/// trailing space keeps the two apart, as in [`unchecked_honesty_line`].
+pub const VERIFY_WITH_SUDO_HINT: &str =
+    "Verifying with sudo re-checks what could not be verified and changes nothing. ";
+
 /// The honesty line beside a run's unchecked checks.
 ///
 /// One definition for the score hero and the findings tab, which had each
@@ -827,7 +837,7 @@ pub fn group_findings_by_severity(
 /// where privilege is the answer.
 ///
 /// The trailing space is deliberate: the caller may follow this with the
-/// "Run with sudo" button, and the two must not run together.
+/// [`VERIFY_WITH_SUDO`] button, and the two must not run together.
 pub fn unchecked_honesty_line(tally: UncheckedTally) -> String {
     let plural = if tally.total == 1 { "" } else { "s" };
     match tally.needing_privilege {
