@@ -22,7 +22,8 @@ mod validate;
 use crate::strictness::Strictness;
 use async_trait::async_trait;
 use hardener_common::file_utils::{
-    ConfigFormat, login_defs_definitions, parse_last_config_value, parse_pam_search_key,
+    ConfigFormat, login_defs_definitions, login_defs_number, parse_last_config_value,
+    parse_pam_search_key,
 };
 use hardener_common::{
     error::{HardeningError, Result},
@@ -972,6 +973,19 @@ struct PamDirective {
     pam_compare: Strictness,
 }
 
+impl PamDirective {
+    /// `value` in the decimal spelling [`Strictness`] places, or `None` where
+    /// the reader of this directive's file rejects it. Only shadow counts
+    /// another way, so every other file's value is returned as it is.
+    fn comparable(&self, value: &str) -> Option<String> {
+        if self.pam_config_file == PamConfigFile::LoginDefs {
+            login_defs_number(value).map(|number| number.to_string())
+        } else {
+            Some(value.to_string())
+        }
+    }
+}
+
 /// Represents which PAM configuration file contains the directive.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum PamConfigFile {
@@ -1114,7 +1128,10 @@ const PAM_DIRECTIVES: &[PamDirective] = &[
 /// pam.d args or /etc/security/*.conf) is resolved by callers via
 /// `read_effective_threshold` before this check.
 fn pam_violates(directive: &PamDirective, target: &str, current: Option<&str>) -> bool {
-    directive.pam_compare.violated_by(target, current)
+    let current = current.and_then(|value| directive.comparable(value));
+    directive
+        .pam_compare
+        .violated_by(target, current.as_deref())
 }
 
 /// The override-clamped target for `directive`: the operator's directive
@@ -1877,13 +1894,18 @@ async fn observed_pam_value(
         },
         PamConfigFile::LoginDefs => match login_defs {
             // The weaker definition, because which one shadow obeys depends on
-            // its build.
+            // its build. A name with no value sets nothing.
             ConfRead::Content(content, _) => {
                 login_defs_definitions(content, directive.pam_directive_name)
                     .into_iter()
                     .flatten()
-                    .min_by_key(|value| directive.pam_compare.score(value))
-                    .map_or(PamObserved::NotSet, |v| PamObserved::Value(v.to_string()))
+                    .min_by_key(|value| {
+                        directive
+                            .comparable(value)
+                            .and_then(|number| directive.pam_compare.score(&number))
+                    })
+                    .filter(|value| !value.is_empty())
+                    .map_or(PamObserved::NotSet, PamObserved::Value)
             }
             ConfRead::Absent => PamObserved::NotSet,
             ConfRead::Unreadable {
@@ -1923,7 +1945,9 @@ fn login_defs_target(content: &str, directive: &PamDirective, target: &str) -> S
         .into_iter()
         .flatten()
         .fold(target.to_string(), |strictest, value| {
-            directive.pam_compare.clamp_target(&strictest, Some(value))
+            directive
+                .pam_compare
+                .clamp_target(&strictest, directive.comparable(&value).as_deref())
         })
 }
 

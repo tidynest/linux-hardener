@@ -1079,45 +1079,127 @@ fn the_pam_reader_stops_at_the_first_line_naming_the_key() {
     }
 }
 
-/// shadow ends a name at a space or a tab and nowhere else, compares it with
-/// case, and takes the rest of the line as the value.
+/// Both readers end a name at a space or a tab and nowhere else, and compare it
+/// with case. libeconf comes first here and takes the first definition, and
+/// shadow's own reader takes the last.
 #[test]
 fn login_defs_takes_name_value_and_gives_the_first_and_the_last() {
     for (content, expected) in [
-        ("PASS_MAX_DAYS 90\n", Some(["90", "90"])),
+        ("PASS_MAX_DAYS 90\n", [Some("90"), Some("90")]),
         (
             "\tPASS_MAX_DAYS\t99999\nPASS_MAX_DAYS   90  \n",
-            Some(["99999", "90"]),
+            [Some("99999"), Some("90")],
         ),
         (
             "PASS_MAX_DAYS 1\nPASS_MAX_DAYS 2\nPASS_MAX_DAYS 3\n",
-            Some(["1", "3"]),
+            [Some("1"), Some("3")],
         ),
-        ("PASS_MAX_DAYS = 90\n", Some(["= 90", "= 90"])),
+        ("PASS_MAX_DAYS = 90\n", [Some("= 90"), Some("= 90")]),
         (
             "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS = 90\n",
-            Some(["99999", "= 90"]),
+            [Some("99999"), Some("= 90")],
         ),
-        (
-            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS=90\n",
-            Some(["99999", "99999"]),
-        ),
-        ("PASS_MAX_DAYS=90\n", None),
-        ("pass_max_days 90\n", None),
-        (
-            "PASS_MAX_DAYS\n#PASS_MAX_DAYS 90\n# PASS_MAX_DAYS 90\n",
-            None,
-        ),
+        ("PASS_MAX_DAYS=90\n", [None, None]),
+        ("pass_max_days 90\n", [None, None]),
+        ("#PASS_MAX_DAYS 90\n# PASS_MAX_DAYS 90\n", [None, None]),
+        ("PASS_MAX_DAYS\nPASS_MAX_DAYS 90\n", [Some(""), Some("90")]),
         (
             "PASS_MAX_DAYS \"90\" # quoted\nPASS_MAX_DAYS 90 # note\n",
-            Some(["90", "90 # note"]),
+            [Some("90"), Some("90 # note")],
         ),
-        ("PASS_MAX_DAYS \"\"\n", Some(["", ""])),
+        ("PASS_MAX_DAYS \"\"\n", [Some(""), Some("")]),
     ] {
+        let found = login_defs_definitions(content, "PASS_MAX_DAYS");
         assert_eq!(
-            login_defs_definitions(content, "PASS_MAX_DAYS"),
+            found.each_ref().map(Option::as_deref),
             expected,
             "{content:?}"
         );
+    }
+}
+
+/// libeconf adds a line with no space or tab to the entry directly above it,
+/// which leaves that entry without a usable value. shadow's own reader does not.
+#[test]
+fn a_line_with_no_delimiter_spoils_the_login_defs_entry_above_it() {
+    for (content, joined) in [
+        ("PASS_MAX_DAYS 90\nPASS_MAX_DAYS=60\n", true),
+        ("PASS_MAX_DAYS 90\nUMASK=022\n", true),
+        ("PASS_MAX_DAYS 90\nUMASK\n", true),
+        ("PASS_MAX_DAYS 90\n  \n", true),
+        ("PASS_MAX_DAYS 90\n  # indented\n", true),
+        ("PASS_MAX_DAYS 90\n", false),
+        ("PASS_MAX_DAYS 90\n\nUMASK=022\n", false),
+        ("PASS_MAX_DAYS 90\n# note\nUMASK=022\n", false),
+        ("PASS_MAX_DAYS 90\nUMASK = 022\n", false),
+        ("PASS_MAX_DAYS 90\nUMASK 022\nMAIL_DIR=/x\n", false),
+    ] {
+        let first = if joined {
+            "90 joined with the line below"
+        } else {
+            "90"
+        };
+        let found = login_defs_definitions(content, "PASS_MAX_DAYS");
+        assert_eq!(
+            found.each_ref().map(Option::as_deref),
+            [Some(first), Some("90")],
+            "{content:?}"
+        );
+    }
+    // The name itself can be what is added to the entry above, and then it
+    // defines nothing.
+    let [libeconf, _] = login_defs_definitions(
+        "UMASK 022\nPASS_MAX_DAYS\nPASS_MAX_DAYS 90\n",
+        "PASS_MAX_DAYS",
+    );
+    assert_eq!(libeconf.as_deref(), Some("90"));
+}
+
+/// The writer puts a comment between the two lines, once.
+#[test]
+fn writing_a_login_defs_entry_keeps_the_line_below_out_of_it() {
+    const SEPARATED: &str =
+        "PASS_MAX_DAYS 90\n# The line below is not part of PASS_MAX_DAYS\nUMASK=022\n";
+    for (content, expected) in [
+        ("PASS_MAX_DAYS 99999\nUMASK=022\n", SEPARATED),
+        ("PASS_MAX_DAYS 90\nUMASK=022\n", SEPARATED),
+        (SEPARATED, SEPARATED),
+        ("PASS_MAX_DAYS 90\nPASS_MAX_DAYS=60\n", "PASS_MAX_DAYS 90\n"),
+        (
+            "PASS_MAX_DAYS 90\n\nUMASK=022\n",
+            "PASS_MAX_DAYS 90\n\nUMASK=022\n",
+        ),
+    ] {
+        assert_eq!(
+            set_login_defs_directive(content, "PASS_MAX_DAYS", "90", true),
+            expected,
+            "{content:?}"
+        );
+    }
+}
+
+/// shadow reads these numbers with `strtol` in base 0.
+#[test]
+fn a_login_defs_number_follows_c_and_not_decimal() {
+    for (value, expected) in [
+        ("90", Some(90)),
+        ("+90", Some(90)),
+        ("-1", Some(-1)),
+        ("0", Some(0)),
+        ("0100000", Some(32768)),
+        ("-010", Some(-8)),
+        ("0x5a", Some(90)),
+        ("0X5A", Some(90)),
+        ("090", None),
+        ("0x", None),
+        ("0x-5", None),
+        ("--5", None),
+        ("", None),
+        ("-", None),
+        ("= 90", None),
+        ("90 # note", None),
+        ("99999999999999999999", None),
+    ] {
+        assert_eq!(login_defs_number(value), expected, "{value:?}");
     }
 }

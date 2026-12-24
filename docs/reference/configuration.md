@@ -349,9 +349,16 @@ A PAM setting defined twice in one file is judged by the line its reader obeys.
 libpwquality (`pwquality.conf`) and `pam_faillock` (`faillock.conf`) keep the
 last line. `pam_pwhistory` (`pwhistory.conf`) keeps the first, and so does
 `pam_unix` for the password hashing keys it reads from `login.defs`. Those two
-stop at a line that names the key with no value. They and libpwquality ignore
-the case of the key, while `pam_faillock` and shadow do not. When `apply` writes
-such a setting it leaves one definition.
+stop at a line that names the key with no value. `pam_pwhistory` and libpwquality
+ignore the case of the key, while `pam_faillock` and shadow do not. When `apply`
+writes such a setting it leaves one definition.
+
+How `pam_unix` reads a key in `login.defs` depends on how Linux-PAM was built. On
+Arch it is built without libeconf, ignores the case of the key and accepts `=`.
+With libeconf, as on Fedora, RHEL 9 and 10 and openSUSE, it does neither, so
+`sha_crypt_max_rounds 100000` and `SHA_CRYPT_MAX_ROUNDS=100000` set nothing there.
+The scan cannot tell which build the host has, so it judges both readings and
+counts the weaker one. `apply` then writes the line in the form every build takes.
 
 Which line of `login.defs` shadow obeys depends on its build. It keeps the last,
 except where it is built with libeconf, as on Fedora, RHEL 10 and openSUSE,
@@ -361,6 +368,17 @@ keeps the stricter one where that is stricter than the target.
 `login.defs` takes `NAME VALUE` only. shadow does not see `PASS_MAX_DAYS=90` as a
 definition, and it cannot use the value of `PASS_MAX_DAYS = 90`, so neither
 counts as a pass. `apply` rewrites both in the syntax the file takes.
+
+A build with libeconf also adds a line that holds no space or tab to the setting
+directly above it. `UMASK=022` right below `PASS_MAX_DAYS 90` leaves the maximum
+age without a usable number there, and so does an indented comment or a line of
+spaces. The scan reports such a value as `90 joined with the line below`, and
+`apply` puts a comment between the two lines.
+
+shadow reads a number in `login.defs` the way C does: A leading zero makes it
+octal, and `0x` makes it hexadecimal. `SHA_CRYPT_MIN_ROUNDS 0100000` is 32768
+rounds, and `PASS_MAX_DAYS 090` is no number, so shadow falls back to no maximum
+age. Both are judged that way, and `apply` writes plain decimal numbers.
 
 Two settings do not count downwards all the way. `maxrepeat = 0` switches the
 consecutive-character check off rather than tightening it, and

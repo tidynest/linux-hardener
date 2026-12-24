@@ -528,7 +528,9 @@ pub(super) fn relaxation_note(
     let relaxation = directive.relaxation.as_ref()?;
     let current = current?;
     let relaxes = match relaxation.benchmark {
-        Some(benchmark) => benchmark.pam_compare.is_stricter(current, written),
+        Some(benchmark) => benchmark
+            .comparable(current)
+            .is_some_and(|current| benchmark.pam_compare.is_stricter(&current, written)),
         None => current.trim().parse::<i64>().is_ok_and(|n| n > 0),
     };
     relaxes.then(|| format!(" ({} password policy: {})", policy.id(), relaxation.drops))

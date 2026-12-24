@@ -8,7 +8,9 @@
 //! call in; the parsing answers, and the properties the fuzz targets assert,
 //! live here.
 
-use hardener_common::file_utils::{ConfigFormat, Duplicates, set_config_directive};
+use hardener_common::file_utils::{
+    ConfigFormat, Duplicates, set_config_directive, set_login_defs_directive,
+};
 use hardener_core::{Change, ChangeType};
 
 /// Whether a stack file's content loads `module` on any live line.
@@ -54,7 +56,9 @@ pub fn inline_arg_in_content<'a>(content: &'a str, module: &str, arg: &str) -> O
 ///
 /// The syntax also decides how a name is matched. libpwquality ignores its
 /// case, so a `MINLEN` line is a definition to replace, while shadow does not,
-/// so a lowercase `login.defs` ageing key is not one and stays.
+/// so a lowercase `login.defs` ageing key is not one and stays. `login.defs` is
+/// the one file here with the space separated syntax, so it also gets the
+/// writer that keeps the line below out of the value.
 pub fn apply_exact_directive(
     content: &mut String,
     changed: &mut bool,
@@ -64,15 +68,11 @@ pub fn apply_exact_directive(
     format: ConfigFormat,
     file_label: &str,
 ) {
-    let case_sensitive = format == ConfigFormat::SpaceSeparated;
-    let updated = set_config_directive(
-        content,
-        name,
-        target,
-        format,
-        case_sensitive,
-        Duplicates::Remove,
-    );
+    let updated = if format == ConfigFormat::SpaceSeparated {
+        set_login_defs_directive(content, name, target, true)
+    } else {
+        set_config_directive(content, name, target, format, false, Duplicates::Remove)
+    };
     // A correct value alone is not enough to leave the file alone: these files
     // take one definition per key, and an earlier release appended a second
     // one in a syntax they do not parse. Skipping on the value would leave that

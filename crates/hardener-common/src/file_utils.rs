@@ -272,41 +272,133 @@ pub fn parse_last_config_value(
         .map(str::to_string)
 }
 
-/// The first and the last value `login.defs` gives `name`, as shadow stores
-/// them. Both are the same line where only one defines it.
+/// What the value of an entry says once libeconf has added the line below to it.
+const JOINED: &str = " joined with the line below";
+
+/// The value `login.defs` gives `name` in each of the two ways it is read: By
+/// libeconf, and then by the reader shadow has of its own. `None` where that
+/// reader finds no definition.
 ///
-/// Which of the two is in force depends on how shadow was built, and the file
-/// cannot tell: `def_load` in shadow 4.13 and 4.20.0 keeps the last, but a
-/// build with libeconf, as on Fedora, RHEL 10 and openSUSE, looks each key up
-/// and gets the first (libeconf 0.5.2, 0.6.2 and 0.7.9). A caller judges both.
+/// The file cannot tell which one the host uses, so a caller judges both:
 ///
-/// The syntax is `NAME VALUE`: The name ends at a space or a tab and nowhere
+/// - shadow and Linux-PAM built with libeconf, as on Fedora, RHEL 10 and
+///   openSUSE, look each key up and get the **first** definition. A line with
+///   no space or tab, directly below an entry, becomes part of that entry's
+///   value. `PASS_MAX_DAYS 90` above `UMASK=022` then holds no number, and the
+///   value given here says that it is joined. A name alone on its line is a
+///   definition with no value, given here as an empty string. Read from
+///   libeconf 0.5.2 and 0.7.9.
+/// - `def_load` in shadow 4.13, 4.17.4 and 4.20.0 without libeconf keeps the
+///   **last**.
+///
+/// Both take `NAME VALUE` only: The name ends at a space or a tab and nowhere
 /// else, and is compared with case. So `NAME=90` does not define `NAME`, and
-/// `NAME = 90` gives it the value `= 90`, which no reader can use. The value is
-/// the rest of the line, up to a double quote that closes it.
-pub fn login_defs_definitions<'a>(content: &'a str, name: &str) -> Option<[&'a str; 2]> {
-    let mut values = content.lines().filter_map(|line| {
+/// `NAME = 90` gives it the value `= 90`, which no reader can use.
+///
+/// Linux-PAM built without libeconf reads the file in a third way: See
+/// [`parse_pam_search_key`].
+pub fn login_defs_definitions(content: &str, name: &str) -> [Option<String>; 2] {
+    [
+        libeconf_definition(content, name),
+        def_load_definition(content, name),
+    ]
+}
+
+/// `name` as libeconf looks it up with a space and a tab as the delimiters.
+fn libeconf_definition(content: &str, name: &str) -> Option<String> {
+    let mut lines = content.split('\n').peekable();
+    let mut below_entry = false;
+    while let Some(line) = lines.next() {
+        if below_entry && joins_entry_above(line) {
+            continue;
+        }
+        let live = before_comment(line).trim();
+        below_entry = !live.is_empty();
+        let (key, value) = live.split_once([' ', '\t']).unwrap_or((live, ""));
+        if key != name {
+            continue;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or(value);
+        let joined = !value.is_empty() && lines.peek().is_some_and(|next| joins_entry_above(next));
+        return Some(format!("{value}{}", if joined { JOINED } else { "" }));
+    }
+    None
+}
+
+/// `name` as shadow's own `def_load` stores it: The value is the rest of the
+/// line, up to a double quote that closes it, and a `#` in it is part of it.
+fn def_load_definition(content: &str, name: &str) -> Option<String> {
+    content.lines().rev().find_map(|line| {
         let (key, rest) = line.trim().split_once([' ', '\t'])?;
         let value = rest.trim_start_matches([' ', '\t', '"']);
-        (key == name).then(|| value.split('"').next().unwrap_or_default())
-    });
-    let first = values.next()?;
-    Some([first, values.next_back().unwrap_or(first)])
+        (key == name).then(|| value.split('"').next().unwrap_or_default().to_string())
+    })
+}
+
+/// Whether libeconf adds `line` to the entry directly above it. A line of
+/// spaces, or an indented comment, is joined too.
+fn joins_entry_above(line: &str) -> bool {
+    let live = before_comment(line.strip_suffix('\n').unwrap_or(line));
+    !live.is_empty() && !live.trim_start().contains([' ', '\t'])
+}
+
+/// The part of `line` in front of a `#`.
+fn before_comment(line: &str) -> &str {
+    line.split('#').next().unwrap_or_default()
+}
+
+/// A number the way shadow reads one from `login.defs`: By C's rule for a
+/// constant, so `0x` starts a hexadecimal number and any other leading zero an
+/// octal one. `None` where shadow rejects the value and uses its default.
+///
+/// `090` is rejected at the 9, and `0100000` is 32768. Both `getlong` in shadow
+/// 4.13 and `a2si` in 4.17.4 and 4.20.0 call `strtol` with base 0. `pam_unix`
+/// reads the same file with base 10, so this is not for the values it takes.
+pub fn login_defs_number(value: &str) -> Option<i64> {
+    let digits = value.strip_prefix(['-', '+']).unwrap_or(value);
+    let hex = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"));
+    let (digits, radix) = if let Some(hex) = hex {
+        (hex, 16)
+    } else if digits.len() > 1 && digits.starts_with('0') {
+        (digits, 8)
+    } else {
+        (digits, 10)
+    };
+    // `from_str_radix` would take a second sign here.
+    if digits.starts_with(['-', '+']) {
+        return None;
+    }
+    let number = i64::from_str_radix(digits, radix).ok()?;
+    Some(if value.starts_with('-') {
+        -number
+    } else {
+        number
+    })
 }
 
 /// Parses a key the way `pam_modutil_search_key` does, for the files Linux-PAM
-/// modules read through it: `pwhistory.conf`, and `login.defs` as `pam_unix`
-/// sees it.
+/// modules read through it: `pwhistory.conf` on every build, and `login.defs`
+/// as `pam_unix` sees it where Linux-PAM is built without libeconf.
 ///
 /// It compares the key without regard to case and stops at the first line
 /// naming it, even one with no value, which gives `Some("")`. A `#` starts a
-/// comment anywhere on a line. Read from the installed Linux-PAM 1.7.4.
+/// comment anywhere on a line. Read from the installed Linux-PAM 1.7.4, which
+/// is built without libeconf. A build with it, as on Fedora, RHEL 9 and 10 and
+/// openSUSE, sends `/etc/login.defs` and no other file to libeconf instead, so
+/// `pam_unix` gets the first value of [`login_defs_definitions`] there. Read
+/// from Linux-PAM 1.5.1, 1.5.3 and 1.7.1.
 ///
 /// The value is its first word, where libpam returns the rest of the line: The
 /// modules match a prefix or scan a number, so nothing after it counts.
 pub fn parse_pam_search_key(content: &str, key: &str) -> Option<String> {
     content.lines().find_map(|line| {
-        let live = line.split('#').next().unwrap_or_default().trim();
+        let live = before_comment(line).trim();
         let (name, rest) = split_directive(live);
         name.eq_ignore_ascii_case(key).then(|| {
             rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=')
@@ -638,6 +730,39 @@ pub fn set_config_directive(
     let mut out = lines.concat();
     if !out.ends_with('\n') {
         out.push('\n');
+    }
+    out
+}
+
+/// Sets `name` to `value` in `login.defs` content and leaves one definition,
+/// which every reader of the file takes: See [`login_defs_definitions`].
+///
+/// Where libeconf would join the line below to the one written, a comment goes
+/// between the two. An empty line would end the entry as well, but it would not
+/// say why it is there.
+pub fn set_login_defs_directive(
+    content: &str,
+    name: &str,
+    value: &str,
+    case_sensitive: bool,
+) -> String {
+    let updated = set_config_directive(
+        content,
+        name,
+        value,
+        ConfigFormat::SpaceSeparated,
+        case_sensitive,
+        Duplicates::Remove,
+    );
+    let written = format!("{name} {value}");
+    let mut out = String::with_capacity(updated.len());
+    let mut below_written = false;
+    for line in updated.split_inclusive('\n') {
+        if below_written && joins_entry_above(line) {
+            out.push_str(&format!("# The line below is not part of {name}\n"));
+        }
+        below_written = line.trim() == written;
+        out.push_str(line);
     }
     out
 }

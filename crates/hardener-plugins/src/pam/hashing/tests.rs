@@ -1438,17 +1438,18 @@ fn a_weak_lowercase_method_counts_only_where_pam_unix_reads_it() {
     assert!(h.plan_writes(&PluginConfig::default()).is_empty());
 }
 
-/// login.defs takes `NAME VALUE` only. shadow does not see `NAME=VALUE` at all
-/// and reads `NAME = VALUE` as the unusable `= VALUE`, so neither hides the
-/// weak line above it nor passes on its own.
+/// login.defs takes `NAME VALUE` only. shadow does not see a definition in
+/// `NAME=VALUE`, and libeconf adds it to the line above. `NAME = VALUE` holds
+/// the unusable `= VALUE`. So neither hides the weak line above it nor passes
+/// on its own.
 #[test]
 fn a_method_written_with_an_equals_sign_is_not_a_pass() {
     let stack = || lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH);
     for (login_defs, weakest, display) in [
         (
             "ENCRYPT_METHOD MD5\nENCRYPT_METHOD=YESCRYPT\n",
-            Some(HashMethod::Md5),
-            "MD5",
+            None,
+            "MD5 joined with the line below",
         ),
         (
             "ENCRYPT_METHOD MD5\nENCRYPT_METHOD = YESCRYPT\n",
@@ -1725,5 +1726,109 @@ fn a_higher_lowercase_factor_pam_unix_never_reads_does_not_count() {
             "{stack}"
         );
         assert!(h.cost_refusals(&config).is_empty(), "{stack}");
+    }
+}
+
+/// `pam_unix` reads both lines as 100000 rounds where Linux-PAM is built without
+/// libeconf. With it neither defines the key, and pam_unix uses 5000 rounds
+/// while shadow takes the good minimum.
+#[test]
+fn a_sha_maximum_libeconf_does_not_see_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH);
+    for line in ["sha_crypt_max_rounds 100000", "SHA_CRYPT_MAX_ROUNDS=100000"] {
+        let h = hashing(
+            &format!("{line}\nENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 100000\n"),
+            stack(),
+            rhel9(),
+        );
+        let (_, _, reading) = h
+            .cost_on(&config, &h.login_defs)
+            .expect("a SHA cost applies");
+        assert_eq!(reading.lowest, Some(5000), "{line}");
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("SHA_CRYPT_MAX_ROUNDS", "100000".to_string())],
+            "{line}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(
+            projected,
+            "SHA_CRYPT_MAX_ROUNDS 100000\nENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 100000\n",
+            "{line}"
+        );
+        let again = hashing(&projected, stack(), rhel9());
+        assert!(again.plan_writes(&config).is_empty(), "{line}");
+    }
+}
+
+/// Only a `pam_unix` without libeconf reads the lowercase line. Its 8 does not
+/// make the file right for the readers that get the default of 5, so the line is
+/// respelled for all of them.
+#[test]
+fn a_lowercase_cost_factor_is_respelled_for_the_readers_that_miss_it() {
+    let config = config_with(&[("YESCRYPT_COST_FACTOR", "8")]);
+    let h = Hashing::new(
+        &config,
+        "ENCRYPT_METHOD YESCRYPT\nyescrypt_cost_factor 8\n".to_string(),
+        lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+        capable(),
+        ROOMY,
+    );
+    let writes = h.plan_writes(&config);
+    assert_eq!(writes, vec![("YESCRYPT_COST_FACTOR", "8".to_string())]);
+    assert_eq!(
+        h.projected(&writes),
+        "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 8\n"
+    );
+}
+
+/// shadow reads a leading zero as octal, so this minimum is 32768.
+#[test]
+fn a_sha_minimum_with_a_leading_zero_is_judged_as_shadow_counts_it() {
+    let config = PluginConfig::default();
+    let h = hashing(
+        "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 0100000\nSHA_CRYPT_MAX_ROUNDS 100000\n",
+        lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+        rhel9(),
+    );
+    let (_, _, reading) = h
+        .cost_on(&config, &h.login_defs)
+        .expect("a SHA cost applies");
+    assert_eq!(reading.lowest, Some(32768));
+    assert_eq!(
+        h.plan_writes(&config),
+        vec![("SHA_CRYPT_MIN_ROUNDS", "100000".to_string())]
+    );
+}
+
+/// Both files are fine for shadow's own reader. libeconf adds the second line of
+/// one to the method, and stops at the name without a value in the other.
+#[test]
+fn a_method_only_libeconf_misreads_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH);
+    for (login_defs, display, expected) in [
+        (
+            "ENCRYPT_METHOD YESCRYPT\nMAIL_DIR=/var/mail\n",
+            "YESCRYPT joined with the line below",
+            "ENCRYPT_METHOD YESCRYPT\n# The line below is not part of ENCRYPT_METHOD\n\
+             MAIL_DIR=/var/mail\n",
+        ),
+        (
+            "ENCRYPT_METHOD\nENCRYPT_METHOD YESCRYPT\n",
+            "not set",
+            "ENCRYPT_METHOD YESCRYPT\n",
+        ),
+    ] {
+        let h = hashing(login_defs, stack(), capable());
+        assert_eq!(h.method.weakest, None, "{login_defs:?}");
+        assert_eq!(h.method.display, display, "{login_defs:?}");
+        let projected = h.projected(&h.plan_writes(&config));
+        assert_eq!(projected, expected, "{login_defs:?}");
+        let again = hashing(&projected, stack(), capable());
+        assert!(!again.method_violated(), "{login_defs:?}");
+        assert!(again.plan_writes(&config).is_empty(), "{login_defs:?}");
     }
 }

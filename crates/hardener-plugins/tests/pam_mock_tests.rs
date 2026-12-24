@@ -5447,9 +5447,11 @@ async fn scan_passes_a_strong_definition_below_a_weak_one() {
 }
 
 /// login.defs takes `NAME VALUE` and compares the name with case, and which of
-/// two definitions counts depends on how shadow was built. Each file here
-/// leaves some shadow without the 90-day limit, so none of them may pass, and
-/// the dry run must preview the write that repairs it.
+/// two definitions counts depends on how shadow was built. A build with
+/// libeconf also adds a line without a space to the entry above it, and every
+/// build reads a leading zero as octal. Each file here leaves some shadow
+/// without the 90-day limit, so none of them may pass, and the dry run must
+/// preview the write that repairs it.
 #[tokio::test]
 async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
     for (lines, current, preview) in [
@@ -5460,8 +5462,33 @@ async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
         ),
         (
             "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS=90\n",
-            "99999",
-            "PASS_MAX_DAYS will change: 99999 -> 90",
+            "99999 joined with the line below",
+            "PASS_MAX_DAYS will change: 99999 joined with the line below -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 90\nPASS_MAX_DAYS=60\n",
+            "90 joined with the line below",
+            "PASS_MAX_DAYS will change: 90 joined with the line below -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 90\nUMASK=022\n",
+            "90 joined with the line below",
+            "PASS_MAX_DAYS will change: 90 joined with the line below -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 090\n",
+            "090",
+            "PASS_MAX_DAYS will change: 090 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 0x5B\n",
+            "0x5B",
+            "PASS_MAX_DAYS will change: 0x5B -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS\nPASS_MAX_DAYS 30\n",
+            "not set",
+            "Set PASS_MAX_DAYS = 30 (currently not set)",
         ),
         (
             "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 90\n",
@@ -5519,7 +5546,8 @@ async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
 
 /// One definition is left, so it takes the stricter of the two: The shadow that
 /// obeyed the 30 must not be given 90. A lowercase name is not a definition, so
-/// that line is not this tool's to touch.
+/// that line is not this tool's to touch. Octal 036 is 30 days to shadow, so a
+/// write of 36 or 90 would loosen it. The scan afterwards has nothing left.
 #[tokio::test]
 async fn apply_keeps_the_stricter_login_defs_line_and_ignores_another_case() {
     const LOGIN_DEFS: &str = "/etc/login.defs";
@@ -5535,6 +5563,15 @@ async fn apply_keeps_the_stricter_login_defs_line_and_ignores_another_case() {
         (
             "pass_max_days 5\nPASS_MAX_DAYS 99999\n",
             "pass_max_days 5\nPASS_MAX_DAYS 90\n",
+        ),
+        ("PASS_MAX_DAYS 090\n", "PASS_MAX_DAYS 90\n"),
+        (
+            "PASS_MAX_DAYS 036\nPASS_MAX_DAYS 99999\n",
+            "PASS_MAX_DAYS 30\n",
+        ),
+        (
+            "PASS_MAX_DAYS 90\nUMASK=022\n",
+            "PASS_MAX_DAYS 90\n# The line below is not part of PASS_MAX_DAYS\nUMASK=022\n",
         ),
     ] {
         let executor =
@@ -5552,6 +5589,16 @@ async fn apply_keeps_the_stricter_login_defs_line_and_ignores_another_case() {
             executor.files()[Path::new(LOGIN_DEFS)],
             login_defs_with_max_days(expected),
             "{lines}"
+        );
+
+        let after = PamHardeningPlugin::new()
+            .scan(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert!(
+            after.scan_findings.is_empty(),
+            "{lines}: {:?}",
+            finding_ids(&after.scan_findings)
         );
     }
 }
@@ -5606,11 +5653,18 @@ async fn apply_leaves_one_pwhistory_line_whatever_case_or_value_it_had() {
 
 /// `pam_unix` obeys a hashing key in another case or with no value where shadow
 /// passes over it, so apply must rewrite the file although shadow's line is
-/// already right.
+/// already right. The name alone would also join the entry above it in a
+/// libeconf build, so apply puts a comment between the two.
 #[tokio::test]
 async fn apply_replaces_a_hashing_line_only_pam_unix_obeys() {
     const LOGIN_DEFS: &str = "/etc/login.defs";
-    for above in ["encrypt_method MD5", "ENCRYPT_METHOD"] {
+    for (above, comment) in [
+        ("encrypt_method MD5", ""),
+        (
+            "ENCRYPT_METHOD",
+            "# The line below is not part of PASS_WARN_AGE\n",
+        ),
+    ] {
         let content = SECURE_LOGIN_DEFS.replace(
             "ENCRYPT_METHOD SHA512",
             &format!("{above}\nENCRYPT_METHOD SHA512"),
@@ -5633,7 +5687,10 @@ async fn apply_replaces_a_hashing_line_only_pam_unix_obeys() {
 
         assert_eq!(
             executor.files()[Path::new(LOGIN_DEFS)],
-            SECURE_LOGIN_DEFS,
+            SECURE_LOGIN_DEFS.replace(
+                "ENCRYPT_METHOD SHA512",
+                &format!("{comment}ENCRYPT_METHOD SHA512")
+            ),
             "{above}: {:?}",
             result.apply_changes
         );

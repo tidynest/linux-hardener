@@ -12,7 +12,7 @@ use super::{
     PamConfigFile, PamHardeningPlugin, PamObserved, absence_exception, absence_is_accepted,
     clamped_baseline, dictcheck_lockout_message, dictcheck_locks_out_password_changes,
     layer_drift_findings, login_defs_target, module_not_loaded_message, module_presence_by_file,
-    observed_pam_value, read_conf_classified, unreadable_issue,
+    observed_pam_value, pam_violates, read_conf_classified, unreadable_issue,
 };
 
 use hardener_common::{error::Result, types::Severity};
@@ -241,31 +241,29 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
                         continue;
                     }
                 };
+                let written = if d.pam_config_file == PamConfigFile::LoginDefs {
+                    login_defs_target(content, d, target_value)
+                } else {
+                    target_value.to_string()
+                };
                 match observed.value() {
                     // Threshold, not equality: a host stricter than the
                     // baseline is compliant and has no pending change.
-                    Some(current) if !d.pam_compare.violated_by(target_value, Some(current)) => {
+                    Some(current) if !pam_violates(d, target_value, Some(current)) => {
                         compliant_count += 1
                     }
-                    Some(current) => {
-                        let written = if d.pam_config_file == PamConfigFile::LoginDefs {
-                            login_defs_target(content, d, target_value)
-                        } else {
-                            target_value.to_string()
-                        };
-                        estimated_changes.push(format!(
-                            "{} will change: {} -> {}{}",
-                            d.pam_directive_name,
-                            current,
-                            written,
-                            note(Some(current), &written)
-                        ))
-                    }
+                    Some(current) => estimated_changes.push(format!(
+                        "{} will change: {} -> {}{}",
+                        d.pam_directive_name,
+                        current,
+                        written,
+                        note(Some(current), &written)
+                    )),
                     None => estimated_changes.push(format!(
                         "Set {} = {} (currently not set){}",
                         d.pam_directive_name,
-                        target_value,
-                        note(None, target_value)
+                        written,
+                        note(None, &written)
                     )),
                 }
             }
