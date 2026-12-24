@@ -556,6 +556,16 @@ REGISTRY = [
                 "the start-up step of the scan flow",
             ),
             (
+                "scripts/README.md",
+                r"Full scan, \d+ of (\d+) plugins individually",
+                "the root scan row of the full suite's table",
+            ),
+            (
+                "scripts/README.md",
+                r"then \d+ of (\d+) plugins individually",
+                "the dry-run row of the full suite's table",
+            ),
+            (
                 "docs/reference/naming-conventions.md",
                 r"All (\d+) plugin IDs",
                 "the plugin ID convention",

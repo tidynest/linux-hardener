@@ -1,6 +1,6 @@
 # Project Scripts
 
-**Last Updated**: 2026-12-21
+**Last Updated**: 2026-12-24
 
 This directory contains utility scripts for the Linux Hardening Tool project.
 
@@ -418,7 +418,7 @@ one named document where a measurement does.
 
 **Example Output**, the last lines of a green run:
 ```
-All 42 registered sites agree with their source
+All 44 registered sites agree with their source
   Dated readings are deliberately not registered.
 ```
 
@@ -799,9 +799,10 @@ third of them on the script's first run. Each binary runs with
 `--test-threads=1`: the tests share one sshd, and an apply that restarts it
 while a sibling connects reads as "Connection refused" on the sibling, which is
 how three of ten failed on that first run. **Run it against a freshly created
-container**: one test applies the SSH plugin and asserts the config changed, and
-on a container an earlier run already hardened nothing changes, a true reading
-the test cannot tell from a broken apply.
+container**: two tests apply the SSH plugin and need a host that still has
+something to change. On a container an earlier run already hardened nothing
+changes, a true reading the tests cannot tell from a broken apply. The second of
+them, which reads the crypto lists back from `sshd -T`, has not been run yet.
 
 **Usage**:
 ```bash
@@ -1355,15 +1356,16 @@ Two scripts run the Playwright Web UI suite inside nspawn containers, and two ru
 **Script**: `run-gui-tests.sh`
 
 **Purpose**: Host orchestrator that runs the Playwright Web UI suite across
-every distro in `DISTRO_ORDER`. The suite is **187 tests in 12 files**, and that
-is a result rather than a static count: it ran **187 of 187** on all seven
-distributions on 2026-12-20 in the v1.11.1 release run, 44 screenshots each, 3.8
-to 4.2 minutes each. Recorded in
-[distribution-validation.md](../docs/reference/distribution-validation.md). The
-count is still mostly generated rather than literal, which is why `npx
+every distro in `DISTRO_ORDER`. The suite is **213 tests in 13 files**, counted
+from the spec files. The last full run was the v1.11.1 release run on 2026-12-20:
+187 of 187 on all seven distributions, 44 screenshots each, 3.8 to 4.2 minutes
+each. The 26 tests added since have not run in the containers yet. Readings are
+in [distribution-validation.md](../docs/reference/distribution-validation.md).
+The count is partly generated rather than literal, which is why `npx
 playwright test --list` is the way to read it:
-`themes.spec.js` produces 42 from 7 themes x 6 states, and `hardening.spec.js`'s
-T-DIVG-03 produces 2 from two viewport widths. For each distro, copies the WASM
+`themes.spec.js` produces 42 from 7 themes x 6 states, `contrast.spec.js` one per
+theme, `hardening.spec.js`'s T-DIVG-03 two from two viewport widths, and
+`analysis.spec.js`'s T-FIND-18 two from two pages. For each distro, copies the WASM
 build and test files into the container, then delegates to `gui-test-inner.sh`
 via `systemd-nspawn --pipe`.
 

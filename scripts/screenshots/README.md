@@ -40,10 +40,11 @@ returns representative JSON per command, so the real UI renders fully populated.
   harness uses. `tauri-mock.js` is held to the Rust types by
   `scripts/validate/validate_gui_mock_fixtures.py` on every `validate_all.py`
   run.
-- `mock-scan.json`    - `get_latest_scan` payload (the project's curated demo
-  findings, wire-shaped like `hardener_types::ScanResult`).
-- `mock-reports.json` - `generate_compliance_report` payload (real
-  `ComplianceReport` JSON; drives the security score). Regenerate anytime with
+- `mock-scan.json` and `mock-reports.json` hold curated demo payloads, the first
+  shaped like `hardener_types::ScanResult` and the second real `ComplianceReport`
+  JSON. No screenshot shows them. `build.py` copies both into `serve/` and
+  nothing reads them there, because `tauri-mock.js` answers `get_latest_scan` and
+  `generate_compliance_report` from its own data. Regenerate the reports with
   `hardener report --scenario all --report-format json --quiet`.
 
 ## Where this lives

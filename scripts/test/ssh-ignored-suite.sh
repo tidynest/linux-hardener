@@ -5,7 +5,7 @@
 # ssh_executor_tests, hardener-plugins' ssh_integration_tests and
 # hardener-cli's batch_ssh_integration. They run only when someone boots the
 # fixture, exports four variables and names each binary by hand, which is how
-# 25 tests become the part of the suite nobody runs. This script does those
+# they become the part of the suite nobody runs. This script does those
 # steps in order and stops the fixture afterwards.
 #
 # Usage: ./scripts/test/ssh-ignored-suite.sh [machine-name]
@@ -14,9 +14,9 @@
 #   whose sudo caches nothing. Exit status is the first failing binary's,
 #   after all three have run.
 #
-# Run it against a FRESH container. One test applies the SSH plugin and then
-# asserts the config changed; on a container an earlier run already hardened,
-# nothing changes and the assertion fails on a true reading. Recreate first:
+# Run it against a FRESH container. Two tests apply the SSH plugin and need a
+# host with something left to change; on a container an earlier run already
+# hardened, nothing changes and they fail on a true reading. Recreate first:
 #   sudo ./scripts/containers/create-container.sh arch clean
 #   sudo ./scripts/containers/create-container.sh arch
 set -euo pipefail
