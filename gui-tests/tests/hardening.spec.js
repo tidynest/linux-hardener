@@ -484,7 +484,7 @@ test.describe('History', () => {
 });
 
 // ---------------------------------------------------------------------------
-// APPLY RESULTS (T-APPLY-01..04)
+// APPLY RESULTS (T-APPLY-01..05)
 // ---------------------------------------------------------------------------
 
 // Issue #136. Until these, nothing in this repository had ever observed what a
@@ -590,6 +590,35 @@ test.describe('Apply results', () => {
     // 4 would mean the skip was counted, 5 the checkpoint as well.
     await expect(heading).not.toContainText('4 of');
     await expect(heading).not.toContainText('5 of 5');
+  });
+
+  // T-APPLY-05: The scan offered after an apply and the shortcut lock each other out
+  //
+  // Both start the same plain scan. The strip did not mark its own as running
+  // and did not look for another, so either one could start beside the other.
+  test('T-APPLY-05: the scan after an apply never overlaps another', async ({ page }) => {
+    await loadApp(page, '/hardening');
+    await runApply(page);
+    const scan = page.locator('.done-panel').getByRole('button', { name: 'Run Security Scan' });
+    await expect(scan).toBeEnabled({ timeout: 15000 });
+    const scans = () => commandCount(page, 'run_scan');
+    const before = await scans();
+    await page.evaluate(() => {
+      window.__mockLatency = { run_scan: 2000 };
+    });
+
+    await page.keyboard.press('Control+Shift+S');
+    await expect(scan).toBeDisabled();
+    await expect(scan).toBeEnabled({ timeout: 10000 });
+    expect(await scans()).toBe(before + 1);
+
+    await scan.click();
+    await expect(page.locator('.posture-activity')).toHaveText('Scanning...');
+    // Moves focus off the button, which is disabled now.
+    await page.locator('.done-summary-line').click();
+    await page.keyboard.press('Control+Shift+S');
+    await expect(scan).toBeEnabled({ timeout: 10000 });
+    expect(await scans()).toBe(before + 2);
   });
 });
 

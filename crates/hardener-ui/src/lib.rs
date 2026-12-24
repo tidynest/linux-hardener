@@ -66,8 +66,9 @@ pub fn App() -> impl IntoView {
     });
 
     // History-backed "last scanned" stamp: the single owner. Re-read whenever
-    // a scan finishes, from any of the three places one can start (the hero,
-    // the Analysis header, the keyboard shortcut). `is_scanning` starts
+    // a scan finishes, from any of the four places one can start (the hero,
+    // the Analysis header, the strip shown after an apply, the keyboard
+    // shortcut). `is_scanning` starts
     // false, so this also performs the initial read. `deep_scan_running` is
     // in the key because the deep scan never sets `is_scanning`, which is
     // why the Dashboard's old per-page effect went stale after a privileged

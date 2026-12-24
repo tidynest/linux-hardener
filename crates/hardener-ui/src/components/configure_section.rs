@@ -361,15 +361,16 @@ fn flash_once(flash: RwSignal<bool>) {
 /// on the "Scanning..." beat, then reveals - animating the count-up (or
 /// jumping straight to the final value under reduced motion) and firing the
 /// one-time flash. An explicit user action only (a button click); never
-/// wired to an effect that could re-fire on a passive re-render. Re-running
-/// while already revealing is a no-op, so a double-click cannot start two
-/// overlapping scans.
+/// wired to an effect that could re-fire on a passive re-render. Running it
+/// while a scan of either kind runs, or while already revealing, is a no-op,
+/// so two scans never overlap. It marks its own scan as running for the same
+/// reason: The other scan buttons and the shortcut read that flag.
 ///
 /// Free function, not inlined into the component, and takes its signals as
 /// plain parameters (not a prop) precisely so 2a.7's partial/mixed view can
 /// call it with its own [`ScoreReveal`] instance.
 fn run_score_reveal(app_state: AppState, reveal: ScoreReveal) {
-    if reveal.revealing.get_untracked() {
+    if reveal.revealing.get_untracked() || !app_state.begin_scan() {
         return;
     }
     reveal.revealing.set(true);
@@ -422,6 +423,7 @@ fn run_score_reveal(app_state: AppState, reveal: ScoreReveal) {
                 succeeded = false;
             }
         }
+        app_state.is_scanning.set(false);
 
         let elapsed_ms = js_sys::Date::now() - start_ms;
         let remaining_ms = (SCORE_REVEAL_MIN_MS - elapsed_ms).max(0.0) as u64;
@@ -505,7 +507,7 @@ fn score_strip(
                     type="button"
                     class="btn btn-primary"
                     on:click=on_run_security_scan
-                    disabled=move || score_reveal.revealing.get()
+                    disabled=move || score_reveal.revealing.get() || app_state.scan_in_progress()
                 >
                     "Run Security Scan"
                 </button>
