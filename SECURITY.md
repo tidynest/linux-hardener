@@ -235,9 +235,11 @@ removes any path recorded that way, so `apply` followed by `rollback` on such a
 host deleted `/etc/passwd`, `/etc/group`, `/etc/shadow`, `/etc/gshadow` and
 `/etc/sudoers`. Hosts with a working `stat` were unaffected.
 
-The probe now confirms absence with `test -e` and reports a path it cannot read
-as an error, which capture propagates, so the operation stops rather than
-recording a file as absent. Separately, rollback now refuses to delete a
+The fix in 1.5.0 confirmed absence with `test -e` and reported a path it could
+not read as an error, which capture propagates, so the operation stops rather
+than recording a file as absent. The probe has since changed to read `stat`'s own
+error message, because `test -e` also answers "no" for a path the login user may
+not reach. Separately, rollback now refuses to delete a
 protected system path that a checkpoint records as absent while the file is
 present on the host, which covers checkpoints written before the fix: those rows
 were already stored and the probe fix does not rewrite them.
