@@ -34,7 +34,7 @@ async fn a_failed_backup_aborts_before_the_rules_file_is_written() {
         .with_file(AUDIT_RULES_PATH, "-w /etc/passwd -p wa -k identity\n")
         .with_path_exists(AUDIT_RULES_PATH, true)
         // No mkdir is registered because this function no longer runs one:
-        // its caller ensures the directory above the checkpoint. Nothing
+        // its caller ensures the directory below the checkpoint. Nothing
         // else here can abort the write, so removing the cp check under
         // test would let the write through and fail this test, which is
         // what it is for.

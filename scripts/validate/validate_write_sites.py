@@ -148,10 +148,12 @@ that overstates itself is worse than no check:
   - It does not prove any ensure is correct, covers the right parent, or runs
     before the write on every path that reaches it. For an `ensured` entry it
     confirms only that an `ensure_directory` for the named directory exists in
-    the same file. The ordering argument is the reviewer's, and for the audit
-    plugin it is subtle: the ensure has to sit above the checkpoint capture,
-    because a checkpoint stores an absent path with a zero mode and a rollback
-    reads that as "remove this".
+    the same file. The ordering argument is the reviewer's: The ensure sits
+    below the checkpoint capture, so that an apply refused for want of a
+    checkpoint has changed nothing. A checkpoint that captures the directory,
+    as the kernel and audit plugins' do, leaves a missing one out through
+    `create_checkpoint_leaving_out`, because it would store an absent path with
+    a zero mode and a rollback reads that as "remove this".
   - It does not prove a declaration is correct either. For a `declared` entry it
     confirms only that the named token appears inside a checkpoint declaration
     somewhere in the same plugin directory: the arguments of a

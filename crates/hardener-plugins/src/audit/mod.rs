@@ -852,11 +852,10 @@ fn audit_backup_prefix() -> String {
 ///
 /// [`AUDIT_RULES_DIR`] must exist before this is called; it no longer creates
 /// it. `write_file` cannot make a missing parent, so the apply ensures the
-/// directory above its own checkpoint and reports a failure to create it at the
-/// call site. Creating it here instead is what made a later rollback of that
-/// apply fail: the checkpoint captures the directory, and one that came into
-/// existence after the capture is stored with a zero mode, which a rollback
-/// reads as "remove this".
+/// directory below its checkpoint and reports a failure to create it at the
+/// call site. The checkpoint captures the directory and leaves a missing one
+/// out: An absent path is stored with a zero mode, which a rollback reads as
+/// "remove this", and that made the rollback of such an apply fail.
 async fn write_audit_rules_file(ctx: &Context, content: &str) -> Result<Option<String>> {
     // Create backup with timestamp + random suffix to prevent symlink attacks
     let timestamp = time::format_local(time::now(), time::FILE_STAMP_UNDERSCORE);
