@@ -17,7 +17,7 @@
 use super::*;
 use crate::report::{ComplianceReport, ComplianceSummary, ControlResult};
 use hardener_common::types::{ComplianceFramework, ComplianceProfile};
-use hardener_types::time;
+use hardener_types::{StateSource, time};
 
 #[test]
 fn test_text_formatter_basic() {
@@ -249,6 +249,35 @@ fn the_generation_time_is_written_with_the_report_pattern() {
 
     assert!(
         output.contains("\nGenerated: 2026-01-01 00:00:00 UTC\n"),
+        "got:\n{output}"
+    );
+}
+
+#[test]
+fn a_finding_line_ends_with_the_state_its_check_read() {
+    for (source, suffix) in [
+        (StateSource::Running, " [running state]"),
+        (StateSource::Saved, " [saved config]"),
+        (StateSource::Both, " [running state and saved config]"),
+        (StateSource::Unknown, ""),
+    ] {
+        let mut finding = crate::output::test_support::finding("Password auth enabled", false);
+        finding.finding_state_source = source;
+        let output = TextFormatter::new().format(&report_with(ControlStatus::Fail, vec![finding]));
+
+        let line = format!("        → HIGH: Password auth enabled{suffix}\n");
+        assert!(output.contains(&line), "{source:?}, got:\n{output}");
+    }
+}
+
+#[test]
+fn an_excepted_finding_shows_its_exception_and_its_state() {
+    let mut finding = crate::output::test_support::finding("Root login permitted", true);
+    finding.finding_state_source = StateSource::Saved;
+    let output = TextFormatter::new().format(&report_with(ControlStatus::Pass, vec![finding]));
+
+    assert!(
+        output.contains("POLICY EXCEPTION: Root login permitted [saved config]\n"),
         "got:\n{output}"
     );
 }

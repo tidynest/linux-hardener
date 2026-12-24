@@ -139,6 +139,7 @@ Every verdict in `scan` says which state of the host it read: `[running state]`
 for what the host is doing now, `[saved config]` for what it loads at the next
 start, reload or boot, or both. SSH reads sshd_config on disk, so an edit sshd
 has not reloaded is judged by the file.
+The text, HTML and PDF compliance reports put the same label after each finding.
 
 ### Compliance frameworks
 

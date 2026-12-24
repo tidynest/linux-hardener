@@ -17,7 +17,7 @@
 use super::*;
 use crate::report::{ComplianceReport, ComplianceSummary, ControlResult};
 use hardener_common::types::{ComplianceFramework, ComplianceProfile};
-use hardener_types::time;
+use hardener_types::{StateSource, time};
 
 #[test]
 fn test_pdf_formatter_creates_output() {
@@ -223,5 +223,49 @@ fn an_empty_set_renders_a_pdf_rather_than_panicking() {
         bytes.starts_with(b"%PDF-"),
         "an empty set must still produce something a reader recognises, got {:?}",
         String::from_utf8_lossy(&bytes[..bytes.len().min(12)])
+    );
+}
+
+/// krilla exposes no reader, so the text is checked where it is composed.
+fn lines_for(title: &str, excepted: bool, source: StateSource) -> Vec<String> {
+    let mut finding = crate::output::test_support::finding(title, excepted);
+    finding.finding_state_source = source;
+    evidence_lines(&finding)
+}
+
+#[test]
+fn an_evidence_line_ends_with_the_state_its_check_read() {
+    for (source, suffix) in [
+        (StateSource::Running, " [running state]"),
+        (StateSource::Saved, " [saved config]"),
+        (StateSource::Both, " [running state and saved config]"),
+        (StateSource::Unknown, ""),
+    ] {
+        assert_eq!(
+            lines_for("Root login", false, source),
+            vec![format!(" -> [HIGH] Root login{suffix}")],
+            "{source:?}"
+        );
+    }
+    assert_eq!(
+        lines_for("Root login", true, StateSource::Saved),
+        vec![" -> [POLICY EXCEPTION] Root login [saved config]".to_string()]
+    );
+}
+
+#[test]
+fn a_label_that_would_run_off_the_page_takes_its_own_line() {
+    let title = "x".repeat(80);
+
+    let lines = lines_for(&title, true, StateSource::Both);
+
+    assert_eq!(lines.len(), 2, "got {lines:?}");
+    assert!(lines[0].ends_with("..."), "the title is still cut at 60");
+    assert_eq!(lines[1], "    [running state and saved config]");
+    assert!(lines[1].chars().count() <= EVIDENCE_CHARS);
+    assert_eq!(
+        lines_for(&title, true, StateSource::Unknown).len(),
+        1,
+        "with no label there is no second line"
     );
 }

@@ -809,6 +809,11 @@ file called `.tar.gz`. The list is closed on purpose, because
 `compliance-report-<timestamp>.pdf` in the working directory instead of printing
 to stdout.
 
+In the `text`, `html` and `pdf` formats each finding line carries the same state
+label that `scan` prints, such as `[saved config]`, and no label where the
+finding does not say which state it read. In the PDF a long line puts the label
+on the line below. `json` has it as `finding_state_source`.
+
 `--profile` selects which benchmark's control identifiers the report renders.
 It auto-detects from the scanned system's `/etc/os-release` (read through the
 scan executor, so a `--ssh` target resolves from its own os-release):

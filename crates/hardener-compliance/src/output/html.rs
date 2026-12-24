@@ -2,7 +2,7 @@
 //!
 //! Produces styled HTML compliance reports for web viewing and sharing.
 
-use crate::output::{ReportFormatter, exclusion_note, report_title};
+use crate::output::{ReportFormatter, exclusion_note, report_title, source_suffix};
 use crate::report::ComplianceReport;
 use hardener_common::types::ControlStatus;
 use hardener_types::time;
@@ -133,10 +133,11 @@ fn push_report_body(html: &mut String, report: &ComplianceReport) {
                     "finding"
                 };
                 html.push_str(&format!(
-                    "<tr class=\"{}\"><td></td><td colspan=\"2\">→ [{}] {}</td></tr>\n",
+                    "<tr class=\"{}\"><td></td><td colspan=\"2\">→ [{}] {}{}</td></tr>\n",
                     row_class,
                     html_escape(&finding.evidence_label()),
-                    html_escape(&finding.finding_title)
+                    html_escape(&finding.finding_title),
+                    html_escape(&source_suffix(finding.finding_state_source))
                 ));
             }
         }

@@ -17,7 +17,7 @@
 use super::*;
 use crate::report::{ComplianceReport, ComplianceSummary, ControlResult};
 use hardener_common::types::{ComplianceFramework, ComplianceProfile};
-use hardener_types::time;
+use hardener_types::{StateSource, time};
 
 #[test]
 fn test_html_formatter_basic() {
@@ -246,6 +246,40 @@ fn the_generation_time_is_written_with_the_report_pattern() {
 
     assert!(
         output.contains("<p class=\"generated\">Generated: 2026-01-01 00:00:00 UTC</p>\n"),
+        "got:\n{output}"
+    );
+}
+
+/// The HTML of a one-control report whose only finding read `source`.
+fn finding_html(excepted: bool, source: StateSource) -> String {
+    let mut finding = crate::output::test_support::finding("Root login permitted", excepted);
+    finding.finding_state_source = source;
+    let mut report = report_with_one_exclusion();
+    report.report_controls[0].control_findings = vec![finding];
+    HtmlFormatter::new().format(&report)
+}
+
+#[test]
+fn a_finding_row_ends_with_the_state_its_check_read() {
+    for (source, suffix) in [
+        (StateSource::Running, " [running state]"),
+        (StateSource::Saved, " [saved config]"),
+        (StateSource::Both, " [running state and saved config]"),
+        (StateSource::Unknown, ""),
+    ] {
+        let output = finding_html(false, source);
+
+        let row = format!("→ [HIGH] Root login permitted{suffix}</td></tr>");
+        assert!(output.contains(&row), "{source:?}, got:\n{output}");
+    }
+}
+
+#[test]
+fn an_excepted_row_shows_its_exception_and_its_state() {
+    let output = finding_html(true, StateSource::Saved);
+
+    assert!(
+        output.contains("→ [POLICY EXCEPTION] Root login permitted [saved config]</td>"),
         "got:\n{output}"
     );
 }
