@@ -284,31 +284,6 @@ fn an_excepted_row_shows_its_exception_and_its_state() {
     );
 }
 
-/// Each coloured text rule of the report: The selector setting the colour, the
-/// colour, the selector setting what lies behind it and that background.
-const TEXT_COLOURS: [(&str, &str, &str, &str); 20] = [
-    ("body", "#333", "body", "#f5f5f5"),
-    ("body", "#333", "table", "white"),
-    ("h1", "#2c3e50", "body", "#f5f5f5"),
-    ("h2", "#34495e", "body", "#f5f5f5"),
-    ("h2", "#34495e", ".summary", "white"),
-    (".subtitle", "#5d6d7e", "body", "#f5f5f5"),
-    (".generated", "#5f6a6b", "body", "#f5f5f5"),
-    (".score", "#1e8449", ".summary", "white"),
-    (".stats .pass", "#155724", ".stats .pass", "#d4edda"),
-    (".stats .fail", "#721c24", ".stats .fail", "#f8d7da"),
-    (".stats .na", "#383d41", ".stats .na", "#e2e3e5"),
-    (".scope-note", "#5d6d7e", ".summary", "white"),
-    ("th", "white", "th", "#2471a3"),
-    ("td.pass", "#155724", "tr:hover", "#f8f9fa"),
-    ("td.fail", "#721c24", "tr:hover", "#f8f9fa"),
-    ("td.na", "#383d41", "tr:hover", "#f8f9fa"),
-    ("td.manual", "#856404", "tr:hover", "#f8f9fa"),
-    ("tr.finding td", "#856404", "tr.finding td", "#fff3cd"),
-    ("tr.exception td", "#2c3e50", "tr.exception td", "#e8eef6"),
-    ("footer", "#5f6a6b", "body", "#f5f5f5"),
-];
-
 /// The declarations between `selector {` and its closing brace.
 fn css_rule<'a>(html: &'a str, selector: &str) -> &'a str {
     let opening = format!(" {selector} {{");
@@ -345,6 +320,31 @@ fn luminance(colour: &str) -> f64 {
 
 #[test]
 fn every_coloured_text_rule_reaches_the_wcag_aa_contrast() {
+    // Each coloured text rule of the report: The selector setting the colour, the
+    // colour, the selector setting what lies behind it and that background.
+    const TEXT_COLOURS: [(&str, &str, &str, &str); 20] = [
+        ("body", "#333", "body", "#f5f5f5"),
+        ("body", "#333", "table", "white"),
+        ("h1", "#2c3e50", "body", "#f5f5f5"),
+        ("h2", "#34495e", "body", "#f5f5f5"),
+        ("h2", "#34495e", ".summary", "white"),
+        (".subtitle", "#5d6d7e", "body", "#f5f5f5"),
+        (".generated", "#5f6a6b", "body", "#f5f5f5"),
+        (".score", "#1e8449", ".summary", "white"),
+        (".stats .pass", "#155724", ".stats .pass", "#d4edda"),
+        (".stats .fail", "#721c24", ".stats .fail", "#f8d7da"),
+        (".stats .na", "#383d41", ".stats .na", "#e2e3e5"),
+        (".scope-note", "#5d6d7e", ".summary", "white"),
+        ("th", "white", "th", "#2471a3"),
+        ("td.pass", "#155724", "tr:hover", "#f8f9fa"),
+        ("td.fail", "#721c24", "tr:hover", "#f8f9fa"),
+        ("td.na", "#383d41", "tr:hover", "#f8f9fa"),
+        ("td.manual", "#856404", "tr:hover", "#f8f9fa"),
+        ("tr.finding td", "#856404", "tr.finding td", "#fff3cd"),
+        ("tr.exception td", "#2c3e50", "tr.exception td", "#e8eef6"),
+        ("footer", "#5f6a6b", "body", "#f5f5f5"),
+    ];
+
     let output = HtmlFormatter::new().format(&report_with_one_exclusion());
 
     for (selector, foreground, behind, background) in TEXT_COLOURS {
