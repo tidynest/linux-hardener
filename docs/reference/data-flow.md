@@ -1001,21 +1001,24 @@ Every path is shell-escaped before interpolation (`shell_escape` in
 | `read_file(path)` | `cat {path}` |
 | `read_file_optional(path)` | `cat {path} 2>/dev/null` |
 | `write_file(path, content)` | `sudo tee {path} > /dev/null` fed by a quoted heredoc (`tee_command`) |
-| `path_exists(path)` | `LC_ALL=C stat -L -c E {path} 2>&1` (`path_exists_probe_command`) |
-| `file_metadata(path)` | the `path_exists` command, then `; LC_ALL=C stat -c '%F %a %s %u %g' {path} 2>/dev/null \|\| true` (`metadata_probe_command`) |
+| `path_exists(path)` | `LC_ALL=C stat -L -c E {path}` (`path_exists_probe_command`) |
+| `file_metadata(path)` | `LC_ALL=C stat -c '%F %a %s %u %g' {path} 2>/dev/null \|\| true; ` and then the `path_exists` command (`metadata_probe_command`) |
 | `read_dir(path)` | `find {path} -mindepth 1 -maxdepth 1 2>/dev/null` |
 | `execute_command(prog, args)` | Direct SSH command execution |
 | `read_link(path)` | `readlink -n -- {path}` (trait default, not SSH-specific) |
 | `link_target_as_writer(path)` | `sh -c <probe> _ {path} "sudo -n"`, with the path and the elevation both passed as positional arguments. The probe runs its whole body inside one `sudo -n sh -c` invocation, so it answers at the privilege `write_file` writes at (trait default; a local executor passes an empty elevation instead) |
 | `command_exists(prog)` | `sh -c <probe> sh {prog}`, a `command -v` probe with the name passed as a positional argument so metacharacters cannot alter what runs (trait default) |
 
-`path_exists` reads the answer `stat` gives: `E` means the path is there. It is
-absent only when `stat` says it "cannot stat" the path and the message ends in
-"No such file or directory" or "Not a directory". Anything else, such as
-"Permission denied" on a parent directory or a `stat` that cannot load its
-libraries, is an error that carries the message. `file_metadata` asks that same
-question and reads the metadata in one round trip. A parsed metadata line is the
-stronger evidence, and a `stat` that merely failed is never read as absence.
+`path_exists` reads the answer `stat` gives: `E` alone on stdout means the path
+is there. It is absent only when stdout is empty, the exit code is 1, and the
+last line on stderr says that `stat` "cannot stat" the path and ends in "No such
+file or directory" or "Not a directory". Earlier stderr lines are ignored,
+because the dynamic loader warns there about a missing preload library and then
+runs `stat` normally. Anything else, such as "Permission denied" on a parent
+directory or a `stat` that cannot load its libraries and exits 127, is an error
+that carries what the host said. `file_metadata` reads the metadata and then asks
+that same question, in one round trip. A parsed metadata line is the stronger
+evidence, and a `stat` that merely failed is never read as absence.
 `read_link`, `link_target_as_writer` and `command_exists` are provided methods
 on `SystemExecutor` in `hardener-common`, so local and remote answer them
 identically. `link_target_as_writer` is the only one of the three that
