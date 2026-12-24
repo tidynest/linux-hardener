@@ -82,12 +82,15 @@ enum SavedMode {
 /// The first `SELINUX=` line wins, as it does for SELinux itself. A commented
 /// line is skipped by the prefix match alone, since `#SELINUX=` does not start
 /// with `SELINUX=`; the explicit comment test this replaces could never change
-/// an answer.
+/// an answer. Only the first word of the value counts, so a trailing note is
+/// not part of the mode and an empty value names none.
 fn selinux_config_mode(content: &str) -> Option<&str> {
-    content
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("SELINUX="))
-        .map(str::trim)
+    content.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("SELINUX=")?
+            .split_whitespace()
+            .next()
+    })
 }
 
 /// The argument `setenforce` takes for a saved `mode`: `"1"` enforcing, `"0"`
@@ -109,8 +112,8 @@ fn setenforce_argument(mode: &str) -> &'static str {
 /// whether it already boots enforcing.
 ///
 /// A saved mode that is already right needs no edit, and `setenforce` works
-/// only while SELinux is enabled, so a disabled host with a correct file needs
-/// its reboot and nothing else.
+/// only while SELinux is enabled, so a disabled host needs a reboot instead,
+/// after the edit if its file is wrong.
 fn selinux_remediation(running: &str, boots_enforcing: bool) -> Vec<String> {
     match (boots_enforcing, running) {
         (true, "Disabled") => vec![format!(
@@ -121,6 +124,10 @@ fn selinux_remediation(running: &str, boots_enforcing: bool) -> Vec<String> {
             "Run: setenforce 1 (nothing else is needed, {SELINUX_CONFIG_PATH} already says \
              enforcing)"
         )],
+        (false, "Disabled") => vec![
+            format!("Edit {SELINUX_CONFIG_PATH} and set SELINUX=enforcing"),
+            "Reboot: setenforce cannot enable SELinux while it is disabled".to_string(),
+        ],
         (false, _) => vec![
             "Run: setenforce 1".to_string(),
             format!("Edit {SELINUX_CONFIG_PATH} and set SELINUX=enforcing"),
@@ -1038,8 +1045,8 @@ impl HardeningPlugin for MacHardeningPlugin {
 
                 // The finding above answers "is a MAC system installed". It
                 // does not answer "is its mode enforcing", and on this host
-                // nothing can: the three findings that speak for the mode all
-                // need a MAC system to have a mode at all.
+                // nothing can: The findings that speak for the mode all need a
+                // MAC system to have a mode at all.
                 //
                 // Without this entry the generator sees controls that are
                 // assessed, unchecked by nothing, and carrying no finding, and

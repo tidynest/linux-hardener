@@ -153,6 +153,13 @@ fn the_mode_parse_skips_comments_and_takes_the_first_directive() {
     // Not enforcing, and setenforce cannot disable SELinux at runtime.
     assert_eq!(argument("SELINUX=disabled\n"), Some("0"));
     assert_eq!(argument("SELINUXTYPE=targeted\n"), None);
+    // The mode is the first word of the value, and an empty value names none.
+    assert_eq!(
+        selinux_config_mode("SELINUX=enforcing # note\n"),
+        Some("enforcing")
+    );
+    assert_eq!(selinux_config_mode("SELINUX=\n"), None);
+    assert_eq!(selinux_config_mode("SELINUX=   \n"), None);
 }
 
 #[tokio::test]
@@ -667,6 +674,14 @@ fn the_selinux_remedy_names_only_the_steps_that_are_left() {
         [
             "Run: setenforce 1",
             "Edit /etc/selinux/config and set SELINUX=enforcing"
+        ]
+    );
+    // setenforce fails on a disabled host, so no step may offer it.
+    assert_eq!(
+        selinux_remediation("Disabled", false),
+        [
+            "Edit /etc/selinux/config and set SELINUX=enforcing",
+            "Reboot: setenforce cannot enable SELinux while it is disabled"
         ]
     );
 }
