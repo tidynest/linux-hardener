@@ -18,6 +18,26 @@ use std::{
     sync::Arc,
 };
 
+/// One or more rules for every category, as [`fully_configured_audit_executor`]
+/// has them loaded and a host in order has them saved.
+const CONFIGURED_RULES: &str = r#"-a always,exit -F arch=b64 -S adjtimex -S settimeofday -k time-change
+-w /etc/passwd -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/gshadow -p wa -k identity
+-w /etc/security/opasswd -p wa -k identity
+-a always,exit -F arch=b64 -S sethostname -S setdomainname -k network-change
+-w /etc/hosts -p wa -k network-change
+-a always,exit -F arch=b64 -S chmod -k perm-mod
+-a always,exit -F arch=b64 -S chown -k perm-mod
+-w /usr/bin/sudo -p x -k privileged
+-w /usr/bin/su -p x -k privileged
+-a always,exit -F arch=b64 -S unlink -k delete
+-w /sbin/insmod -p x -k modules
+-w /sbin/rmmod -p x -k modules
+-w /sbin/modprobe -p x -k modules
+"#;
+
 /// Creates a mock executor with auditd fully configured and running.
 fn fully_configured_audit_executor() -> MockExecutor {
     MockExecutor::new()
@@ -45,24 +65,7 @@ fn fully_configured_audit_executor() -> MockExecutor {
             "auditctl",
             &["-l"],
             CommandOutput {
-                stdout: r#"-a always,exit -F arch=b64 -S adjtimex -S settimeofday -k time-change
--w /etc/passwd -p wa -k identity
--w /etc/shadow -p wa -k identity
--w /etc/group -p wa -k identity
--w /etc/gshadow -p wa -k identity
--w /etc/security/opasswd -p wa -k identity
--a always,exit -F arch=b64 -S sethostname -S setdomainname -k network-change
--w /etc/hosts -p wa -k network-change
--a always,exit -F arch=b64 -S chmod -k perm-mod
--a always,exit -F arch=b64 -S chown -k perm-mod
--w /usr/bin/sudo -p x -k privileged
--w /usr/bin/su -p x -k privileged
--a always,exit -F arch=b64 -S unlink -k delete
--w /sbin/insmod -p x -k modules
--w /sbin/rmmod -p x -k modules
--w /sbin/modprobe -p x -k modules
-"#
-                .to_string(),
+                stdout: CONFIGURED_RULES.to_string(),
                 stderr: String::new(),
                 exit_code: 0,
             },
@@ -146,7 +149,7 @@ fn partial_rules_executor() -> MockExecutor {
 
 #[tokio::test]
 async fn test_audit_scan_fully_configured_no_findings() {
-    let executor = fully_configured_audit_executor();
+    let executor = fully_configured_audit_executor().with_file(RULES_FILE, CONFIGURED_RULES);
     let ctx = Context::with_executor(Arc::new(executor));
     let plugin = AuditHardeningPlugin::new();
 
@@ -3800,6 +3803,236 @@ async fn each_audit_finding_names_the_state_it_read() {
     assert_eq!(source_of(&absent, "audit_not_installed"), StateSource::Both);
 
     assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
+}
+
+// =============================================================================
+// LOADED RULES AGAINST SAVED ONES (#240)
+// =============================================================================
+
+/// The id the comparison reports under, as a finding and as unchecked.
+const NOT_SAVED: &str = "audit_rules_not_saved";
+
+async fn scan_of(executor: MockExecutor, config: &PluginConfig) -> hardener_core::ScanResult {
+    AuditHardeningPlugin::new()
+        .scan(&Context::with_executor(Arc::new(executor)), config)
+        .await
+        .expect("audit scan should not error")
+}
+
+/// The ids a scan raised, so a test pins all of them and not only its own.
+fn raised(result: &hardener_core::ScanResult) -> Vec<&str> {
+    result
+        .scan_findings
+        .iter()
+        .map(|finding| finding.finding_id.as_str())
+        .collect()
+}
+
+/// [`CONFIGURED_RULES`] with every `modules` rule behind a `#`.
+fn modules_commented_out() -> String {
+    CONFIGURED_RULES
+        .lines()
+        .map(|line| match line.contains("modules") {
+            true => format!("  # {line}\n"),
+            false => format!("{line}\n"),
+        })
+        .collect()
+}
+
+/// The kernel spells a syscall rule's key `-F key=` where the file has `-k`,
+/// so the two sides agree here only if neither spelling is asked for. Any
+/// file counts, not this plugin's own alone.
+#[tokio::test]
+async fn audit_scan_reports_nothing_when_loaded_and_saved_rules_agree() {
+    let executor = fully_configured_audit_executor()
+        .with_command("auditctl", &["-l"], listed(LOADED_RULES))
+        .with_file(DISTRO_RULES, CONFIGURED_RULES);
+
+    let result = scan_of(executor, &PluginConfig::default()).await;
+
+    assert_eq!(raised(&result), Vec::<&str>::new());
+    assert!(
+        result.scan_unchecked.is_empty(),
+        "{:?}",
+        result.scan_unchecked
+    );
+}
+
+/// Rules loaded by hand used to pass and were gone after the next boot. All
+/// the categories go in one finding, because one apply saves them all.
+#[tokio::test]
+async fn audit_scan_reports_rules_that_are_loaded_and_not_saved_once() {
+    let result = scan_of(fully_configured_audit_executor(), &PluginConfig::default()).await;
+
+    assert_eq!(raised(&result), [NOT_SAVED]);
+    let finding = &result.scan_findings[0];
+    assert_eq!(finding.finding_state_source, StateSource::Both);
+    assert_eq!(finding.finding_severity, Severity::Medium);
+    assert_eq!(
+        finding.finding_current_value,
+        "loaded, not saved: time-change, identity, network-change, perm-mod, privileged, \
+         delete, modules"
+    );
+    assert!(!finding.finding_compliance.is_empty());
+    assert!(
+        finding.finding_remediation_steps[0].contains("hardener apply --plugin audit-hardening"),
+        "{:?}",
+        finding.finding_remediation_steps
+    );
+}
+
+/// `augenrules` drops a commented line, so it saves nothing. The other
+/// categories are saved, which is what shows the finding names only the one.
+#[tokio::test]
+async fn audit_scan_does_not_count_a_commented_rule_as_saved() {
+    let executor =
+        fully_configured_audit_executor().with_file(DISTRO_RULES, &modules_commented_out());
+
+    let result = scan_of(executor, &PluginConfig::default()).await;
+
+    assert_eq!(raised(&result), [NOT_SAVED]);
+    assert_eq!(
+        result.scan_findings[0].finding_current_value,
+        "loaded, not saved: modules"
+    );
+}
+
+/// `augenrules` passes over a file whose name starts with a dot, so a rule held
+/// only there is gone after the next boot.
+#[tokio::test]
+async fn audit_scan_does_not_count_a_rule_in_a_hidden_file_as_saved() {
+    let executor = fully_configured_audit_executor()
+        .with_file(DISTRO_RULES, &modules_commented_out())
+        .with_file(HIDDEN_RULES, CONFIGURED_RULES);
+
+    let result = scan_of(executor, &PluginConfig::default()).await;
+
+    assert_eq!(raised(&result), [NOT_SAVED]);
+    assert_eq!(
+        result.scan_findings[0].finding_current_value,
+        "loaded, not saved: modules"
+    );
+}
+
+/// The apply leaves an excepted category out of the file on purpose, so a
+/// finding telling the operator to save it by applying could never be cleared.
+#[tokio::test]
+async fn audit_scan_leaves_an_excepted_category_out_of_the_saved_comparison() {
+    let executor =
+        fully_configured_audit_executor().with_file(DISTRO_RULES, &modules_commented_out());
+
+    let result = scan_of(executor, &audit_exception_config("modules")).await;
+
+    assert_eq!(raised(&result), Vec::<&str>::new());
+}
+
+/// A rule that is saved and not loaded needs a load, where the finding used to
+/// tell the operator to add a rule the file already held. It stays the one
+/// finding it was for each rule.
+#[tokio::test]
+async fn audit_scan_says_a_saved_rule_that_is_not_loaded_needs_a_load() {
+    let saved_and_not = async |executor: MockExecutor| {
+        let result = scan_of(executor, &PluginConfig::default()).await;
+        let modules: Vec<_> = result
+            .scan_findings
+            .iter()
+            .filter(|finding| finding.finding_id == "audit_rule_modules")
+            .cloned()
+            .collect();
+        assert_eq!(modules.len(), 3, "one finding for each of the three rules");
+        assert!(!raised(&result).contains(&NOT_SAVED));
+        modules[0].clone()
+    };
+
+    let saved =
+        saved_and_not(auditd_disabled_executor().with_file(RULES_FILE, CONFIGURED_RULES)).await;
+    assert_eq!(saved.finding_state_source, StateSource::Running);
+    assert_eq!(saved.finding_current_value, "saved, not loaded");
+    assert!(
+        saved.finding_remediation_steps[0].contains("augenrules --load"),
+        "{:?}",
+        saved.finding_remediation_steps
+    );
+
+    let absent = saved_and_not(auditd_disabled_executor()).await;
+    assert_eq!(absent.finding_current_value, "not configured");
+    assert!(
+        absent.finding_remediation_steps[0].starts_with("Add rule: "),
+        "{:?}",
+        absent.finding_remediation_steps
+    );
+}
+
+/// A rule missing from the files that could be read may sit in the one that
+/// could not, so neither an unlistable directory nor an unreadable file is a
+/// difference. Root would settle both.
+#[tokio::test]
+async fn audit_scan_claims_no_difference_when_the_rules_files_cannot_be_read() {
+    for (executor, unread) in [
+        (
+            fully_configured_audit_executor().with_read_dir_permission_denied(RULES_DIR),
+            RULES_DIR,
+        ),
+        (
+            fully_configured_audit_executor().with_read_permission_denied(RULES_FILE),
+            RULES_FILE,
+        ),
+    ] {
+        let result = scan_of(executor, &PluginConfig::default()).await;
+
+        assert_eq!(raised(&result), Vec::<&str>::new(), "{unread}");
+        assert_eq!(result.scan_unchecked.len(), 1, "{unread}");
+        let entry = &result.scan_unchecked[0];
+        assert_eq!(entry.unchecked_check_id, NOT_SAVED);
+        assert_eq!(entry.unchecked_blocker, UncheckedBlocker::Privilege);
+        assert!(
+            entry.unchecked_reason.contains(unread),
+            "{}",
+            entry.unchecked_reason
+        );
+    }
+}
+
+/// An unreadable file leaves nothing open once the readable ones hold every
+/// loaded category.
+#[tokio::test]
+async fn audit_scan_ignores_an_unreadable_file_when_the_others_answer() {
+    let executor = fully_configured_audit_executor()
+        .with_file(RULES_FILE, CONFIGURED_RULES)
+        .with_read_permission_denied(DISTRO_RULES);
+
+    let result = scan_of(executor, &PluginConfig::default()).await;
+
+    assert_eq!(raised(&result), Vec::<&str>::new());
+    assert!(
+        result.scan_unchecked.is_empty(),
+        "{:?}",
+        result.scan_unchecked
+    );
+}
+
+/// With no list from the kernel there is nothing to compare the files with.
+#[tokio::test]
+async fn audit_scan_compares_nothing_when_auditctl_gave_no_list() {
+    for stderr in [
+        "You must be root to run this program.",
+        "Error receiving audit netlink packet (Protocol not supported)",
+    ] {
+        let executor = fully_configured_audit_executor()
+            .with_command("auditctl", &["-l"], command_output(stderr, 1))
+            .with_read_dir_permission_denied(RULES_DIR);
+
+        let result = scan_of(executor, &PluginConfig::default()).await;
+
+        assert!(!raised(&result).contains(&NOT_SAVED), "{stderr}");
+        assert!(
+            !result
+                .scan_unchecked
+                .iter()
+                .any(|check| check.unchecked_check_id == NOT_SAVED),
+            "{stderr}"
+        );
+    }
 }
 
 // =============================================================================

@@ -1325,7 +1325,9 @@ async fn a_never_rule_on_another_list_is_not_reported() {
 
 /// Scans the host [`mock_with_every_rule_loaded_and`] describes.
 async fn scan_with_also_loaded(also_loaded: &str) -> ScanResult {
-    let mock = mock_with_every_rule_loaded_and(also_loaded);
+    // Saved as well as loaded, or the scan reports the difference (#240).
+    let (saved, _) = rendered_rules_file(&PluginConfig::default());
+    let mock = mock_with_every_rule_loaded_and(also_loaded).with_file(AUDIT_RULES_PATH, &saved);
     AuditHardeningPlugin::new()
         .scan(
             &Context::with_executor(Arc::new(mock)),
@@ -1341,4 +1343,32 @@ fn finding_ids(result: &ScanResult) -> Vec<&str> {
         .iter()
         .map(|finding| finding.finding_id.as_str())
         .collect()
+}
+
+/// One read that failed for a reason other than a refusal is one root is not
+/// known to fix, so it withholds the offer the refusal beside it would make.
+#[tokio::test]
+async fn the_saved_comparison_offers_root_only_when_every_read_was_refused() {
+    let refused = || UnreadPath {
+        path: PathBuf::from(AUDIT_RULES_PATH),
+        reason: "Permission denied".to_string(),
+        refused: true,
+    };
+    let broken = UnreadPath {
+        path: PathBuf::from("/etc/audit/rules.d/audit.rules"),
+        reason: "Input/output error".to_string(),
+        refused: false,
+    };
+    let ctx = Context::with_executor(Arc::new(MockExecutor::new()));
+
+    let entry = not_saved_unchecked(&ctx, &[refused()]).await;
+    assert_eq!(entry.unchecked_blocker, UncheckedBlocker::Privilege);
+
+    let entry = not_saved_unchecked(&ctx, &[refused(), broken]).await;
+    assert_eq!(entry.unchecked_blocker, UncheckedBlocker::Unknown);
+    assert!(
+        entry.unchecked_reason.contains("Input/output error"),
+        "{}",
+        entry.unchecked_reason
+    );
 }

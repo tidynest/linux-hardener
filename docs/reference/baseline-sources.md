@@ -715,8 +715,11 @@ rules below, and any line that contains `delete`, such as one watching the
 `delete_module` system call, satisfies the deletion rule. Apply writes every
 rule exactly as shown. So the Rule column is what apply writes, not what a scan
 compares, and a host can pass every audit rule with far less auditing than the
-table lists. The compliance controls that rest on this finding are listed
-under [Where a Pass and the control disagree](#where-a-pass-and-the-control-disagree).
+table lists. The scan makes the same category check on the `*.rules` files in
+`/etc/audit/rules.d`, and reports a category that is loaded and in none of them
+as `audit_rules_not_saved`. The compliance controls that rest on this finding
+are listed under
+[Where a Pass and the control disagree](#where-a-pass-and-the-control-disagree).
 
 The file opens with `-b 65536` and `--backlog_wait_time 0`. That is a project
 decision with a measurement behind it: on a 16-core build host on 2026-09-02,

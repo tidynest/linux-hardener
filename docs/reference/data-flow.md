@@ -79,7 +79,9 @@ This document describes the data flow for all major operations in the system.
 │  │     /usr/etc copy of any /etc path the host does not hold │
 │  │     [B]                                                   │
 │  │   • Audit: auditctl -l and systemctl is-active [R];       │
-│  │     systemctl is-enabled [S]; whether auditd exists [B]   │
+│  │     systemctl is-enabled [S]; whether auditd exists, and  │
+│  │     whether the loaded rules are in                       │
+│  │     /etc/audit/rules.d/*.rules [B]                        │
 │  │   • MAC: /sys/fs/selinux, /sys/kernel/security/apparmor,  │
 │  │     getenforce, aa-status [R]                             │
 │  │   • Updates: package manager queries, the age of the      │
