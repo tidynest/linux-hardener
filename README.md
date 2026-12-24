@@ -259,7 +259,7 @@ The finding prints the command that copies the file into `/etc` for you. See the
   <img src="docs/assets/screenshots/analysis-findings.png" alt="Security Analysis: findings grouped by severity" width="49%">
 </p>
 
-<p align="center"><sub>The real Leptos/WASM interface on the Midnight Teal theme, captured at 1.8.2 (2026-09-03, the console redesign) against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 213-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these five do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
+<p align="center"><sub>The real Leptos/WASM interface on the default Tempered theme, captured on 2026-12-24 after the redesign that follows 1.11.1, against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 213-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these five do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
 
 ---
 

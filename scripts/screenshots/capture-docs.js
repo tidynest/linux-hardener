@@ -211,7 +211,12 @@ const SHOTS = [
     name: 'scheduler-webhook',
     route: '/scheduler',
     ready: '.notification-section .form-row',
-    steps: (page) => toggle(page, /Enable webhook notifications/i),
+    steps: async (page) => {
+      await toggle(page, /Enable webhook notifications/i);
+      // The fields open below the fold, and "visible" does not mean on screen.
+      const field = page.locator('.notification-section .form-row').first();
+      await field.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+    },
   },
 
   { name: 'settings', route: '/settings', ready: '.theme-toggle' },
