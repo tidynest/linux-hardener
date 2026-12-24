@@ -58,11 +58,17 @@ DOC_MARKERS = {
     "FedRAMP": "FedRAMP",
 }
 
-# (file, pattern opening the one paragraph or list item that names the frameworks)
+# Where a list stops: At a blank line or the next list item, or for a list that
+# fills a section, at the next heading of the same level.
+BLOCK_END = r"\n\s*\n|\n(?=\s*(?:\d+\.|[-*]) )"
+SECTION_END = r"\n## "
+
+# (file, pattern opening a list that names the frameworks, where it stops)
 PROSE_LISTS = [
-    ("README.md", r"Findings are mapped onto"),
-    ("SECURITY.md", r"\*\*Compliance Coverage\*\*"),
-    ("CONTRIBUTING.md", r"Map to relevant compliance frameworks"),
+    ("README.md", r"Findings are mapped onto", BLOCK_END),
+    ("SECURITY.md", r"\*\*Compliance Coverage\*\*", BLOCK_END),
+    ("SECURITY.md", r"## Compliance Standards\n", SECTION_END),
+    ("CONTRIBUTING.md", r"Map to relevant compliance frameworks", BLOCK_END),
 ]
 
 
@@ -172,18 +178,18 @@ def framework_table_cells(content: str) -> list[str]:
     return cells
 
 
-def prose_block(content: str, anchor: str) -> str | None:
-    """The paragraph or list item opened by `anchor`, on one line.
+def prose_block(content: str, anchor: str, end: str) -> str | None:
+    """The text from `anchor` up to `end`, on one line.
 
     None unless the anchor matches exactly once: A list that moved or was
-    reworded must fail rather than pass unread. The block stops at a blank line
-    or the next list item, so a mention elsewhere in the file does not count.
+    reworded must fail rather than pass unread. The block stops at `end`, so a
+    mention elsewhere in the file does not count.
     """
     matches = list(re.finditer(anchor, content))
     if len(matches) != 1:
         return None
     rest = content[matches[0].start() :]
-    block = re.split(r"\n\s*\n|\n(?=\s*(?:\d+\.|[-*]) )", rest, maxsplit=1)[0]
+    block = re.split(end, rest, maxsplit=1)[0]
     # Joined so that a name wrapped over two lines, such as "SOC 2", still reads.
     return " ".join(block.split())
 
@@ -191,10 +197,10 @@ def prose_block(content: str, anchor: str) -> str | None:
 def check_prose_lists(root: Path, frameworks: list[str]) -> bool:
     """Hold each prose list of frameworks to the enum. True on drift."""
     has_errors = False
-    for rel, anchor in PROSE_LISTS:
+    for rel, anchor, end in PROSE_LISTS:
         print(f"{BLUE}Checking {rel} prose list...{NC}")
         path = root / rel
-        block = prose_block(path.read_text(), anchor) if path.exists() else None
+        block = prose_block(path.read_text(), anchor, end) if path.exists() else None
         if block is None:
             has_errors = True
             print(f"  {RED}Anchor '{anchor}' not found exactly once{NC}\n")
