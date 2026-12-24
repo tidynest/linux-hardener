@@ -152,7 +152,7 @@ pub fn ComplianceTab() -> impl IntoView {
                         <div class="empty-state">
                             <p class="empty-state-title">"No report for the selected frameworks"</p>
                             <p class="empty-state-hint">
-                                "Reports exist for other frameworks. Select one of those, or generate a report for this selection."
+                                "Reports exist for other frameworks. Select one of those, or select at least one framework and generate a report."
                             </p>
                         </div>
                     }

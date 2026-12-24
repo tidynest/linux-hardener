@@ -505,6 +505,11 @@ test.describe('Compliance', () => {
     await expect(headings).toHaveCount(0);
     const emptyTitle = compliancePanel(page).locator('.empty-state-title');
     await expect(emptyTitle).toHaveText('No report for the selected frameworks');
+    // Generate is disabled while nothing is selected, so the hint has to name
+    // the selection step first.
+    await expect(compliancePanel(page).getByRole('button', { name: 'Generate Report' })).toBeDisabled();
+    await expect(compliancePanel(page).locator('.empty-state-hint'))
+      .toContainText('select at least one framework and generate a report');
     expect(await commandCount(page, 'generate_compliance_report')).toBe(before);
   });
 
