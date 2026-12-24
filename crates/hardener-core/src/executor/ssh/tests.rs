@@ -246,6 +246,25 @@ fn path_exists_probe_never_reads_an_unanswered_question_as_absence() {
     }
 }
 
+/// The second line of output is not always metadata. Each of these puts prose of
+/// five words or more there, which once parsed as an existing path with mode 0
+/// and owner root.
+#[test]
+fn metadata_probe_never_reads_an_error_message_as_metadata() {
+    let noise = "Last login: Tue Jan  1 00:00:00 2026\n";
+    for output in [
+        "stat: invalid option -- 'L'\nTry 'stat --help' for more information.\n".to_string(),
+        format!("{noise}{STAT_DENIED}"),
+        format!("{noise}{STAT_ABSENT}"),
+    ] {
+        let err = parse_metadata_probe(&output).expect_err("an error message is not metadata");
+        assert!(
+            format!("{err}").contains("Unparseable stat output"),
+            "error must name the line it could not read, got: {err}"
+        );
+    }
+}
+
 /// Callers sort a missing privilege from other failures by the text, so the
 /// reason has to survive into the error.
 #[test]
@@ -802,15 +821,15 @@ fn the_heredoc_delimiter_grows_until_the_content_cannot_contain_it() {
     );
 }
 
-/// A stat line short of its five fields parses to nothing, and saying so is the
-/// only safe answer.
+/// A stat line short of its five fields, or with a word where a number belongs,
+/// parses to nothing, and saying so is the only safe answer.
 ///
 /// `rsplitn(5, ' ')` yields at most five parts, so a length check written the
 /// other way round can never fire and the parse indexes past the end of a short
 /// line. The complete line beside it is the control: a guard that refused
 /// everything would pass the first two assertions on its own.
 #[test]
-fn a_stat_line_missing_fields_parses_to_nothing() {
+fn a_stat_line_missing_or_garbling_fields_parses_to_nothing() {
     assert!(
         parse_stat_fields("regular file 640").is_none(),
         "three fields cannot fill five, and a partial parse would invent a mode"
@@ -819,6 +838,17 @@ fn a_stat_line_missing_fields_parses_to_nothing() {
         parse_stat_fields("").is_none(),
         "an empty line is the shape a failed `stat` leaves behind"
     );
+    for line in [
+        "regular file rw- 1234 0 42",
+        "regular file 640 big 0 42",
+        "regular file 640 1234 root 42",
+        "regular file 640 1234 0 shadow",
+    ] {
+        assert!(
+            parse_stat_fields(line).is_none(),
+            "a word in a numeric field must not become 0: {line}"
+        );
+    }
     assert!(
         parse_stat_fields("regular file 640 1234 0 42").is_some(),
         "the control: a complete line still parses"

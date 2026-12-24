@@ -531,7 +531,11 @@ fn metadata_probe_command(path: &Path) -> String {
 /// capture" and removes the path; without the type bit a legitimate 0000-perm
 /// file (for example Arch's `/etc/shadow`) would be deleted on a remote
 /// rollback. This mirrors the local executor, which returns the full `st_mode`.
-/// Returns `None` when the line has too few fields to parse.
+///
+/// Returns `None` when the line has too few fields or a number does not parse.
+/// The existence probe sends stderr to stdout, so the line may be the rest of an
+/// error message, and a default of 0 would turn its words into a mode and owner
+/// that a rollback then restores.
 fn parse_stat_fields(line: &str) -> Option<FileMetadata> {
     // "%F %a %s %u %g": %F (file type) may contain spaces, so split from the
     // right: rsplitn(5, ' ') yields [gid, uid, size, mode, file_type].
@@ -541,7 +545,7 @@ fn parse_stat_fields(line: &str) -> Option<FileMetadata> {
     }
     let file_type = parts[4];
     let is_dir = file_type.contains("directory");
-    let permission_bits = u32::from_str_radix(parts[3], 8).unwrap_or(0);
+    let permission_bits = u32::from_str_radix(parts[3], 8).ok()?;
     // S_IFDIR for directories, S_IFREG otherwise, covers every path the
     // checkpoint layer captures (special files are never checkpointed).
     let type_bit = if is_dir { 0o040000 } else { 0o100000 };
@@ -561,9 +565,9 @@ fn parse_stat_fields(line: &str) -> Option<FileMetadata> {
         is_file: file_type.contains("regular"),
         is_dir,
         mode: type_bit | permission_bits,
-        size: parts[2].parse().unwrap_or(0),
-        uid: parts[1].parse().unwrap_or(0),
-        gid: parts[0].parse().unwrap_or(0),
+        size: parts[2].parse().ok()?,
+        uid: parts[1].parse().ok()?,
+        gid: parts[0].parse().ok()?,
     })
 }
 
