@@ -553,7 +553,10 @@ in the configuration is how you decline it.
 Two later additions to that plugin rest on the same mock. The comparison of the
 running SELinux mode with `/etc/selinux/config` has not run on a host with
 SELinux. It skips an indented `SELINUX=` line because libselinux does, and no
-test here runs libselinux to confirm that. The meaning of `aa-status` exit code 2, which gives
+test here runs libselinux to confirm that. It does not read the kernel command
+line, so an enforcing host passes even where `enforcing=0` or `selinux=0` in the
+boot loader's settings will stop it from enforcing at the next boot. Check those
+settings and `/proc/cmdline` yourself. The meaning of `aa-status` exit code 2, which gives
 `apparmor-no-profiles`, comes from its manual page and not from a host without
 profiles.
 

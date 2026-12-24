@@ -68,6 +68,10 @@ const MAC_PRESENT_EXCEPTION: &str = "mac-present";
 /// guess: A mode the file names, a target that is not an SELinux host at all,
 /// and a question that could not be answered. Scan compares the answer with the
 /// running mode, and rollback sets the running mode to it.
+///
+/// `enforcing=` and `selinux=0` on the kernel command line override the file at
+/// boot, and nothing here reads them. `docs/reference/baseline-sources.md`
+/// states that limit.
 enum SavedMode {
     /// The mode as the file spells it, for example `permissive`.
     Named(String),
@@ -872,8 +876,9 @@ impl HardeningPlugin for MacHardeningPlugin {
                                         "SELinux enforces now but is not set to enforce at boot"
                                             .to_string(),
                                     finding_explanation: format!(
-                                        "{SELINUX_CONFIG_PATH} decides the mode at boot, so the \
-                                         running mode lasts only until the next reboot"
+                                        "{SELINUX_CONFIG_PATH} decides the mode at boot unless \
+                                         the kernel command line sets one, so the running mode \
+                                         lasts only until the next reboot"
                                     ),
                                     finding_id: "selinux-config-not-enforcing".to_string(),
                                     finding_impact:

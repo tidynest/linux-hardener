@@ -821,14 +821,18 @@ mode the host boots into, from `/etc/selinux/config`. A host that enforces now
 and does not boot enforcing gets a finding of its own,
 `selinux-config-not-enforcing`, and a file that is missing, unreadable or names
 no mode leaves that check unchecked. An indented `SELINUX=` line names no mode,
-because libselinux skips it at boot. Apply switches the running mode on with
-`setenforce 1`, which lasts until the next boot. It never writes the file; it
-only checkpoints it, and rollback reads it back to decide which mode to restore.
-Setting `SELINUX=enforcing` there is your step, and until it is done the next
-scan reports it. CIS RHEL 10 1.3.1.5, as ComplianceAsCode checks it, asks for
-that boot setting. On a host whose files are not correctly labelled, enforcing
-mode can stop services from starting, so check the audit log for denials after
-applying.
+because libselinux skips it at boot. The scan does not read the kernel command
+line, which overrides the file: A host booted with `enforcing=0` and switched on
+with `setenforce 1` passes, and stops enforcing at the next reboot. Nor does it
+see an `enforcing=0` or `selinux=0` added to the boot loader since the last boot.
+
+Apply switches the running mode on with `setenforce 1`, which lasts until the
+next boot. It never writes the file; it only checkpoints it, and rollback reads
+it back to decide which mode to restore. Setting `SELINUX=enforcing` there is
+your step, and until it is done the next scan reports it. CIS RHEL 10 1.3.1.5,
+as ComplianceAsCode checks it, asks for that boot setting. On a host whose files
+are not correctly labelled, enforcing mode can stop services from starting, so
+check the audit log for denials after applying.
 
 AppArmor is reported, not changed: profiles left in complain mode, no profiles
 loaded, or no MAC system at all each produce a finding with the steps to take by
