@@ -81,7 +81,7 @@ This document describes the data flow for all major operations in the system.
 │  │   • Audit: auditctl -l and systemctl is-active [R];       │
 │  │     systemctl is-enabled [S]; whether auditd exists [B]   │
 │  │   • MAC: /sys/fs/selinux, /sys/kernel/security/apparmor,  │
-│  │     getenforce, aa-status [R]                             │
+│  │     getenforce, aa-status [R]; /etc/selinux/config [S]    │
 │  │   • Updates: package manager queries, the age of the      │
 │  │     package lists, Gentoo GLSAs (glsa-check), and on Arch │
 │  │     the last full upgrade in /var/log/pacman.log [B];     │

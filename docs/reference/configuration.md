@@ -807,7 +807,8 @@ sysctl name for `[kernel]`, a PAM directive name for `[pam]` (for example
 (`loopback`, `established`, `ssh`, `drop_default`), `selinux-enforcing` /
 `apparmor-enforce` for `[mac]`, and the finding id for `[updates]`
 (`updates_security_pending`, `updates_automatic_off`,
-`updates_metadata_stale`).
+`updates_metadata_stale`). `selinux-enforcing` covers both the running mode and
+the mode `/etc/selinux/config` sets for the next boot.
 
 Some findings are about a subsystem rather than about a setting inside it, and
 those take a key naming the subsystem state. A rule that was never applied is a

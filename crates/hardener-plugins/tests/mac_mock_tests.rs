@@ -5,11 +5,15 @@
 use hardener_common::types::{FindingCategory, PluginId, Severity};
 use hardener_core::{
     ChangeType, CommandOutput, Context, ExceptionOutcome, FileMetadata, MockExecutor, PluginConfig,
-    PolicyException, SystemExecutor, plugin::HardeningPlugin,
+    PolicyException, SystemExecutor,
+    plugin::{HardeningPlugin, ScanResult},
 };
 use hardener_plugins::MacHardeningPlugin;
 use hardener_types::{ComplianceFramework, DeclineReason, StateSource, UncheckedBlocker};
 use std::sync::Arc;
+
+/// Where SELinux records the mode it boots into.
+const SELINUX_CONFIG: &str = "/etc/selinux/config";
 
 /// Creates a mock executor with SELinux in enforcing mode.
 fn selinux_enforcing_executor() -> MockExecutor {
@@ -38,6 +42,7 @@ fn selinux_enforcing_executor() -> MockExecutor {
                 exit_code: 0,
             },
         )
+        .with_file(SELINUX_CONFIG, "SELINUX=enforcing\n")
 }
 
 /// Creates a mock executor with SELinux in permissive mode.
@@ -65,6 +70,7 @@ fn selinux_permissive_executor() -> MockExecutor {
                 exit_code: 0,
             },
         )
+        .with_file(SELINUX_CONFIG, "SELINUX=permissive\n")
 }
 
 /// Creates a mock executor with SELinux disabled.
@@ -92,6 +98,7 @@ fn selinux_disabled_executor() -> MockExecutor {
                 exit_code: 0,
             },
         )
+        .with_file(SELINUX_CONFIG, "SELINUX=disabled\n")
 }
 
 /// Creates a mock executor with AppArmor fully configured.
@@ -460,7 +467,8 @@ async fn test_mac_scan_with_remote_executor() {
                 stderr: String::new(),
                 exit_code: 0,
             },
-        );
+        )
+        .with_file(SELINUX_CONFIG, "SELINUX=permissive\n");
 
     assert!(
         executor.is_remote(),
@@ -1599,11 +1607,12 @@ async fn every_mac_finding_names_the_exception_key_that_silences_it() {
     }
 }
 
-/// `getenforce`, `aa-status` and /sys/fs say what the kernel enforces now. A
-/// mode set in /etc/selinux/config for the next boot is not read by the scan,
-/// so no MAC verdict may claim it.
+/// `getenforce`, `aa-status` and /sys/fs say what the kernel enforces now, so a
+/// finding raised from them claims no more than that. The one finding about the
+/// next boot is `selinux-config-not-enforcing`, covered below. The plugin reads
+/// both states, so a clean scan is labelled with both.
 #[tokio::test]
-async fn every_mac_finding_is_about_the_running_state() {
+async fn every_mac_finding_from_a_live_probe_is_about_the_running_state() {
     let plugin = MacHardeningPlugin::new();
     for executor in [
         selinux_permissive_executor(),
@@ -1623,5 +1632,141 @@ async fn every_mac_finding_is_about_the_running_state() {
             );
         }
     }
-    assert_eq!(plugin.metadata().plugin_reads, StateSource::Running);
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
+}
+
+/// Scans `executor` with nothing excused.
+async fn scan_mac(executor: MockExecutor) -> ScanResult {
+    MacHardeningPlugin::new()
+        .scan(
+            &Context::with_executor(Arc::new(executor)),
+            &PluginConfig::default(),
+        )
+        .await
+        .expect("mac scan should not error")
+}
+
+#[tokio::test]
+async fn an_enforcing_host_that_boots_enforcing_is_clean() {
+    let result = scan_mac(selinux_enforcing_executor()).await;
+
+    assert!(
+        result.scan_findings.is_empty(),
+        "{:?}",
+        result.scan_findings
+    );
+    assert!(
+        result.scan_unchecked.is_empty(),
+        "both modes were read, so nothing is left unchecked: {:?}",
+        result.scan_unchecked
+    );
+}
+
+/// `setenforce 1` on a host whose file says permissive holds until the next
+/// reboot, and the scan used to read only the half that looked right (#240).
+#[tokio::test]
+async fn an_enforcing_host_that_boots_into_another_mode_is_a_finding() {
+    for saved in ["permissive", "disabled"] {
+        let executor =
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, &format!("SELINUX={saved}\n"));
+        let result = scan_mac(executor).await;
+
+        assert_eq!(result.scan_findings.len(), 1, "saved mode {saved}");
+        let finding = &result.scan_findings[0];
+        assert_eq!(finding.finding_id, "selinux-config-not-enforcing");
+        assert_eq!(finding.finding_current_value, saved);
+        assert_eq!(finding.finding_severity, Severity::High);
+        assert_eq!(finding.finding_state_source, StateSource::Saved);
+        assert_eq!(
+            finding.finding_exception_key.as_deref(),
+            Some("selinux-enforcing")
+        );
+        assert_eq!(
+            finding.finding_remediation_steps,
+            ["Edit /etc/selinux/config and set SELINUX=enforcing"]
+        );
+        assert!(
+            finding.finding_compliance.iter().any(|m| {
+                m.compliance_framework == ComplianceFramework::CIS
+                    && m.compliance_control_id == "1.6.1.4"
+            }),
+            "the finding must fail the enforcement control"
+        );
+        assert!(result.scan_unchecked.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn an_exception_for_the_mode_covers_the_saved_mode_too() {
+    let executor = selinux_enforcing_executor().with_file(SELINUX_CONFIG, "SELINUX=permissive\n");
+    let result = MacHardeningPlugin::new()
+        .scan(
+            &Context::with_executor(Arc::new(executor)),
+            &mac_exception_config("selinux-enforcing"),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(result.scan_findings.len(), 1);
+    assert!(result.scan_findings[0].is_policy_excepted());
+}
+
+#[tokio::test]
+async fn a_permissive_host_that_boots_enforcing_needs_only_setenforce() {
+    let executor = selinux_permissive_executor().with_file(SELINUX_CONFIG, "SELINUX=enforcing\n");
+    let result = scan_mac(executor).await;
+
+    assert_eq!(result.scan_findings.len(), 1, "one deviation, one finding");
+    let finding = &result.scan_findings[0];
+    assert_eq!(finding.finding_id, "selinux-not-enforcing");
+    let steps = &finding.finding_remediation_steps;
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert!(steps[0].starts_with("Run: setenforce 1"), "{steps:?}");
+}
+
+/// A running mode that is right says nothing about the next boot, so a saved
+/// mode nobody could learn is a gap in the evidence and not a pass.
+#[tokio::test]
+async fn a_saved_mode_that_could_not_be_learned_is_unchecked() {
+    let cases = [
+        (
+            "unreadable",
+            selinux_enforcing_executor().with_read_permission_denied(SELINUX_CONFIG),
+            UncheckedBlocker::Privilege,
+        ),
+        (
+            "only a commented directive",
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, "#SELINUX=enforcing\n"),
+            UncheckedBlocker::Unknown,
+        ),
+        (
+            "missing",
+            selinux_enforcing_executor().without_file(SELINUX_CONFIG),
+            UncheckedBlocker::Environment,
+        ),
+    ];
+
+    for (case, executor, blocker) in cases {
+        let result = scan_mac(executor).await;
+
+        assert!(
+            result.scan_findings.is_empty(),
+            "{case}: {:?}",
+            result.scan_findings
+        );
+        assert_eq!(result.scan_unchecked.len(), 1, "{case}");
+        let entry = &result.scan_unchecked[0];
+        assert_eq!(
+            entry.unchecked_check_id, "selinux-config-not-enforcing",
+            "{case}"
+        );
+        assert_eq!(entry.unchecked_blocker, blocker, "{case}");
+        assert!(
+            entry.unchecked_compliance.iter().any(|m| {
+                m.compliance_framework == ComplianceFramework::CIS
+                    && m.compliance_control_id == "1.6.1.4"
+            }),
+            "{case}: the entry must carry the control it leaves open"
+        );
+    }
 }

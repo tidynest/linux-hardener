@@ -62,38 +62,70 @@ const SELINUX_CONFIG_PATH: &str = "/etc/selinux/config";
 /// system or it does not.
 const MAC_PRESENT_EXCEPTION: &str = "mac-present";
 
-/// What the restored SELinux configuration asks the running system to be.
+/// What the saved SELinux configuration asks the host to boot into.
 ///
-/// Three outcomes, because a rollback that cannot tell them apart acts on a
-/// guess: a mode to set, a target that is not an SELinux host at all, and a
-/// question that could not be answered.
-enum RestoredMode {
-    /// The argument `setenforce` takes: `"1"` enforcing, `"0"` permissive.
-    Setenforce(&'static str),
+/// Three outcomes, because a caller that cannot tell them apart acts on a
+/// guess: A mode the file names, a target that is not an SELinux host at all,
+/// and a question that could not be answered. Scan compares the answer with the
+/// running mode, and rollback sets the running mode to it.
+enum SavedMode {
+    /// The mode as the file spells it, for example `permissive`.
+    Named(String),
     /// No SELinux configuration on the target.
     NotConfigured,
     /// The configuration could not be read, or names no mode.
     Unknown(String),
 }
 
-/// The `setenforce` argument a SELinux configuration file asks for.
+/// The mode a SELinux configuration file names.
 ///
 /// The first `SELINUX=` line wins, as it does for SELinux itself. A commented
 /// line is skipped by the prefix match alone, since `#SELINUX=` does not start
 /// with `SELINUX=`; the explicit comment test this replaces could never change
-/// an answer. Anything that is not `enforcing`, which includes `permissive`
-/// and `disabled`, maps to permissive: `setenforce` cannot disable SELinux at
+/// an answer.
+fn selinux_config_mode(content: &str) -> Option<&str> {
+    content
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("SELINUX="))
+        .map(str::trim)
+}
+
+/// The argument `setenforce` takes for a saved `mode`: `"1"` enforcing, `"0"`
+/// permissive.
+///
+/// Anything that is not `enforcing`, which includes `permissive` and
+/// `disabled`, maps to permissive: `setenforce` cannot disable SELinux at
 /// runtime, so permissive is the closest the running system can be brought to
 /// a disabled configuration until it reboots.
-fn selinux_mode_argument(content: &str) -> Option<&'static str> {
-    content.lines().find_map(|line| {
-        let value = line.trim().strip_prefix("SELINUX=")?;
-        Some(if value.trim().eq_ignore_ascii_case("enforcing") {
-            "1"
-        } else {
-            "0"
-        })
-    })
+fn setenforce_argument(mode: &str) -> &'static str {
+    if mode.eq_ignore_ascii_case("enforcing") {
+        "1"
+    } else {
+        "0"
+    }
+}
+
+/// The steps that make a host whose running mode is `running` enforce, given
+/// whether it already boots enforcing.
+///
+/// A saved mode that is already right needs no edit, and `setenforce` works
+/// only while SELinux is enabled, so a disabled host with a correct file needs
+/// its reboot and nothing else.
+fn selinux_remediation(running: &str, boots_enforcing: bool) -> Vec<String> {
+    match (boots_enforcing, running) {
+        (true, "Disabled") => vec![format!(
+            "Reboot: {SELINUX_CONFIG_PATH} already says enforcing, and setenforce cannot enable \
+             SELinux while it is disabled"
+        )],
+        (true, _) => vec![format!(
+            "Run: setenforce 1 (nothing else is needed, {SELINUX_CONFIG_PATH} already says \
+             enforcing)"
+        )],
+        (false, _) => vec![
+            "Run: setenforce 1".to_string(),
+            format!("Edit {SELINUX_CONFIG_PATH} and set SELINUX=enforcing"),
+        ],
+    }
 }
 
 /// Main MAC (Mandatory Access Control) hardening plugin.
@@ -160,14 +192,14 @@ impl MacHardeningPlugin {
     /// every failure into a `warn!`, so the caller reported "MAC policy
     /// reloaded" on a host where neither leg had done anything at all.
     async fn reload_mac_system(&self, ctx: &Context) -> Result<Option<String>> {
-        let mode = match self.restored_selinux_mode(ctx).await {
-            RestoredMode::Setenforce(mode) => Some(mode),
-            RestoredMode::NotConfigured => None,
+        let mode = match self.saved_selinux_mode(ctx).await {
+            SavedMode::Named(mode) => Some(setenforce_argument(&mode)),
+            SavedMode::NotConfigured => None,
             // A mode nobody could read is not a mode to restore. Forcing one
             // would be this rollback deciding the host's security posture on a
             // guess, and the file it just restored already governs the next
             // boot either way. Nothing was run, so nothing is claimed.
-            RestoredMode::Unknown(reason) => {
+            SavedMode::Unknown(reason) => {
                 warn!(
                     "Could not determine the SELinux mode to restore from {}: {}. \
                      Leaving the running mode alone; the restored file governs the next boot",
@@ -254,14 +286,14 @@ impl MacHardeningPlugin {
         }
     }
 
-    /// The mode the restored [`SELINUX_CONFIG_PATH`] asks for, read from the
-    /// host being rolled back.
+    /// The mode [`SELINUX_CONFIG_PATH`] asks for, read from the host being
+    /// scanned or rolled back.
     ///
     /// Through the executor, like every other file operation in `rollback`. It
     /// used to be a bare `std::fs` read, so rolling a remote host back restored
     /// that host's files and then consulted the **controller's** configuration
     /// to decide what mode to put the target in.
-    async fn restored_selinux_mode(&self, ctx: &Context) -> RestoredMode {
+    async fn saved_selinux_mode(&self, ctx: &Context) -> SavedMode {
         let path = Path::new(SELINUX_CONFIG_PATH);
         let content = match ctx.executor().read_file(path).await {
             Ok(content) => content,
@@ -270,19 +302,19 @@ impl MacHardeningPlugin {
                 // host. Any other failure means the answer is unknown, and the
                 // two must not share one outcome.
                 return match ctx.executor().path_exists(path).await {
-                    Ok(false) => RestoredMode::NotConfigured,
-                    _ => RestoredMode::Unknown(e.to_string()),
+                    Ok(false) => SavedMode::NotConfigured,
+                    // `{:#}`, because the local executor keeps the cause, such
+                    // as a refused read, under a context line.
+                    _ => SavedMode::Unknown(format!("{e:#}")),
                 };
             }
         };
 
-        match selinux_mode_argument(&content) {
-            Some(mode) => RestoredMode::Setenforce(mode),
+        match selinux_config_mode(&content) {
+            Some(mode) => SavedMode::Named(mode.to_string()),
             // The file exists, so this is an SELinux host, but it names no
             // mode. Unknown rather than absent, for the same reason.
-            None => {
-                RestoredMode::Unknown(format!("no SELINUX= directive in {SELINUX_CONFIG_PATH}"))
-            }
+            None => SavedMode::Unknown(format!("no SELINUX= directive in {SELINUX_CONFIG_PATH}")),
         }
     }
 
@@ -433,6 +465,19 @@ fn enforcement_mode_unchecked(reason: String, blocker: UncheckedBlocker) -> Unch
     }
 }
 
+/// The entry for an SELinux host whose saved mode could not be learned, so
+/// whether it still enforces after a reboot is not known.
+fn saved_mode_unchecked(reason: String, blocker: UncheckedBlocker) -> UncheckedCheck {
+    UncheckedCheck {
+        unchecked_check_id: "selinux-config-not-enforcing".to_string(),
+        unchecked_title: "SELinux mode at the next boot".to_string(),
+        unchecked_category: FindingCategory::Kernel,
+        unchecked_reason: reason,
+        unchecked_blocker: blocker,
+        unchecked_compliance: get_mac_compliance_mappings("selinux-config-not-enforcing"),
+    }
+}
+
 /// What stopped a mode probe that failed with `reason`.
 ///
 /// A missing `program` is asked about rather than read out of the message,
@@ -464,12 +509,13 @@ async fn probe_blocker(ctx: &Context, program: &str, reason: &str) -> UncheckedB
 const MAC_FINDING_TYPES: &[&str] = &[
     "no-mac-system",
     "selinux-not-enforcing",
+    "selinux-config-not-enforcing",
     "apparmor-complain-mode",
     "apparmor-no-profiles",
 ];
 
 /// The subset of [`MAC_FINDING_TYPES`] that can only fire when a MAC system is
-/// actually present: all three describe a mode, and a host with nothing
+/// actually present: All of them describe a mode, and a host with nothing
 /// installed has no mode to be in.
 ///
 /// Their mappings are therefore exactly the controls that would auto-pass on
@@ -478,15 +524,16 @@ const MAC_FINDING_TYPES: &[&str] = &[
 /// here: it maps to the *installation* control, which it does answer.
 const MAC_ENFORCEMENT_FINDING_TYPES: &[&str] = &[
     "selinux-not-enforcing",
+    "selinux-config-not-enforcing",
     "apparmor-complain-mode",
     "apparmor-no-profiles",
 ];
 
 /// The mappings of every enforcement-mode finding, de-duplicated.
 ///
-/// Three finding ids share CIS 1.6.1.4, so the flattened list repeats it;
-/// emitting the same control twice in one `unchecked_compliance` would be
-/// harmless to the generator's set and untidy in the JSON.
+/// Every enforcement finding id maps to CIS 1.6.1.4, so the flattened list
+/// repeats it; emitting the same control twice in one `unchecked_compliance`
+/// would be harmless to the generator's set and untidy in the JSON.
 fn mac_enforcement_mappings() -> Vec<ComplianceMapping> {
     let mut seen = HashSet::new();
     MAC_ENFORCEMENT_FINDING_TYPES
@@ -610,7 +657,9 @@ fn get_mac_compliance_mappings(finding_type: &str) -> Vec<ComplianceMapping> {
             fedramp("AC-3", "Access Enforcement"),
         ],
         // SSG: selinux_state (nist: AC-3,AC-3(3)(a),AU-9,SC-7(21); stigid@ol8: OL08-00-010170)
-        "selinux-not-enforcing" => vec![
+        // One control for the running and the saved mode: A host that enforces
+        // now and boots permissive does not hold it past the next reboot.
+        "selinux-not-enforcing" | "selinux-config-not-enforcing" => vec![
             ComplianceMapping {
                 compliance_framework: ComplianceFramework::CIS,
                 compliance_control_id: "1.6.1.4".to_string(),
@@ -742,7 +791,7 @@ impl HardeningPlugin for MacHardeningPlugin {
             plugin_id: PluginId::new("mac-hardening"),
             plugin_name: "MAC System Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
-            plugin_reads: StateSource::Running,
+            plugin_reads: StateSource::Both,
         }
     }
 
@@ -763,6 +812,12 @@ impl HardeningPlugin for MacHardeningPlugin {
                 // Check SELinux mode
                 match self.get_selinux_mode(ctx).await {
                     Ok(mode) => {
+                        let saved = self.saved_selinux_mode(ctx).await;
+                        let boots_enforcing = matches!(
+                            &saved,
+                            SavedMode::Named(saved) if setenforce_argument(saved) == "1"
+                        );
+
                         if mode != "Enforcing" {
                             findings.push(Finding {
                                 finding_category:          FindingCategory::Kernel,
@@ -772,10 +827,7 @@ impl HardeningPlugin for MacHardeningPlugin {
                                 finding_id:                "selinux-not-enforcing".to_string(),
                                 finding_impact:            "Security policies are not being enforced".to_string(),
                                 finding_recommended_value: "Enforcing".to_string(),
-                                finding_remediation_steps: vec![
-                                    "Run: setenforce 1".to_string(),
-                                    "Edit /etc/selinux/config and set SELINUX=enforcing".to_string(),
-                                ],
+                                finding_remediation_steps: selinux_remediation(&mode, boots_enforcing),
                                 finding_severity: Severity::High,
                                 finding_title:    "SELinux Not Enforcing".to_string(),
                                 finding_compliance: get_mac_compliance_mappings("selinux-not-enforcing"),
@@ -784,6 +836,68 @@ impl HardeningPlugin for MacHardeningPlugin {
                                 finding_exception_key: Some("selinux-enforcing".to_string()),
                                 finding_state_source: StateSource::Running,
                             });
+                        }
+
+                        match saved {
+                            // Only where the running mode is right. Where both
+                            // are wrong the finding above already names the
+                            // edit, and a second one would count the same
+                            // deviation twice.
+                            SavedMode::Named(saved) if mode == "Enforcing" && !boots_enforcing => {
+                                findings.push(Finding {
+                                    finding_category: FindingCategory::Kernel,
+                                    finding_current_value: saved,
+                                    finding_description:
+                                        "SELinux enforces now but is not set to enforce at boot"
+                                            .to_string(),
+                                    finding_explanation: format!(
+                                        "{SELINUX_CONFIG_PATH} decides the mode at boot, so the \
+                                         running mode lasts only until the next reboot"
+                                    ),
+                                    finding_id: "selinux-config-not-enforcing".to_string(),
+                                    finding_impact:
+                                        "Security policies stop being enforced at the next reboot"
+                                            .to_string(),
+                                    finding_recommended_value: "enforcing".to_string(),
+                                    finding_remediation_steps: vec![format!(
+                                        "Edit {SELINUX_CONFIG_PATH} and set SELINUX=enforcing"
+                                    )],
+                                    finding_severity: Severity::High,
+                                    finding_title: "SELinux Not Enforcing at Boot".to_string(),
+                                    finding_compliance: get_mac_compliance_mappings(
+                                        "selinux-config-not-enforcing",
+                                    ),
+                                    finding_exception: config
+                                        .exception_outcome_for_presence("selinux-enforcing"),
+                                    finding_exception_key: Some("selinux-enforcing".to_string()),
+                                    finding_state_source: StateSource::Saved,
+                                });
+                            }
+                            SavedMode::Named(_) => {}
+                            SavedMode::NotConfigured => unchecked.push(saved_mode_unchecked(
+                                format!(
+                                    "{SELINUX_CONFIG_PATH} does not exist, so the mode SELinux \
+                                     boots into is not known"
+                                ),
+                                UncheckedBlocker::Environment,
+                            )),
+                            SavedMode::Unknown(reason) => {
+                                let refused =
+                                    hardener_common::error::message_indicates_permission_denied(
+                                        &reason,
+                                    );
+                                let blocker = if refused {
+                                    crate::refusal_blocker(ctx).await
+                                } else {
+                                    UncheckedBlocker::Unknown
+                                };
+                                unchecked.push(saved_mode_unchecked(
+                                    format!(
+                                        "could not determine the mode SELinux boots into: {reason}"
+                                    ),
+                                    blocker,
+                                ));
+                            }
                         }
                     }
                     Err(e) => {
