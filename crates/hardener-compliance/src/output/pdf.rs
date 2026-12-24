@@ -695,7 +695,7 @@ fn draw_control(
     }
 }
 
-/// The lines one finding takes under its control: the evidence, then the state
+/// The lines one finding takes under its control: The evidence, then the state
 /// label, which drops to a line of its own when the two would run off the page.
 fn evidence_lines(finding: &Finding) -> Vec<String> {
     let line = format!(
