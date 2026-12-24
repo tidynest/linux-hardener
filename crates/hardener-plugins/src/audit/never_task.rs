@@ -1,5 +1,5 @@
 //! The `never` rule on the audit task list, as it sits in the files under
-//! [`AUDIT_RULES_DIR`](super::AUDIT_RULES_DIR).
+//! [`AUDIT_RULES_DIR`].
 //!
 //! The scan reads the rule from the kernel, through `auditctl -l`. The apply
 //! and the dry run read it from disk, because the file is what the apply can
@@ -7,7 +7,9 @@
 //! here, so the two commands cannot come to disagree about which line is
 //! which (#204).
 
-use super::{AUDIT_RULES_PATH, AUDITD_NEVER_TASK_EXCEPTION, UnreadPath, read_rules_files};
+use super::{
+    AUDIT_RULES_DIR, AUDIT_RULES_PATH, AUDITD_NEVER_TASK_EXCEPTION, UnreadPath, read_rules_files,
+};
 use hardener_common::types::{Severity, exception_preview_line};
 use hardener_core::{
     Change, ChangeType, ExceptionOutcome, PluginConfig, ValidationIssue, context::Context,
@@ -95,11 +97,12 @@ pub(super) struct SurveyedFile {
     /// not what a second read might return.
     pub content: String,
     pub rules: Vec<NeverTaskRule>,
-    /// Whether the path is a symbolic link, or could not be shown not to be.
-    /// A write to a link does not edit a file in the rules directory: over
-    /// SSH it goes through the link into the target, which no checkpoint of
-    /// this directory holds, and locally the rename replaces the link with a
-    /// regular file.
+    /// Whether the file or [`AUDIT_RULES_DIR`] is a symbolic link, or could
+    /// not be shown not to be. A checkpoint records a link as the link alone,
+    /// so a write that goes through one changes bytes no rollback can put
+    /// back. Every write under a linked directory does that. A write to a
+    /// linked file does it over SSH, and locally the rename replaces the link
+    /// with a regular file.
     pub linked: bool,
 }
 
@@ -111,7 +114,8 @@ impl SurveyedFile {
         match rule.kind {
             NeverTaskLine::Customised => Some("it is not the stock rule"),
             NeverTaskLine::Stock if self.linked => Some(
-                "its file is a symbolic link, and a write would go through the link or replace it",
+                "its file or the rules directory is a symbolic link, and a write would go through \
+                 the link or replace it",
             ),
             NeverTaskLine::Stock => None,
         }
@@ -153,6 +157,14 @@ fn customised_advice() -> String {
     format!("remove the line, or declare the {AUDITD_NEVER_TASK_EXCEPTION} exception")
 }
 
+/// Whether `path` is a symbolic link, as far as the host can say.
+///
+/// Only `Ok(None)` is "not a link". A probe that could not answer is read as a
+/// link, the direction that writes nothing.
+async fn may_be_link(ctx: &Context, path: &Path) -> bool {
+    !matches!(ctx.executor().read_link(path).await, Ok(None))
+}
+
 /// Surveys the files [`read_rules_files`] returns, except this plugin's own,
 /// which is left out because
 /// [`rendered_rules_file`](super::rendered_rules_file) never writes the rule.
@@ -161,6 +173,7 @@ fn customised_advice() -> String {
 /// a file nobody looked at is not a file without the rule.
 pub(super) async fn survey_never_task_rules(ctx: &Context) -> NeverTaskSurvey {
     let mut survey = NeverTaskSurvey::default();
+    let directory_linked = may_be_link(ctx, Path::new(AUDIT_RULES_DIR)).await;
 
     for file in read_rules_files(ctx).await {
         let (path, content) = match file {
@@ -186,9 +199,7 @@ pub(super) async fn survey_never_task_rules(ctx: &Context) -> NeverTaskSurvey {
             })
             .collect();
         if !rules.is_empty() {
-            // Only `Ok(None)` is "not a link". A probe that could not answer
-            // is read as a link, the direction that writes nothing.
-            let linked = !matches!(ctx.executor().read_link(&path).await, Ok(None));
+            let linked = directory_linked || may_be_link(ctx, &path).await;
             survey.files.push(SurveyedFile {
                 path,
                 content,
@@ -377,8 +388,8 @@ pub(super) async fn apply_never_task(
             );
         }
 
-        // Nothing editable covers the linked file, whose stock rules are all
-        // in `left`, as well as the file with only customised ones.
+        // Nothing editable covers a file behind a link, whose stock rules are
+        // all in `left`, as well as the file with only customised ones.
         if editable.is_empty() {
             continue;
         }

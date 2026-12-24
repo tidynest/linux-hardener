@@ -506,7 +506,8 @@ or not. These follow, and an operator should know them:
   load succeeds and the rule stays, and the run fails saying so.
 - Only a line that is exactly `-a task,never` or `-a never,task` is edited. A
   rule spelt `-A`, or with a filter or a key, fails the run and stays where it
-  is, by design. So does a stock rule in a file that is a symbolic link.
+  is, by design. So does a stock rule where its file, or `/etc/audit/rules.d`
+  itself, is a symbolic link.
 - A reload that fails is retried by the next run, since #211. A run that
   changes no file reads `auditctl -l` and loads the files when a category has
   no loaded rule or a `never,task` rule is loaded that no file holds. The

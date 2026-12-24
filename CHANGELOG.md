@@ -730,9 +730,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file behind a `#`, then reloads. `apply --dry-run` names the file and the
   line first. A rule with a filter or a key was written by a person, so it is
   left in place and the run fails until it is removed or the
-  `auditd-never-task` exception is declared. A rules file that is a symbolic
-  link is treated the same way and never written. With that exception `apply`
-  writes to none of those files. The run that makes the edit exits non-zero,
+  `auditd-never-task` exception is declared. A stock rule is treated the same
+  way where its file, or `/etc/audit/rules.d` itself, is a symbolic link,
+  because a rollback could not undo a write through one. With that exception
+  `apply` writes to none of those files. The run that makes the edit exits non-zero,
   and so does its dry run: a process that was already running stays exempt
   until it restarts, so the job is not finished until the host is rebooted or
   its long-running services are restarted. The next run is clean. A rollback

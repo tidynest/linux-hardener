@@ -882,14 +882,14 @@ one whose name starts with a dot, which `augenrules` never loads, and
 comments out a line that is exactly `-a task,never` or `-a never,task`, the
 line Fedora and openSUSE ship. The original text stays in the file behind a
 `#`. A rule with anything more on the line, a filter or a key, is left in
-place and the run fails, because a person wrote it. So is a stock rule in a
-file that is a symbolic link, since a write would land on the link's target or
-replace the link. The run that makes the
-edit also exits non-zero, and `apply --dry-run` does too: a process that was
-already running stays exempt until it restarts, so a reboot or a restart of
-long-running services finishes the job and the next run is clean. With the
-exception declared, the apply writes to none of those files and lists the rule
-as skipped. Its preview line quotes the rule as the file holds it, for example
+place and the run fails, because a person wrote it. So is a stock rule
+where its file, or `/etc/audit/rules.d` itself, is a symbolic link, since a
+write would land on the link's target or replace the link, and a rollback could
+not undo the first. The run that makes the edit also exits non-zero, and
+`apply --dry-run` does too: a process that was already running stays exempt
+until it restarts, so a reboot or a restart of long-running services finishes
+the job and the next run is clean. With the exception declared, the apply
+writes to none of those files and lists the rule as skipped. Its preview line quotes the rule as the file holds it, for example
 `left at '-a task,never'`, and not `left at 'unchanged'`: this is one case where the
 plugin has a reading from the host to print. Where no rule was found and a file
 could not be read, the dry run names that file. An exception past its expiry

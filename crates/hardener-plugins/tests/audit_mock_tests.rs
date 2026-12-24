@@ -3426,6 +3426,68 @@ async fn audit_validate_previews_no_edit_to_a_symlinked_rules_file() {
     );
 }
 
+/// A host whose whole rules directory is a symbolic link, with the stock rule
+/// in a regular file behind it.
+fn symlinked_rules_directory(executor: MockExecutor) -> MockExecutor {
+    executor
+        .with_directory(RULES_DIR)
+        .with_symlink(RULES_DIR, "/srv/audit/rules.d")
+        .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+}
+
+/// A checkpoint records a linked directory as the link alone and holds none of
+/// the files behind it, so a rollback could not put an edit to one back. The
+/// file itself is no link here, which is why the directory is asked as well.
+#[tokio::test]
+async fn audit_apply_edits_no_never_task_rule_behind_a_symlinked_directory() {
+    let executor = Arc::new(symlinked_rules_directory(audit_apply_executor()));
+
+    let result = apply_again(&executor, &PluginConfig::default()).await;
+
+    assert!(
+        !wrote_to(&executor, DISTRO_RULES),
+        "a rules file no checkpoint holds must not be written"
+    );
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            !change.change_success && change.change_description.contains("symbolic link")
+        }),
+        "the rule left in place must be a failed change saying why: {:?}",
+        result.apply_changes
+    );
+    assert!(!result.apply_success);
+}
+
+/// The dry run for the same host names the rule and blocks, as its apply does.
+#[tokio::test]
+async fn audit_validate_previews_no_edit_behind_a_symlinked_directory() {
+    let executor = symlinked_rules_directory(fully_configured_audit_executor());
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let report = AuditHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .expect("audit validate should not error");
+
+    assert!(
+        !report
+            .validation_report_estimated_changes
+            .iter()
+            .any(|change| change.contains("Comment out")),
+        "no edit may be previewed behind a linked directory: {:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        report.has_blocking_issue()
+            && report
+                .validation_report_issues
+                .iter()
+                .any(|issue| issue.validation_issue_message.contains("symbolic link")),
+        "the apply fails here, so the dry run must block and say why: {:?}",
+        report.validation_report_issues
+    );
+}
+
 /// What `auditctl -l` printed on an Arch VM on 2026-12-15, kernel 7.3.6 and
 /// audit 4.2.2, once `augenrules --load` had loaded this plugin's rules file.
 /// The kernel spells a syscall rule's key `-F key=` and a watch's `-k`.
