@@ -15,6 +15,34 @@
 
 use super::*;
 
+/// A file that defines a key twice, in both orders: the write leaves one
+/// definition at the target, and a second application has nothing to do.
+#[test]
+fn an_exact_apply_collapses_duplicates_and_then_settles() {
+    for start in ["minlen = 14\nminlen = 6\n", "minlen = 6\nminlen = 14\n"] {
+        let mut content = start.to_string();
+        for (expected_type, expected_changed) in
+            [(ChangeType::ConfigFile, true), (ChangeType::Skipped, false)]
+        {
+            let mut changed = false;
+            let mut changes = Vec::new();
+            parsing::apply_exact_directive(
+                &mut content,
+                &mut changed,
+                &mut changes,
+                "minlen",
+                "14",
+                ConfigFormat::KeyValue,
+                "pwquality.conf",
+            );
+            assert_eq!(content, "minlen = 14\n", "from {start:?}");
+            assert_eq!(changed, expected_changed, "from {start:?}");
+            assert_eq!(changes.len(), 1, "from {start:?}");
+            assert_eq!(changes[0].change_type, expected_type, "from {start:?}");
+        }
+    }
+}
+
 /// Every read failure used to render as "requires root", so an I/O error
 /// or non-UTF-8 content told the operator to reach for sudo, which cannot
 /// help. Only a genuine privilege failure earns that wording.

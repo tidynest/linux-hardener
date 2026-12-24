@@ -9,7 +9,7 @@
 //! live here.
 
 use hardener_common::file_utils::{
-    ConfigFormat, Duplicates, parse_config_value, set_config_directive,
+    ConfigFormat, Duplicates, parse_last_config_value, set_config_directive,
 };
 use hardener_core::{Change, ChangeType};
 
@@ -44,9 +44,10 @@ pub fn inline_arg_in_content<'a>(content: &'a str, module: &str, arg: &str) -> O
 }
 
 /// State-aware exact-match apply for a config held in memory: mutates `content`
-/// and records a real change when the file's current value differs from the
-/// target, when the file defines the key more than once, or when the line
-/// holding an already-correct value needs its separator repaired in place;
+/// and records a real change when the file's current value (its last
+/// definition) differs from the target, when the file defines the key more
+/// than once, or when the line holding an already-correct value needs its
+/// separator repaired in place;
 /// anything else records a Skipped no-op instead. The third case means the
 /// count this produces is not always a count of hardening successes, since a
 /// cosmetic repair reports the same as a load-bearing one. `format` is the
@@ -62,7 +63,7 @@ pub fn apply_exact_directive(
     format: ConfigFormat,
     file_label: &str,
 ) {
-    let current = parse_config_value(content, name, ConfigFormat::Auto, true);
+    let current = parse_last_config_value(content, name, ConfigFormat::Auto, true);
     let updated = set_config_directive(content, name, target, format, true, Duplicates::Remove);
     // A correct value alone is not enough to leave the file alone: these files
     // take one definition per key, and an earlier release appended a second

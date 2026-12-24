@@ -11,7 +11,8 @@
 //! - `pam_unix` reads the same key as a **preset** and lets an algorithm named
 //!   on its own `password` line override it (Linux-PAM `support.c`, "preset
 //!   encryption method with value from /etc/login.defs"). It compares the key
-//!   case-insensitively, by prefix. `passwd`, and `chpasswd` on a PAM build,
+//!   case-insensitively, by prefix, and takes the first line that defines the
+//!   key where shadow takes the last. `passwd`, and `chpasswd` on a PAM build,
 //!   hash through it.
 //! - The cost travels separately: `rounds=` on the `pam_unix` line wins, then
 //!   `YESCRYPT_COST_FACTOR` or `SHA_CRYPT_MAX_ROUNDS` from `login.defs`. Linux-PAM
@@ -47,7 +48,7 @@ use super::{
 };
 use crate::strictness::Strictness;
 use hardener_common::file_utils::{
-    ConfigFormat, Duplicates, parse_config_value, set_config_directive,
+    ConfigFormat, Duplicates, parse_config_value, parse_last_config_value, set_config_directive,
 };
 use hardener_common::types::{FindingCategory, Severity};
 use hardener_common::vendor_config::{ConfigLayer, vendor_path_for};
@@ -671,8 +672,22 @@ fn cost_target(config: &PluginConfig, name: &str, cap: u64) -> u64 {
 // Readings: pure functions of login.defs, the stack and the probe
 // ---------------------------------------------------------------------------
 
+/// `key` as shadow reads it: the last definition wins.
 fn login_defs_value(login_defs: &str, key: &str) -> Option<String> {
+    parse_last_config_value(login_defs, key, ConfigFormat::SpaceSeparated, true)
+}
+
+/// `key` as `pam_unix` reads it: `pam_modutil_search_key` stops at the first
+/// definition, so a file that defines a key twice gives the two readers
+/// different values and each path is judged on its own.
+fn pam_login_defs_value(login_defs: &str, key: &str) -> Option<String> {
     parse_config_value(login_defs, key, ConfigFormat::SpaceSeparated, true)
+}
+
+/// Whether any `pam_unix` line names no algorithm, and so takes the one
+/// `login.defs` gives it.
+fn stack_uses_login_defs_method(stack: &[PamUnixLine]) -> bool {
+    stack.iter().any(|line| line.method.is_none())
 }
 
 /// `ENCRYPT_METHOD` as shadow on this host takes it: the spelling must be
@@ -711,7 +726,8 @@ pub(super) fn read_method(
 ) -> MethodReading {
     let raw = login_defs_value(login_defs, ENCRYPT_METHOD);
     let shadow_view = raw.as_deref().and_then(|v| shadow_method(v, probe));
-    let pam_view = pam_method(raw.as_deref().and_then(pam_login_defs_method), probe);
+    let pam_raw = pam_login_defs_value(login_defs, ENCRYPT_METHOD);
+    let pam_view = pam_method(pam_raw.as_deref().and_then(pam_login_defs_method), probe);
     let mut notes = Vec::new();
     match (&raw, shadow_view) {
         (None, _) => notes.push(
@@ -731,6 +747,16 @@ pub(super) fn read_method(
              4.20.0 and to SHA512 from 4.20.0"
         )),
         _ => {}
+    }
+    if let (Some(first), Some(last)) = (&pam_raw, &raw)
+        && first != last
+        && pam_view < shadow_view
+        && stack_uses_login_defs_method(stack)
+    {
+        notes.push(format!(
+            "/etc/login.defs sets ENCRYPT_METHOD more than once: pam_unix takes the first, \
+             '{first}', and shadow the last, '{last}'"
+        ));
     }
     let mut paths = vec![shadow_view];
     for line in stack {
@@ -852,9 +878,8 @@ pub(super) fn read_yescrypt_cost(
     probe: &HostProbe,
     target: u64,
 ) -> CostReading {
-    let factor =
-        login_defs_value(login_defs, YESCRYPT_COST_FACTOR).map(|v| v.trim().parse::<i64>().ok());
-    let shadow_cost = match factor {
+    let number = |raw: Option<String>| raw.map(|v| v.trim().parse::<i64>().ok());
+    let shadow_cost = match number(login_defs_value(login_defs, YESCRYPT_COST_FACTOR)) {
         None => Some(YESCRYPT_COST_DEFAULT),
         Some(Some(n)) => Some(n.clamp(1, YESCRYPT_COST_MAX as i64) as u64),
         Some(None) => None,
@@ -868,7 +893,7 @@ pub(super) fn read_yescrypt_cost(
         }
     };
     // An invalid factor is logged and ignored by pam_unix 1.6.0 and later.
-    let from_factor = match factor {
+    let from_factor = match number(pam_login_defs_value(login_defs, YESCRYPT_COST_FACTOR)) {
         Some(Some(n)) => clamp_new(n),
         _ => YESCRYPT_COST_DEFAULT,
     };
@@ -939,10 +964,9 @@ pub(super) fn read_sha_rounds(
     probe: &HostProbe,
     target: u64,
 ) -> CostReading {
-    let number =
-        |key: &str| login_defs_value(login_defs, key).map(|v| v.trim().parse::<i64>().ok());
-    let min = number(SHA_CRYPT_MIN_ROUNDS);
-    let max = number(SHA_CRYPT_MAX_ROUNDS);
+    let number = |raw: Option<String>| raw.map(|v| v.trim().parse::<i64>().ok());
+    let min = number(login_defs_value(login_defs, SHA_CRYPT_MIN_ROUNDS));
+    let max = number(login_defs_value(login_defs, SHA_CRYPT_MAX_ROUNDS));
     let shadow_rounds = match (min, max) {
         (Some(None), _) | (_, Some(None)) => None,
         (None, None) => Some(SHA_ROUNDS_DEFAULT),
@@ -950,11 +974,11 @@ pub(super) fn read_sha_rounds(
             Some(lowest.clamp(1000, 999_999_999) as u64)
         }
     };
-    let sha_preset = login_defs_value(login_defs, ENCRYPT_METHOD)
+    let sha_preset = pam_login_defs_value(login_defs, ENCRYPT_METHOD)
         .as_deref()
         .and_then(pam_login_defs_method)
         .is_some_and(|m| matches!(m, HashMethod::Sha256 | HashMethod::Sha512));
-    let from_max = match max {
+    let from_max = match number(pam_login_defs_value(login_defs, SHA_CRYPT_MAX_ROUNDS)) {
         Some(Some(n)) => pam_sha_rounds(n),
         _ => SHA_ROUNDS_DEFAULT,
     };
@@ -1041,8 +1065,13 @@ fn cost_method(target: HashMethod, reading: &MethodReading, excepted: bool) -> H
 /// spellings alike where it lacks yescrypt. Only a host shown to lack yescrypt
 /// gets SHA512 instead, because there the lowercase value was already failing
 /// shadow.
+///
+/// A file that defines the key twice can satisfy shadow with the last line and
+/// give pam_unix a weaker first one. That is written too, because the write is
+/// what leaves a single definition.
 fn plan_method(
     login_defs: &str,
+    stack: &[PamUnixLine],
     probe: &HostProbe,
     target: HashMethod,
     excepted: bool,
@@ -1051,14 +1080,22 @@ fn plan_method(
         return None;
     }
     let raw = login_defs_value(login_defs, ENCRYPT_METHOD);
-    if raw
+    let pam_raw = pam_login_defs_value(login_defs, ENCRYPT_METHOD);
+    let as_pam = |value: &Option<String>| {
+        pam_method(value.as_deref().and_then(pam_login_defs_method), probe)
+    };
+    let shadow_ok = raw
         .as_deref()
         .and_then(|v| shadow_method(v, probe))
-        .is_some_and(|m| m >= target)
-    {
+        .is_some_and(|m| m >= target);
+    let pam_ok = pam_raw == raw
+        || !stack_uses_login_defs_method(stack)
+        || as_pam(&pam_raw).is_some_and(|m| m >= target);
+    if shadow_ok && pam_ok {
         return None;
     }
-    let floor = pam_method(raw.as_deref().and_then(pam_login_defs_method), probe)
+    let floor = as_pam(&raw)
+        .max(as_pam(&pam_raw))
         .filter(|m| *m != HashMethod::Yescrypt || probe.yescrypt() != Tri::No);
     Some(floor.map_or(target, |f| f.max(target)))
 }
@@ -1089,7 +1126,7 @@ impl Hashing {
         let method_excepted = config
             .matching_exception(ENCRYPT_METHOD, &method.display)
             .is_some();
-        let method_write = plan_method(&login_defs, &probe, target, method_excepted);
+        let method_write = plan_method(&login_defs, &stack, &probe, target, method_excepted);
         let planned = match method_write {
             Some(m) => read_method(
                 &set_login_defs(&login_defs, ENCRYPT_METHOD, m.login_defs_name()),
@@ -1218,8 +1255,13 @@ impl Hashing {
                 .lowest
                 .is_none_or(|lowest| lowest < target)
         {
+            // The lower of what shadow and pam_unix read, which differ only
+            // where the file defines the key more than once.
             let number = |key: &str| {
-                login_defs_value(&self.login_defs, key).and_then(|v| v.trim().parse::<u64>().ok())
+                let parse = |raw: Option<String>| raw?.trim().parse::<u64>().ok();
+                let shadow = parse(login_defs_value(&self.login_defs, key))?;
+                let pam = parse(pam_login_defs_value(&self.login_defs, key))?;
+                Some(shadow.min(pam))
             };
             if name == YESCRYPT_COST_FACTOR {
                 if number(YESCRYPT_COST_FACTOR).is_none_or(|n| n < target) {
@@ -2042,7 +2084,14 @@ pub(super) async fn validate(
     }
     let writes = h.plan_writes(config);
     for (key, value) in &writes {
-        let current = login_defs_value(&h.login_defs, key).unwrap_or_else(|| "not set".to_string());
+        let current = match (
+            pam_login_defs_value(&h.login_defs, key),
+            login_defs_value(&h.login_defs, key),
+        ) {
+            (Some(first), Some(last)) if first != last => format!("{first}, then {last}"),
+            (_, Some(value)) => value,
+            (_, None) => "not set".to_string(),
+        };
         preview
             .estimated_changes
             .push(format!("{key} will change: {current} -> {value}"));

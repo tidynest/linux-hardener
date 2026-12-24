@@ -15,7 +15,7 @@ use super::{
     read_conf_classified, unreadable_issue,
 };
 
-use hardener_common::file_utils::{ConfigFormat, parse_config_value};
+use hardener_common::file_utils::{ConfigFormat, parse_last_config_value};
 use hardener_common::{error::Result, types::Severity};
 use hardener_core::{
     Context, PluginConfig,
@@ -242,7 +242,12 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
                         continue;
                     }
                 };
-                match parse_config_value(content, d.pam_directive_name, ConfigFormat::Auto, true) {
+                match parse_last_config_value(
+                    content,
+                    d.pam_directive_name,
+                    ConfigFormat::Auto,
+                    true,
+                ) {
                     // Threshold, not equality: a host stricter than the
                     // baseline is compliant and has no pending change.
                     Some(current) if !d.pam_compare.violated_by(target_value, Some(&current)) => {

@@ -1361,3 +1361,86 @@ fn coverage_carries_the_hashing_controls() {
             .any(|m| m.compliance_control_id == "8.3.2")
     );
 }
+
+// --- a key defined twice ----------------------------------------------------
+
+/// shadow keeps the last definition and pam_unix the first, so whichever line
+/// is weak, one path is weak.
+#[test]
+fn a_method_defined_twice_is_judged_by_the_weaker_reader_and_collapsed() {
+    let stack = || lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD);
+    let config = PluginConfig::default();
+    for login_defs in [
+        "ENCRYPT_METHOD YESCRYPT\nENCRYPT_METHOD MD5\n",
+        "ENCRYPT_METHOD MD5\nENCRYPT_METHOD YESCRYPT\n",
+    ] {
+        let h = hashing(login_defs, stack(), capable());
+        assert_eq!(h.method.weakest, Some(HashMethod::Md5), "{login_defs:?}");
+        assert!(h.method_violated(), "{login_defs:?}");
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("ENCRYPT_METHOD", "YESCRYPT".to_string())],
+            "{login_defs:?}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(projected, "ENCRYPT_METHOD YESCRYPT\n", "{login_defs:?}");
+        let again = hashing(&projected, stack(), capable());
+        assert!(!again.method_violated());
+        assert!(again.plan_writes(&config).is_empty());
+    }
+}
+
+/// The finding shows one value, so the note has to say why a file whose last
+/// line is strong still falls short.
+#[test]
+fn a_weak_first_method_is_explained_only_where_pam_unix_reads_it() {
+    const LOGIN_DEFS: &str = "ENCRYPT_METHOD MD5\nENCRYPT_METHOD YESCRYPT\n";
+    let says_twice = |reading: &MethodReading| {
+        reading
+            .notes
+            .iter()
+            .any(|note| note.contains("more than once"))
+    };
+
+    let preset = lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD);
+    let reading = read_method(LOGIN_DEFS, &preset, &capable());
+    assert!(says_twice(&reading), "{:?}", reading.notes);
+
+    // A line naming its own algorithm never reads the key, so only shadow's
+    // last definition counts and there is nothing to write.
+    let named = lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH);
+    let h = hashing(LOGIN_DEFS, named, capable());
+    assert!(!says_twice(&h.method), "{:?}", h.method.notes);
+    assert!(!h.method_violated());
+    assert!(h.plan_writes(&PluginConfig::default()).is_empty());
+}
+
+#[test]
+fn sha_rounds_defined_twice_are_judged_by_the_weaker_reader_and_collapsed() {
+    let config = PluginConfig::default();
+    for (first, last) in [("100000", "5000"), ("5000", "100000")] {
+        let login_defs = format!(
+            "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MAX_ROUNDS {first}\nSHA_CRYPT_MAX_ROUNDS {last}\n"
+        );
+        let h = hashing(
+            &login_defs,
+            lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+            rhel9(),
+        );
+        let (_, _, reading) = h
+            .cost_on(&config, &h.login_defs)
+            .expect("a SHA cost applies");
+        assert_eq!(reading.lowest, Some(5000), "{login_defs:?}");
+        let projected = h.projected(&h.plan_writes(&config));
+        assert_eq!(
+            projected.matches("SHA_CRYPT_MAX_ROUNDS").count(),
+            1,
+            "{projected}"
+        );
+        assert!(
+            projected.contains("SHA_CRYPT_MAX_ROUNDS 100000"),
+            "{projected}"
+        );
+    }
+}

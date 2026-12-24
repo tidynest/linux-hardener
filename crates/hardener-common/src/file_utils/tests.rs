@@ -974,3 +974,82 @@ fn a_bare_carriage_return_run_survives_its_own_rewrite() {
     );
     assert_eq!(twice, once, "the second pass must be byte-identical");
 }
+
+/// Both readers on one file, in both orders: each must answer with the line
+/// its own consumers obey.
+#[test]
+fn the_last_reader_takes_the_last_definition_and_the_first_reader_the_first() {
+    for (content, first, last) in [
+        ("minlen = 14\nminlen = 6\n", "14", "6"),
+        ("minlen = 6\nminlen = 14\n", "6", "14"),
+    ] {
+        for format in [
+            ConfigFormat::KeyValue,
+            ConfigFormat::SpaceSeparated,
+            ConfigFormat::Auto,
+        ] {
+            assert_eq!(
+                parse_config_value(content, "minlen", format, true).as_deref(),
+                Some(first),
+                "{format:?} on {content:?}"
+            );
+            assert_eq!(
+                parse_last_config_value(content, "minlen", format, true).as_deref(),
+                Some(last),
+                "{format:?} on {content:?}"
+            );
+        }
+    }
+}
+
+/// `Auto` must be decided line by line. Trying one syntax over the whole file
+/// before the other would let an earlier line win on its separator alone.
+#[test]
+fn the_last_definition_wins_whatever_separator_each_line_uses() {
+    for (content, last) in [
+        ("minlen = 14\nminlen 6\n", "6"),
+        ("minlen 14\nminlen=6\n", "6"),
+        ("minlen=6\nminlen\t14\n", "14"),
+    ] {
+        assert_eq!(
+            parse_last_config_value(content, "minlen", ConfigFormat::Auto, true).as_deref(),
+            Some(last),
+            "{content:?}"
+        );
+    }
+}
+
+#[test]
+fn a_later_line_that_defines_nothing_does_not_hide_the_definition_above() {
+    for later in [
+        "#minlen = 6",
+        "# minlen 6",
+        "minlen",
+        "minlen =",
+        "minlength = 6",
+    ] {
+        let content = format!("minlen = 14\n{later}\n");
+        assert_eq!(
+            parse_last_config_value(&content, "minlen", ConfigFormat::Auto, true).as_deref(),
+            Some("14"),
+            "{later:?} is not a definition of minlen"
+        );
+    }
+    assert_eq!(
+        parse_last_config_value("minlen =\n", "minlen", ConfigFormat::Auto, true),
+        None,
+        "a key with no value sets nothing"
+    );
+}
+
+#[test]
+fn the_last_reader_honours_case_sensitivity() {
+    let content = "minlen = 14\nMINLEN = 6\n";
+    for (case_sensitive, expected) in [(true, "14"), (false, "6")] {
+        assert_eq!(
+            parse_last_config_value(content, "minlen", ConfigFormat::Auto, case_sensitive)
+                .as_deref(),
+            Some(expected)
+        );
+    }
+}

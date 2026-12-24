@@ -21,7 +21,7 @@ mod validate;
 
 use crate::strictness::Strictness;
 use async_trait::async_trait;
-use hardener_common::file_utils::{ConfigFormat, parse_config_value};
+use hardener_common::file_utils::{ConfigFormat, parse_config_value, parse_last_config_value};
 use hardener_common::{
     error::{HardeningError, Result},
     types::{ComplianceFramework, ComplianceMapping, FindingCategory, PluginId, Severity},
@@ -1182,7 +1182,7 @@ async fn dictcheck_locks_out_password_changes(
         ConfRead::Absent => "",
         ConfRead::Unreadable { .. } => return false,
     };
-    let disabled = parse_config_value(content, "dictcheck", ConfigFormat::Auto, true)
+    let disabled = parse_last_config_value(content, "dictcheck", ConfigFormat::Auto, true)
         .is_some_and(|value| value.trim() == "0");
     if disabled {
         return false;
@@ -1770,7 +1770,14 @@ async fn read_effective_threshold(
         // A missing file has no directives, same as today: empty content.
         ConfRead::Absent => ThresholdRead::NotSet,
         ConfRead::Content(content, _) => {
-            match parse_config_value(content, arg, ConfigFormat::KeyValue, true) {
+            // pam_pwhistory stops at the first line naming the key, where
+            // pam_faillock lets a later one overwrite it.
+            let read_value = if conf == PWHISTORY_CONF {
+                parse_config_value
+            } else {
+                parse_last_config_value
+            };
+            match read_value(content, arg, ConfigFormat::KeyValue, true) {
                 Some(v) => ThresholdRead::Value(v),
                 None => ThresholdRead::NotSet,
             }
@@ -1849,7 +1856,7 @@ async fn observed_pam_value(
 ) -> PamObserved {
     match &directive.pam_config_file {
         PamConfigFile::PwQuality => match pwquality {
-            ConfRead::Content(content, _) => match parse_config_value(
+            ConfRead::Content(content, _) => match parse_last_config_value(
                 content,
                 directive.pam_directive_name,
                 ConfigFormat::Auto,
@@ -1868,7 +1875,7 @@ async fn observed_pam_value(
             },
         },
         PamConfigFile::LoginDefs => match login_defs {
-            ConfRead::Content(content, _) => match parse_config_value(
+            ConfRead::Content(content, _) => match parse_last_config_value(
                 content,
                 directive.pam_directive_name,
                 ConfigFormat::Auto,

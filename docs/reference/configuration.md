@@ -345,6 +345,12 @@ stricter of the target and what the host already holds rather than skipping,
 so a file that also needs a duplicate or a stale separator repaired still
 converges.
 
+A PAM setting defined twice in one file is judged by the line its reader obeys.
+shadow (`login.defs`), libpwquality (`pwquality.conf`) and `pam_faillock`
+(`faillock.conf`) keep the last line. `pam_pwhistory` (`pwhistory.conf`) keeps
+the first, and so does `pam_unix` for the password hashing keys it reads from
+`login.defs`. When `apply` writes such a setting it leaves one definition.
+
 Two settings do not count downwards all the way. `maxrepeat = 0` switches the
 consecutive-character check off rather than tightening it, and
 `ClientAliveInterval 0` stops sshd probing an idle client at all, so for both

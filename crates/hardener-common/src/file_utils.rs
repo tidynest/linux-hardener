@@ -203,6 +203,9 @@ pub fn global_scope(content: &str) -> &str {
 
 /// Parses a configuration directive value from file content.
 ///
+/// The first definition wins, as it does in sshd. A file whose consumer keeps
+/// the last is read with [`parse_last_config_value`].
+///
 /// Reads the whole content. For sshd_config, where a `Match` block scopes the
 /// lines below it to particular connections, wrap the input in
 /// [`global_scope`] before calling this.
@@ -221,9 +224,62 @@ pub fn parse_config_value(
     format: ConfigFormat,
     case_sensitive: bool,
 ) -> Option<String> {
-    for line in content.lines() {
-        let trimmed = line.trim();
+    let first = |format| config_values(content, directive_name, format, case_sensitive).next();
+    match format {
+        // Try key-value first (it also accepts "key value" with no "="), then
+        // fall back to space-separated. Trying space-separated first would
+        // split "key = value" into ["key", "="], returning the literal "=" as
+        // the value.
+        ConfigFormat::Auto => {
+            first(ConfigFormat::KeyValue).or_else(|| first(ConfigFormat::SpaceSeparated))
+        }
+        _ => first(format),
+    }
+    .map(str::to_string)
+}
 
+/// Parses a directive's value the way a reader that overwrites on every line
+/// does: the **last** definition wins.
+///
+/// [`parse_config_value`] returns the first, which is right for sshd and wrong
+/// for a file whose consumer keeps going: a compliant line with a weaker one
+/// below it reads as a pass while the host enforces the weaker value. Which
+/// reader fits is a fact about the consumer, not the file's syntax:
+///
+/// - `login.defs` through shadow (`putdef_str`) and `pwquality.conf` through
+///   libpwquality (`set_name_value`) keep the last. Both were read upstream in
+///   the backlog check of 2026-11-13.
+/// - `faillock.conf` through `pam_faillock` keeps the last. The man page does
+///   not say so; the installed Linux-PAM 1.7.4 module stores each line it
+///   reads over the one before.
+/// - `pwhistory.conf` through `pam_pwhistory`, and `login.defs` through
+///   `pam_unix`, keep the **first**, so neither may be read with this. Both
+///   call `pam_modutil_search_key`, which in Linux-PAM 1.7.4 returns at the
+///   first line naming the key.
+///
+/// A line holding the key and no value is not a definition and does not hide
+/// one above it. `Auto` is decided line by line, so an earlier `key = value`
+/// cannot win over a later `key value`.
+pub fn parse_last_config_value(
+    content: &str,
+    directive_name: &str,
+    format: ConfigFormat,
+    case_sensitive: bool,
+) -> Option<String> {
+    config_values(content, directive_name, format, case_sensitive)
+        .filter(|value| !value.is_empty())
+        .last()
+        .map(str::to_string)
+}
+
+/// The value of every live line that defines `directive_name`, in file order.
+fn config_values<'a>(
+    content: &'a str,
+    directive_name: &str,
+    format: ConfigFormat,
+    case_sensitive: bool,
+) -> impl Iterator<Item = &'a str> {
+    content.lines().map(str::trim).filter_map(move |line| {
         // Skip comments and empty lines.
         //
         // This is defence in depth rather than the thing that stops a
@@ -239,68 +295,58 @@ pub fn parse_config_value(
         // Keep the skip. It is what holds if `split_directive` ever learns to
         // strip a leading marker, and it is cheaper than parsing every comment
         // in the file.
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
+        if line.is_empty() || line.starts_with('#') {
+            return None;
         }
+        value_on_line(line, directive_name, format, case_sensitive)
+    })
+}
 
-        match format {
-            ConfigFormat::SpaceSeparated => {
-                // The key boundary is shared with the writer: a directive the
-                // writer rewrites in place must not read as unset here, or the
-                // caller acts on a value the file does not hold. That gap is
-                // what let a remote root apply "downgrade" an operator's
-                // `PermitRootLogin=no` to `prohibit-password`.
-                let (key, value_text) = split_directive(trimmed);
-                let matches = if case_sensitive {
-                    key == directive_name
-                } else {
-                    key.eq_ignore_ascii_case(directive_name)
-                };
-                if matches && let Some(value) = value_text.split_whitespace().next() {
-                    return Some(value.to_string());
-                }
-            }
-            ConfigFormat::KeyValue => {
-                if let Some(stripped) =
-                    strip_prefix_with_case(trimmed, directive_name, case_sensitive)
-                {
-                    // Test the text as it sits after the key. Trimming first
-                    // destroys the whitespace that separates a key from its
-                    // value, which is what made a space separated directive
-                    // invisible to this arm.
-                    if let Some(value) = stripped.trim_start().strip_prefix('=') {
-                        return Some(value.trim().to_string());
-                    }
-                    if stripped.starts_with(char::is_whitespace)
-                        && let Some(value) = stripped.split_whitespace().next()
-                    {
-                        return Some(value.to_string());
-                    }
-                }
-            }
-            ConfigFormat::Auto => {
-                // Try key-value first (it also accepts "key value" with no
-                // "="), then fall back to space-separated. Trying
-                // space-separated first would split "key = value" into
-                // ["key", "="], returning the literal "=" as the value.
-                if let Some(v) = parse_config_value(
-                    content,
-                    directive_name,
-                    ConfigFormat::KeyValue,
-                    case_sensitive,
-                ) {
-                    return Some(v);
-                }
-                return parse_config_value(
-                    content,
-                    directive_name,
-                    ConfigFormat::SpaceSeparated,
-                    case_sensitive,
-                );
+/// The value `line` gives `directive_name`, or `None` when it defines
+/// something else. `line` is trimmed and is not a comment.
+fn value_on_line<'a>(
+    line: &'a str,
+    directive_name: &str,
+    format: ConfigFormat,
+    case_sensitive: bool,
+) -> Option<&'a str> {
+    match format {
+        ConfigFormat::SpaceSeparated => {
+            // The key boundary is shared with the writer: a directive the
+            // writer rewrites in place must not read as unset here, or the
+            // caller acts on a value the file does not hold. That gap is
+            // what let a remote root apply "downgrade" an operator's
+            // `PermitRootLogin=no` to `prohibit-password`.
+            let (key, value_text) = split_directive(line);
+            let matches = if case_sensitive {
+                key == directive_name
+            } else {
+                key.eq_ignore_ascii_case(directive_name)
+            };
+            if matches {
+                value_text.split_whitespace().next()
+            } else {
+                None
             }
         }
+        ConfigFormat::KeyValue => {
+            let rest = strip_prefix_with_case(line, directive_name, case_sensitive)?;
+            // Test the text as it sits after the key. Trimming first destroys
+            // the whitespace that separates a key from its value, which is
+            // what made a space separated directive invisible to this arm.
+            if let Some(value) = rest.trim_start().strip_prefix('=') {
+                Some(value.trim())
+            } else if rest.starts_with(char::is_whitespace) {
+                rest.split_whitespace().next()
+            } else {
+                None
+            }
+        }
+        // Key-value first, for the reason `parse_config_value` gives.
+        ConfigFormat::Auto => [ConfigFormat::KeyValue, ConfigFormat::SpaceSeparated]
+            .into_iter()
+            .find_map(|format| value_on_line(line, directive_name, format, case_sensitive)),
     }
-    None
 }
 
 /// Splits a configuration line into its key and the text of its value.

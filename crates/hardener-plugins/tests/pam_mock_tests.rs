@@ -5353,3 +5353,182 @@ async fn every_pam_finding_holds_for_both_states() {
     }
     assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
 }
+
+/// The secure fixture's pwquality.conf with `line` appended.
+fn pwquality_with(line: &str) -> String {
+    format!(
+        "minlen = 14\ndcredit = -1\nucredit = -1\nlcredit = -1\nocredit = -1\n\
+         maxrepeat = 3\n{line}\n"
+    )
+}
+
+/// shadow, libpwquality and pam_faillock keep the last definition of a key, so
+/// a compliant line with a weaker one below it is a weak host. Reading the
+/// first line reported each of these as a pass.
+#[tokio::test]
+async fn scan_reports_a_weak_definition_below_a_compliant_one() {
+    let max_days = login_defs_with_max_days("PASS_MAX_DAYS 90\nPASS_MAX_DAYS 99999\n");
+    for (path, content, id, current) in [
+        ("/etc/login.defs", max_days, "pam-PASS_MAX_DAYS", "99999"),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("minlen = 6"),
+            "pam-minlen",
+            "6",
+        ),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("minlen 6"),
+            "pam-minlen",
+            "6",
+        ),
+        (
+            "/etc/security/faillock.conf",
+            "deny = 3\ndeny = 10\n".to_string(),
+            "pam-deny",
+            "10",
+        ),
+    ] {
+        let executor = secure_pam_executor().with_file(path, content.as_str());
+        let ctx = Context::with_executor(Arc::new(executor));
+
+        let result = PamHardeningPlugin::new()
+            .scan(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert_eq!(finding_ids(&result.scan_findings), [id], "{content}");
+        assert_eq!(
+            result.scan_findings[0].finding_current_value, current,
+            "{content}"
+        );
+    }
+}
+
+/// The other order: the value in force is the strong one, so there is nothing
+/// to report.
+#[tokio::test]
+async fn scan_passes_a_strong_definition_below_a_weak_one() {
+    let executor = secure_pam_executor()
+        .with_file(
+            "/etc/login.defs",
+            login_defs_with_max_days("PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 90\n").as_str(),
+        )
+        .with_file(
+            "/etc/security/pwquality.conf",
+            format!("minlen = 6\n{}", pwquality_with("")).as_str(),
+        )
+        .with_file("/etc/security/faillock.conf", "deny = 10\ndeny = 3\n");
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let result = PamHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(
+        result.scan_findings.is_empty(),
+        "{:?}",
+        finding_ids(&result.scan_findings)
+    );
+}
+
+/// pam_pwhistory stops at the first line naming the key, unlike the others, so
+/// a strong line below a weak one changes nothing on the host.
+#[tokio::test]
+async fn scan_judges_pwhistory_by_its_first_definition() {
+    for (content, expected) in [
+        ("remember = 2\nremember = 10\n", vec!["pam-remember"]),
+        ("remember = 10\nremember = 2\n", vec![]),
+    ] {
+        let executor = secure_pam_executor().with_file("/etc/security/pwhistory.conf", content);
+        let ctx = Context::with_executor(Arc::new(executor));
+
+        let result = PamHardeningPlugin::new()
+            .scan(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert_eq!(finding_ids(&result.scan_findings), expected, "{content}");
+    }
+}
+
+/// Apply must see the weaker later line, leave exactly one definition of each
+/// key, and then have nothing left to do.
+#[tokio::test]
+async fn apply_collapses_a_weak_later_definition_and_then_settles() {
+    let files = [
+        (
+            "/etc/login.defs",
+            login_defs_with_max_days("PASS_MAX_DAYS 90\nPASS_MAX_DAYS 99999\n"),
+            "PASS_MAX_DAYS 90",
+        ),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("minlen = 6"),
+            "minlen = 14",
+        ),
+        (
+            "/etc/security/faillock.conf",
+            "deny = 3\ndeny = 10\n".to_string(),
+            "deny = 5",
+        ),
+    ];
+    let mut executor = secure_pam_executor();
+    for (path, content, _) in &files {
+        executor = with_backup_cp(executor.with_file(*path, content.as_str()), path);
+    }
+    let executor = Arc::new(executor);
+    let mut ctx = Context::with_executor(executor.clone());
+    let plugin = PamHardeningPlugin::new();
+
+    let first = plugin
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+    assert!(first.apply_success, "{:?}", first.apply_changes);
+
+    let after_first = executor.files();
+    for (path, _, expected) in &files {
+        let written = &after_first[Path::new(path)];
+        let key = expected.split_whitespace().next().unwrap();
+        let live: Vec<&str> = written
+            .lines()
+            .filter(|line| line.split_whitespace().next() == Some(key))
+            .collect();
+        assert_eq!(live, [*expected], "{path}:\n{written}");
+    }
+
+    let writes = executor.log().files_written.len();
+    let second = plugin
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+    assert!(second.apply_success, "{:?}", second.apply_changes);
+    assert_eq!(second.applied_change_count(), 0);
+    assert_eq!(
+        executor.log().files_written.len(),
+        writes,
+        "a second apply must write nothing"
+    );
+}
+
+/// The dry run reads the same line apply does.
+#[tokio::test]
+async fn validate_previews_the_change_a_weak_later_definition_needs() {
+    let executor = secure_pam_executor().with_file(
+        "/etc/security/pwquality.conf",
+        pwquality_with("minlen = 6").as_str(),
+    );
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let report = PamHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        report.validation_report_estimated_changes,
+        ["minlen will change: 6 -> 14"]
+    );
+}
