@@ -4205,6 +4205,15 @@ async fn a_host_with_no_cracklib_dictionary_is_warned_before_it_locks_itself_out
         .is_none(),
         "dictcheck = 0 disables the check, so there is nothing to warn about"
     );
+    assert!(
+        lockout_issue(secure_pam_executor().with_file(
+            "/etc/security/pwquality.conf",
+            "minlen = 14\nDictCheck = 0\n"
+        ))
+        .await
+        .is_none(),
+        "libpwquality ignores the case of a name, so this disables it too"
+    );
 
     // And a host whose stack does not load the module reads no dictionary at
     // all, so it cannot be refused by one that is missing. This is the case
@@ -5362,9 +5371,10 @@ fn pwquality_with(line: &str) -> String {
     )
 }
 
-/// shadow, libpwquality and pam_faillock keep the last definition of a key, so
-/// a compliant line with a weaker one below it is a weak host. Reading the
-/// first line reported each of these as a pass.
+/// libpwquality, pam_faillock and most shadow builds keep the last definition
+/// of a key, so a compliant line with a weaker one below it is a weak host.
+/// Reading the first line reported each of these as a pass. libpwquality also
+/// ignores the case of a name, so `MINLEN` is a definition of `minlen`.
 #[tokio::test]
 async fn scan_reports_a_weak_definition_below_a_compliant_one() {
     let max_days = login_defs_with_max_days("PASS_MAX_DAYS 90\nPASS_MAX_DAYS 99999\n");
@@ -5379,6 +5389,12 @@ async fn scan_reports_a_weak_definition_below_a_compliant_one() {
         (
             "/etc/security/pwquality.conf",
             pwquality_with("minlen 6"),
+            "pam-minlen",
+            "6",
+        ),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("MINLEN = 6"),
             "pam-minlen",
             "6",
         ),
@@ -5405,15 +5421,12 @@ async fn scan_reports_a_weak_definition_below_a_compliant_one() {
     }
 }
 
-/// The other order: the value in force is the strong one, so there is nothing
-/// to report.
+/// The other order: The value in force is the strong one, so there is nothing
+/// to report. login.defs is not here, because a shadow built with libeconf
+/// obeys the weak first line.
 #[tokio::test]
 async fn scan_passes_a_strong_definition_below_a_weak_one() {
     let executor = secure_pam_executor()
-        .with_file(
-            "/etc/login.defs",
-            login_defs_with_max_days("PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 90\n").as_str(),
-        )
         .with_file(
             "/etc/security/pwquality.conf",
             format!("minlen = 6\n{}", pwquality_with("")).as_str(),
@@ -5431,6 +5444,116 @@ async fn scan_passes_a_strong_definition_below_a_weak_one() {
         "{:?}",
         finding_ids(&result.scan_findings)
     );
+}
+
+/// login.defs takes `NAME VALUE` and compares the name with case, and which of
+/// two definitions counts depends on how shadow was built. Each file here
+/// leaves some shadow without the 90-day limit, so none of them may pass, and
+/// the dry run must preview the write that repairs it.
+#[tokio::test]
+async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
+    for (lines, current, preview) in [
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS = 90\n",
+            "= 90",
+            "PASS_MAX_DAYS will change: = 90 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS=90\n",
+            "99999",
+            "PASS_MAX_DAYS will change: 99999 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 90\n",
+            "99999",
+            "PASS_MAX_DAYS will change: 99999 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 30\n",
+            "99999",
+            "PASS_MAX_DAYS will change: 99999 -> 30",
+        ),
+        (
+            "PASS_MAX_DAYS = 90\n",
+            "= 90",
+            "PASS_MAX_DAYS will change: = 90 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS=90\n",
+            "not set",
+            "Set PASS_MAX_DAYS = 90 (currently not set)",
+        ),
+        (
+            "pass_max_days 90\n",
+            "not set",
+            "Set PASS_MAX_DAYS = 90 (currently not set)",
+        ),
+    ] {
+        let executor = secure_pam_executor()
+            .with_file("/etc/login.defs", login_defs_with_max_days(lines).as_str());
+        let ctx = Context::with_executor(Arc::new(executor));
+        let plugin = PamHardeningPlugin::new();
+
+        let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+        assert_eq!(
+            finding_ids(&result.scan_findings),
+            ["pam-PASS_MAX_DAYS"],
+            "{lines}"
+        );
+        assert_eq!(
+            result.scan_findings[0].finding_current_value, current,
+            "{lines}"
+        );
+
+        let report = plugin
+            .validate(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            report.validation_report_estimated_changes,
+            [preview],
+            "{lines}"
+        );
+    }
+}
+
+/// One definition is left, so it takes the stricter of the two: The shadow that
+/// obeyed the 30 must not be given 90. A lowercase name is not a definition, so
+/// that line is not this tool's to touch.
+#[tokio::test]
+async fn apply_keeps_the_stricter_login_defs_line_and_ignores_another_case() {
+    const LOGIN_DEFS: &str = "/etc/login.defs";
+    for (lines, expected) in [
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 30\n",
+            "PASS_MAX_DAYS 30\n",
+        ),
+        (
+            "PASS_MAX_DAYS 30\nPASS_MAX_DAYS 99999\n",
+            "PASS_MAX_DAYS 30\n",
+        ),
+        (
+            "pass_max_days 5\nPASS_MAX_DAYS 99999\n",
+            "pass_max_days 5\nPASS_MAX_DAYS 90\n",
+        ),
+    ] {
+        let executor =
+            secure_pam_executor().with_file(LOGIN_DEFS, login_defs_with_max_days(lines).as_str());
+        let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
+        let mut ctx = Context::with_executor(executor.clone());
+
+        let result = PamHardeningPlugin::new()
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert!(result.apply_success, "{:?}", result.apply_changes);
+        assert_eq!(
+            executor.files()[Path::new(LOGIN_DEFS)],
+            login_defs_with_max_days(expected),
+            "{lines}"
+        );
+    }
 }
 
 /// pam_pwhistory stops at the first line naming the key, unlike the others, so
@@ -5529,7 +5652,7 @@ async fn apply_collapses_a_weak_later_definition_and_then_settles() {
         ),
         (
             "/etc/security/pwquality.conf",
-            pwquality_with("minlen = 6"),
+            pwquality_with("MINLEN = 6\nminlen = 6"),
             "minlen = 14",
         ),
         (
@@ -5558,7 +5681,11 @@ async fn apply_collapses_a_weak_later_definition_and_then_settles() {
         let key = expected.split_whitespace().next().unwrap();
         let live: Vec<&str> = written
             .lines()
-            .filter(|line| line.split_whitespace().next() == Some(key))
+            .filter(|line| {
+                line.split_whitespace()
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(key))
+            })
             .collect();
         assert_eq!(live, [*expected], "{path}:\n{written}");
     }

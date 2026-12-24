@@ -21,7 +21,9 @@ mod validate;
 
 use crate::strictness::Strictness;
 use async_trait::async_trait;
-use hardener_common::file_utils::{ConfigFormat, parse_last_config_value, parse_pam_search_key};
+use hardener_common::file_utils::{
+    ConfigFormat, login_defs_definitions, parse_last_config_value, parse_pam_search_key,
+};
 use hardener_common::{
     error::{HardeningError, Result},
     types::{ComplianceFramework, ComplianceMapping, FindingCategory, PluginId, Severity},
@@ -1182,7 +1184,7 @@ async fn dictcheck_locks_out_password_changes(
         ConfRead::Absent => "",
         ConfRead::Unreadable { .. } => return false,
     };
-    let disabled = parse_last_config_value(content, "dictcheck", ConfigFormat::Auto, true)
+    let disabled = parse_last_config_value(content, "dictcheck", ConfigFormat::Auto, false)
         .is_some_and(|value| value.trim() == "0");
     if disabled {
         return false;
@@ -1854,11 +1856,12 @@ async fn observed_pam_value(
 ) -> PamObserved {
     match &directive.pam_config_file {
         PamConfigFile::PwQuality => match pwquality {
+            // libpwquality ignores the case of a name.
             ConfRead::Content(content, _) => match parse_last_config_value(
                 content,
                 directive.pam_directive_name,
                 ConfigFormat::Auto,
-                true,
+                false,
             ) {
                 Some(v) => PamObserved::Value(v),
                 None => PamObserved::NotSet,
@@ -1873,15 +1876,15 @@ async fn observed_pam_value(
             },
         },
         PamConfigFile::LoginDefs => match login_defs {
-            ConfRead::Content(content, _) => match parse_last_config_value(
-                content,
-                directive.pam_directive_name,
-                ConfigFormat::Auto,
-                true,
-            ) {
-                Some(v) => PamObserved::Value(v),
-                None => PamObserved::NotSet,
-            },
+            // The weaker definition, because which one shadow obeys depends on
+            // its build.
+            ConfRead::Content(content, _) => {
+                login_defs_definitions(content, directive.pam_directive_name)
+                    .into_iter()
+                    .flatten()
+                    .min_by_key(|value| directive.pam_compare.score(value))
+                    .map_or(PamObserved::NotSet, |v| PamObserved::Value(v.to_string()))
+            }
             ConfRead::Absent => PamObserved::NotSet,
             ConfRead::Unreadable {
                 permission_denied, ..
@@ -1910,6 +1913,18 @@ async fn observed_pam_value(
             }
         }
     }
+}
+
+/// The value apply writes for a `login.defs` directive: `target`, or the
+/// strictest definition the file holds where that is stricter. The write leaves
+/// one definition, and must not loosen the one the host obeyed.
+fn login_defs_target(content: &str, directive: &PamDirective, target: &str) -> String {
+    login_defs_definitions(content, directive.pam_directive_name)
+        .into_iter()
+        .flatten()
+        .fold(target.to_string(), |strictest, value| {
+            directive.pam_compare.clamp_target(&strictest, Some(value))
+        })
 }
 
 /// Backs up `path` and writes `content` to it, recording the backup outcome

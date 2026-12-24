@@ -12,9 +12,9 @@ use super::policy::{ignored_override, policy_directives, relaxation_note};
 use super::{
     ConfRead, InlineRead, ModulePresence, PAM_BACKED_UP_FILES, PASSWDQC_CONF, PWQUALITY_CONF,
     PamConfigFile, PamHardeningPlugin, absence_exception, absence_is_accepted, backup_and_write,
-    clamped_baseline, conf_is_writable, module_not_loaded_message, module_presence_by_file,
-    observed_pam_value, pam_backup_prefix, read_conf_classified, read_pamd_inline,
-    write_changed_conf,
+    clamped_baseline, conf_is_writable, login_defs_target, module_not_loaded_message,
+    module_presence_by_file, observed_pam_value, pam_backup_prefix, read_conf_classified,
+    read_pamd_inline, write_changed_conf,
 };
 
 use hardener_common::error::Result;
@@ -252,9 +252,13 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
         // undone so the file never converges. Writing the stricter of the
         // two keeps the repair and keeps the host's setting.
         let target = clamped_baseline(directive, config);
-        let target_value = directive
-            .pam_compare
-            .clamp_target(&target, Some(observed.value_or_not_set()));
+        let target_value = if directive.pam_config_file == PamConfigFile::LoginDefs {
+            login_defs_target(&login_defs_content, directive, &target)
+        } else {
+            directive
+                .pam_compare
+                .clamp_target(&target, Some(observed.value_or_not_set()))
+        };
 
         // A file whose current contents could not be read is never
         // rewritten, and that refusal was already recorded once, at read

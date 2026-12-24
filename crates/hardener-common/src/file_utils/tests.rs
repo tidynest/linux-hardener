@@ -975,7 +975,7 @@ fn a_bare_carriage_return_run_survives_its_own_rewrite() {
     assert_eq!(twice, once, "the second pass must be byte-identical");
 }
 
-/// Both readers on one file, in both orders: each must answer with the line
+/// Both readers on one file, in both orders: Each must answer with the line
 /// its own consumers obey.
 #[test]
 fn the_last_reader_takes_the_last_definition_and_the_first_reader_the_first() {
@@ -1073,6 +1073,49 @@ fn the_pam_reader_stops_at_the_first_line_naming_the_key() {
     ] {
         assert_eq!(
             parse_pam_search_key(content, "remember").as_deref(),
+            expected,
+            "{content:?}"
+        );
+    }
+}
+
+/// shadow ends a name at a space or a tab and nowhere else, compares it with
+/// case, and takes the rest of the line as the value.
+#[test]
+fn login_defs_takes_name_value_and_gives_the_first_and_the_last() {
+    for (content, expected) in [
+        ("PASS_MAX_DAYS 90\n", Some(["90", "90"])),
+        (
+            "\tPASS_MAX_DAYS\t99999\nPASS_MAX_DAYS   90  \n",
+            Some(["99999", "90"]),
+        ),
+        (
+            "PASS_MAX_DAYS 1\nPASS_MAX_DAYS 2\nPASS_MAX_DAYS 3\n",
+            Some(["1", "3"]),
+        ),
+        ("PASS_MAX_DAYS = 90\n", Some(["= 90", "= 90"])),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS = 90\n",
+            Some(["99999", "= 90"]),
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS=90\n",
+            Some(["99999", "99999"]),
+        ),
+        ("PASS_MAX_DAYS=90\n", None),
+        ("pass_max_days 90\n", None),
+        (
+            "PASS_MAX_DAYS\n#PASS_MAX_DAYS 90\n# PASS_MAX_DAYS 90\n",
+            None,
+        ),
+        (
+            "PASS_MAX_DAYS \"90\" # quoted\nPASS_MAX_DAYS 90 # note\n",
+            Some(["90", "90 # note"]),
+        ),
+        ("PASS_MAX_DAYS \"\"\n", Some(["", ""])),
+    ] {
+        assert_eq!(
+            login_defs_definitions(content, "PASS_MAX_DAYS"),
             expected,
             "{content:?}"
         );

@@ -184,6 +184,12 @@ impl Strictness {
         }
     }
 
+    /// How strict `value` is on this comparison's scale, higher being stricter.
+    /// `None`, which orders below every score, is a value it cannot place.
+    pub fn score(self, value: &str) -> Option<i64> {
+        self.place(value).map(|(score, _)| score)
+    }
+
     /// Where `value` sits on this comparison's strictness scale, **higher being
     /// stricter**, together with the spelling this tool writes for it.
     ///

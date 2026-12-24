@@ -346,12 +346,21 @@ so a file that also needs a duplicate or a stale separator repaired still
 converges.
 
 A PAM setting defined twice in one file is judged by the line its reader obeys.
-shadow (`login.defs`), libpwquality (`pwquality.conf`) and `pam_faillock`
-(`faillock.conf`) keep the last line. `pam_pwhistory` (`pwhistory.conf`) keeps
-the first, and so does `pam_unix` for the password hashing keys it reads from
-`login.defs`. Those two also ignore the case of the key and stop at a line that
-names it with no value. When `apply` writes such a setting it leaves one
-definition.
+libpwquality (`pwquality.conf`) and `pam_faillock` (`faillock.conf`) keep the
+last line. `pam_pwhistory` (`pwhistory.conf`) keeps the first, and so does
+`pam_unix` for the password hashing keys it reads from `login.defs`. Those two
+stop at a line that names the key with no value. They and libpwquality ignore
+the case of the key, while `pam_faillock` and shadow do not. When `apply` writes
+such a setting it leaves one definition.
+
+Which line of `login.defs` shadow obeys depends on its build. It keeps the last,
+except where it is built with libeconf, as on Fedora, RHEL 10 and openSUSE,
+where the first counts. The weaker of the two is therefore judged, and `apply`
+keeps the stricter one where that is stricter than the target.
+
+`login.defs` takes `NAME VALUE` only. shadow does not see `PASS_MAX_DAYS=90` as a
+definition, and it cannot use the value of `PASS_MAX_DAYS = 90`, so neither
+counts as a pass. `apply` rewrites both in the syntax the file takes.
 
 Two settings do not count downwards all the way. `maxrepeat = 0` switches the
 consecutive-character check off rather than tightening it, and

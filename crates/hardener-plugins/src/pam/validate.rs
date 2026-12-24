@@ -11,11 +11,10 @@ use super::{
     ConfRead, FAILLOCK_CONF, ModulePresence, NOT_ENFORCED, PWHISTORY_CONF, PWQUALITY_CONF,
     PamConfigFile, PamHardeningPlugin, PamObserved, absence_exception, absence_is_accepted,
     clamped_baseline, dictcheck_lockout_message, dictcheck_locks_out_password_changes,
-    layer_drift_findings, module_not_loaded_message, module_presence_by_file, observed_pam_value,
-    read_conf_classified, unreadable_issue,
+    layer_drift_findings, login_defs_target, module_not_loaded_message, module_presence_by_file,
+    observed_pam_value, read_conf_classified, unreadable_issue,
 };
 
-use hardener_common::file_utils::{ConfigFormat, parse_last_config_value};
 use hardener_common::{error::Result, types::Severity};
 use hardener_core::{
     Context, PluginConfig,
@@ -217,7 +216,7 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
                 let target_value = clamped_baseline(d, config);
                 let target_value = target_value.as_str();
                 // Absent reads as empty content, same as a confirmed-missing
-                // file always has: parsing finds nothing and the directive
+                // file always has: `observed` holds nothing and the directive
                 // is honestly reported "(currently not set)" below. Only an
                 // Unreadable file (existing but blocked by privilege) must
                 // avoid that claim, since it is not a fact this scan can see.
@@ -242,24 +241,26 @@ pub(super) async fn validate(ctx: &Context, config: &PluginConfig) -> Result<Val
                         continue;
                     }
                 };
-                match parse_last_config_value(
-                    content,
-                    d.pam_directive_name,
-                    ConfigFormat::Auto,
-                    true,
-                ) {
+                match observed.value() {
                     // Threshold, not equality: a host stricter than the
                     // baseline is compliant and has no pending change.
-                    Some(current) if !d.pam_compare.violated_by(target_value, Some(&current)) => {
+                    Some(current) if !d.pam_compare.violated_by(target_value, Some(current)) => {
                         compliant_count += 1
                     }
-                    Some(current) => estimated_changes.push(format!(
-                        "{} will change: {} -> {}{}",
-                        d.pam_directive_name,
-                        current,
-                        target_value,
-                        note(Some(&current), target_value)
-                    )),
+                    Some(current) => {
+                        let written = if d.pam_config_file == PamConfigFile::LoginDefs {
+                            login_defs_target(content, d, target_value)
+                        } else {
+                            target_value.to_string()
+                        };
+                        estimated_changes.push(format!(
+                            "{} will change: {} -> {}{}",
+                            d.pam_directive_name,
+                            current,
+                            written,
+                            note(Some(current), &written)
+                        ))
+                    }
                     None => estimated_changes.push(format!(
                         "Set {} = {} (currently not set){}",
                         d.pam_directive_name,

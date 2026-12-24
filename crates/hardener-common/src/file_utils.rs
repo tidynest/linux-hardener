@@ -239,22 +239,23 @@ pub fn parse_config_value(
 }
 
 /// Parses a directive's value the way a reader that overwrites on every line
-/// does: the **last** definition wins.
+/// does: The **last** definition wins.
 ///
 /// [`parse_config_value`] returns the first, which is right for sshd and wrong
-/// for a file whose consumer keeps going: a compliant line with a weaker one
+/// for a file whose consumer keeps going: A compliant line with a weaker one
 /// below it reads as a pass while the host enforces the weaker value. Which
 /// reader fits is a fact about the consumer, not the file's syntax:
 ///
-/// - `login.defs` through shadow (`putdef_str`) and `pwquality.conf` through
-///   libpwquality (`set_name_value`) keep the last. Both were read upstream in
-///   the backlog check of 2026-11-13.
-/// - `faillock.conf` through `pam_faillock` keeps the last. The man page does
-///   not say so; the installed Linux-PAM 1.7.4 module stores each line it
-///   reads over the one before.
+/// - `pwquality.conf` through libpwquality (`set_name_value`) keeps the last,
+///   and compares names with `strcasecmp`, so read it without regard to case.
+/// - `faillock.conf` through `pam_faillock` keeps the last, and compares names
+///   with `strcmp`. The man page does not say so; `set_conf_opt` in Linux-PAM
+///   1.7.4 stores each line it reads over the one before.
 /// - `pwhistory.conf` through `pam_pwhistory`, and `login.defs` through
 ///   `pam_unix`, keep the **first**, so neither may be read with this: See
 ///   [`parse_pam_search_key`].
+/// - `login.defs` through shadow keeps either, depending on the build, and has
+///   a syntax of its own: See [`login_defs_definitions`].
 ///
 /// A line holding the key and no value is not a definition and does not hide
 /// one above it. `Auto` is decided line by line, so an earlier `key = value`
@@ -269,6 +270,28 @@ pub fn parse_last_config_value(
         .filter(|value| !value.is_empty())
         .last()
         .map(str::to_string)
+}
+
+/// The first and the last value `login.defs` gives `name`, as shadow stores
+/// them. Both are the same line where only one defines it.
+///
+/// Which of the two is in force depends on how shadow was built, and the file
+/// cannot tell: `def_load` in shadow 4.13 and 4.20.0 keeps the last, but a
+/// build with libeconf, as on Fedora, RHEL 10 and openSUSE, looks each key up
+/// and gets the first (libeconf 0.5.2, 0.6.2 and 0.7.9). A caller judges both.
+///
+/// The syntax is `NAME VALUE`: The name ends at a space or a tab and nowhere
+/// else, and is compared with case. So `NAME=90` does not define `NAME`, and
+/// `NAME = 90` gives it the value `= 90`, which no reader can use. The value is
+/// the rest of the line, up to a double quote that closes it.
+pub fn login_defs_definitions<'a>(content: &'a str, name: &str) -> Option<[&'a str; 2]> {
+    let mut values = content.lines().filter_map(|line| {
+        let (key, rest) = line.trim().split_once([' ', '\t'])?;
+        let value = rest.trim_start_matches([' ', '\t', '"']);
+        (key == name).then(|| value.split('"').next().unwrap_or_default())
+    });
+    let first = values.next()?;
+    Some([first, values.next_back().unwrap_or(first)])
 }
 
 /// Parses a key the way `pam_modutil_search_key` does, for the files Linux-PAM
@@ -335,7 +358,7 @@ fn value_on_line<'a>(
 ) -> Option<&'a str> {
     match format {
         ConfigFormat::SpaceSeparated => {
-            // The key boundary is shared with the writer: a directive the
+            // The key boundary is shared with the writer: A directive the
             // writer rewrites in place must not read as unset here, or the
             // caller acts on a value the file does not hold. That gap is
             // what let a remote root apply "downgrade" an operator's

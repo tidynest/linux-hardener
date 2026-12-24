@@ -15,11 +15,17 @@
 
 use super::*;
 
-/// A file that defines a key twice, in both orders: the write leaves one
-/// definition at the target, and a second application has nothing to do.
+/// A file that defines a key twice, in both orders or in another case: The
+/// write leaves one definition at the target, and a second application has
+/// nothing to do.
 #[test]
 fn an_exact_apply_collapses_duplicates_and_then_settles() {
-    for start in ["minlen = 14\nminlen = 6\n", "minlen = 6\nminlen = 14\n"] {
+    for start in [
+        "minlen = 14\nminlen = 6\n",
+        "minlen = 6\nminlen = 14\n",
+        "minlen = 14\nMINLEN = 6\n",
+        "MinLen = 14\n",
+    ] {
         let mut content = start.to_string();
         for (expected_type, expected_changed) in
             [(ChangeType::ConfigFile, true), (ChangeType::Skipped, false)]
