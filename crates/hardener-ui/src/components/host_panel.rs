@@ -27,10 +27,16 @@ fn host_finding_subgroup(
     let rows = findings
         .into_iter()
         .map(|f| {
+            // The same label and classes the findings list uses. Nothing is
+            // drawn for a finding whose producer named no source.
+            let state_source = f.finding_state_source.label();
             view! {
                 <div class="host-finding-row">
                     <span class=format!("host-finding-dot {class}")></span>
                     <span class="host-finding-title">{f.finding_title}</span>
+                    {state_source.map(|label| view! {
+                        <span class="finding-tag finding-source">{label}</span>
+                    })}
                     <span class="host-finding-plugin">{f.finding_category.to_string()}</span>
                 </div>
             }

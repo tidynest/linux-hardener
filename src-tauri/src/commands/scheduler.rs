@@ -28,6 +28,18 @@ pub async fn get_scheduler_config() -> Result<hardener_types::scheduler::Schedul
     Ok(config.scheduler)
 }
 
+/// Checks the notification fields of the form, for a save and a test send alike.
+fn check_notification_form(
+    form: &hardener_types::scheduler::NotificationUiConfig,
+) -> Result<(), String> {
+    validate_ipc_string(&form.webhooks.url, "webhook_url")?;
+    validate_ipc_string(&form.email.from_address, "from_address")?;
+    for recipient in &form.email.recipients {
+        validate_ipc_string(recipient, "email_recipient")?;
+    }
+    crate::validation::validate_notification_channels(form)
+}
+
 /// Saves the scheduler section to config.toml without disturbing other sections.
 ///
 /// Uses `toml_edit` to perform a targeted update of only the `[scheduler]` table,
@@ -40,12 +52,7 @@ pub async fn save_scheduler_config(
     for plugin in &config.plugins {
         validate_ipc_string(plugin, "scheduler_plugin")?;
     }
-    validate_ipc_string(&config.notifications.webhooks.url, "webhook_url")?;
-    validate_ipc_string(&config.notifications.email.from_address, "from_address")?;
-    for recipient in &config.notifications.email.recipients {
-        validate_ipc_string(recipient, "email_recipient")?;
-    }
-    crate::validation::validate_notification_channels(&config.notifications)?;
+    check_notification_form(&config.notifications)?;
 
     let write_path = writable_config_path()?;
 
@@ -268,6 +275,97 @@ pub(crate) fn drop_superseded_webhook_keys(scheduler: &mut toml::Value) {
     webhooks.remove("format");
 }
 
+/// The webhook endpoint list inside a `[scheduler]` table, if it has one.
+fn webhook_endpoints_mut(scheduler: &mut toml::Value) -> Option<&mut Vec<toml::Value>> {
+    scheduler
+        .get_mut("notifications")?
+        .get_mut("webhooks")?
+        .get_mut("endpoints")?
+        .as_array_mut()
+}
+
+/// Whether two endpoint tables name the same scheme, host and port.
+///
+/// A missing or unparsable URL matches nothing.
+fn same_origin(a: &toml::Value, b: &toml::Value) -> bool {
+    let origin = |endpoint: &toml::Value| {
+        let url = tauri::Url::parse(endpoint.get("url")?.as_str()?).ok()?;
+        Some(url.origin())
+    };
+    origin(a).is_some_and(|a| origin(b) == Some(a))
+}
+
+/// Lays the notification form over a saved `[scheduler]` table for a test send.
+///
+/// [`overlay`] replaces arrays, which is right for a save and wrong here. The
+/// form shows only the first endpoint, and only its URL and format, so a test
+/// that replaced the list would drop that endpoint's `headers` and fail on a
+/// webhook that needs one. The typed values go over the first saved endpoint
+/// instead, and any further endpoints stay as they are.
+///
+/// The saved `headers` stay only while the typed URL has the saved origin. They
+/// can hold a token meant for that server, and no other may receive it.
+fn overlay_notification_form(
+    scheduler: &mut toml::Value,
+    form: &hardener_types::scheduler::NotificationUiConfig,
+) -> Result<(), String> {
+    let mut endpoints = webhook_endpoints_mut(scheduler)
+        .map(std::mem::take)
+        .unwrap_or_default();
+    let incoming = toml::Value::try_from(form)
+        .map_err(|e| safe_err(format!("Failed to serialise notification settings: {e}")))?;
+    overlay(
+        scheduler,
+        toml::Value::Table(toml::Table::from_iter([(
+            "notifications".to_string(),
+            incoming,
+        )])),
+    );
+
+    let Some(merged) = webhook_endpoints_mut(scheduler) else {
+        return Ok(());
+    };
+    if let Some(mut typed) = merged.pop() {
+        match endpoints.first_mut() {
+            Some(saved) => {
+                // The form has no name field, so the name it writes is a
+                // constant and must not hide the one the operator chose.
+                if let Some(table) = typed.as_table_mut() {
+                    table.remove("name");
+                }
+                if !same_origin(saved, &typed)
+                    && let Some(table) = saved.as_table_mut()
+                {
+                    table.remove("headers");
+                }
+                overlay(saved, typed);
+            }
+            None => endpoints.push(typed),
+        }
+    }
+    *merged = endpoints;
+    Ok(())
+}
+
+/// The scheduler settings a test notification is sent with.
+///
+/// With no form this is the saved config. With one, the form's notification
+/// fields are checked as a save checks them and then win over the saved ones,
+/// so the operator tests what is on screen. Nothing is written.
+pub(crate) fn notification_test_config(
+    content: &str,
+    form: Option<&hardener_types::scheduler::NotificationUiConfig>,
+) -> Result<hardener_scheduler::SchedulerConfig, String> {
+    let mut scheduler = existing_scheduler_table(content)?;
+    if let Some(form) = form {
+        check_notification_form(form)?;
+        overlay_notification_form(&mut scheduler, form)?;
+    }
+    scheduler
+        .try_into()
+        .map_err(|e| safe_err(format!("Failed to parse config: {e}")))
+}
+
 /// Reduces one result per channel to the single line the settings pane shows.
 ///
 /// A plain function over plain types, for the reason `summarise_config` is one:
@@ -330,29 +428,24 @@ pub(crate) fn test_notification_verdict(
 
 /// Sends a test notification through all enabled channels.
 ///
+/// `notifications` carries the form's unsaved fields; without it the saved
+/// config is tested as it stands. See [`notification_test_config`].
+///
 /// Creates a temporary database so the test doesn't pollute real scan history.
 /// Returns a success/failure summary suitable for display in the GUI.
 #[tauri::command]
-pub async fn test_notification() -> Result<hardener_types::scheduler::TestNotificationResult, String>
-{
+pub async fn test_notification(
+    notifications: Option<hardener_types::scheduler::NotificationUiConfig>,
+) -> Result<hardener_types::scheduler::TestNotificationResult, String> {
     let _guard = PrivilegedOpGuard::acquire()?;
     let path = hardener_config_path()?;
-    let scheduler_config = if path.exists() {
-        let content = std::fs::read_to_string(&path)
-            .map_err(|e| safe_err(format!("Failed to read config: {e}")))?;
-
-        #[derive(serde::Deserialize)]
-        struct ConfigFile {
-            #[serde(default)]
-            scheduler: hardener_scheduler::SchedulerConfig,
-        }
-
-        let config: ConfigFile = toml::from_str(&content)
-            .map_err(|e| safe_err(format!("Failed to parse config: {e}")))?;
-        config.scheduler
+    let content = if path.exists() {
+        std::fs::read_to_string(&path)
+            .map_err(|e| safe_err(format!("Failed to read config: {e}")))?
     } else {
-        hardener_scheduler::SchedulerConfig::default()
+        String::new()
     };
+    let scheduler_config = notification_test_config(&content, notifications.as_ref())?;
 
     // Create temporary database for notification logging
     let tmp_dir =

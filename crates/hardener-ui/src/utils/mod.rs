@@ -7,6 +7,7 @@ use crate::types::{
     FleetFrameworkPosture, RollbackResult, ScanResult, ScanSessionInfo, Severity, ValidationIssue,
     ValidationReport, WrittenException,
 };
+use hardener_types::remote::RemoteHostProfile;
 use hardener_types::{ApplyStatus, LoginCheck, RollbackStatus, UncheckedTally};
 
 /// One plugin's dry-run preview decision after cross-checking the estimate
@@ -614,11 +615,17 @@ pub fn framework_score_cells(
 }
 
 /// Client-side validation for one ad-hoc `user@host[:port]` target, mirroring
-/// the backend guard. Lifted from `adhoc_host_input.rs` so the Hosts screen can
-/// render ad-hoc targets as inventory rows from one tested source. `existing`
+/// the backend guard. Shared by the Hosts and Fleet Apply pages. `existing`
 /// holds already-added canonical targets.
-pub fn adhoc_target_error(target: &str, existing: &[String]) -> Option<String> {
-    use hardener_types::remote::RemoteHostProfile;
+///
+/// A target that is already in `saved` is refused as well, because one machine
+/// listed twice is scanned or hardened twice and inflates the host count.
+/// Another user or port on the same hostname is a different target.
+pub fn adhoc_target_error(
+    target: &str,
+    existing: &[String],
+    saved: &[RemoteHostProfile],
+) -> Option<String> {
     if target.is_empty() {
         return Some("Enter user@host[:port]".to_string());
     }
@@ -626,8 +633,12 @@ pub fn adhoc_target_error(target: &str, existing: &[String]) -> Option<String> {
     if !RemoteHostProfile::is_valid_hostname(&profile.hostname) {
         return Some(format!("Invalid target '{target}': invalid hostname"));
     }
-    if existing.iter().any(|e| e == &adhoc_canonical(target)) {
-        return Some(format!("'{target}' already added"));
+    let canonical = profile.target();
+    if let Some(host) = saved.iter().find(|h| h.target() == canonical) {
+        return Some(format!("'{canonical}' is already saved as '{}'", host.name));
+    }
+    if existing.contains(&canonical) {
+        return Some(format!("'{canonical}' already added"));
     }
     None
 }
@@ -635,7 +646,6 @@ pub fn adhoc_target_error(target: &str, existing: &[String]) -> Option<String> {
 /// Canonical `user@host:port` form of an ad-hoc target: the batch history key,
 /// so display name and persisted key agree.
 pub fn adhoc_canonical(target: &str) -> String {
-    use hardener_types::remote::RemoteHostProfile;
     RemoteHostProfile::from_target(target, 22, None, true).target()
 }
 

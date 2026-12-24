@@ -1,5 +1,5 @@
 // =============================================================================
-// SCHEDULER TESTS (T-SCHED-01..08) - Linux Hardener GUI Tests
+// SCHEDULER TESTS (T-SCHED-01..10) - Linux Hardener GUI Tests
 // =============================================================================
 // Scheduled-scan config, notification config, save, and test-notification.
 
@@ -101,6 +101,45 @@ test.describe('Scheduler', () => {
   test('T-SCHED-06: Send Test Notification reports success', async ({ page }) => {
     await page.getByRole('button', { name: /Test Notification/i }).click();
     await expect(page.getByText(/sent successfully/i)).toBeVisible();
+  });
+
+  // T-SCHED-09: Test Notification sends what the form shows, saved or not
+  //
+  // Nothing is saved here, and the mock's saved config has an empty URL, so
+  // the typed one can only have come from the form. Save must not have run:
+  // a test that quietly saved first would send the right URL too.
+  test('T-SCHED-09: the test sends the unsaved webhook URL', async ({ page }) => {
+    const typed = 'https://typed.example.com/hook';
+    await page.getByText('Enable webhook notifications').click();
+    await page.getByPlaceholder('https://hooks.slack.com/services/...').fill(typed);
+    await page.getByRole('button', { name: /Test Notification/i }).click();
+    await expect(page.getByText(/sent successfully/i)).toBeVisible();
+
+    const calls = await page.evaluate(() => window.__mockCalls);
+    expect(calls).toContain('test_notification');
+    expect(calls).not.toContain('save_scheduler_config');
+
+    const sent = await page.evaluate(() => window.__mockArgs.test_notification.notifications);
+    expect(sent.webhooks.enabled).toBe(true);
+    expect(sent.webhooks.endpoints.map((endpoint) => endpoint.url)).toEqual([typed]);
+  });
+
+  // T-SCHED-10: Each destination says where its webhook URL comes from
+  test('T-SCHED-10: the setup hint follows the destination', async ({ page }) => {
+    const section = page.locator('.notification-section');
+    await page.getByText('Enable webhook notifications').click();
+    await expect(section.getByText('Destination', { exact: true })).toBeVisible();
+
+    const destination = section.locator('select');
+    const hint = section.locator('.form-hint');
+    await expect(hint).toContainText('accepts a JSON POST');
+    await destination.selectOption('slack');
+    await expect(hint).toContainText('In Slack');
+    await destination.selectOption('discord');
+    await expect(hint).toContainText('In Discord');
+
+    await page.getByText('Enable email notifications').click();
+    await expect(section.getByText(/smtp_host, smtp_port, smtp_tls and smtp_username/)).toBeVisible();
   });
 
   // T-SCHED-08: The form does not exist before the config it is made of

@@ -227,7 +227,11 @@ pub fn FleetApplyPage() -> impl IntoView {
                     }}
                 </fieldset>
 
-                <AdhocHostInput adhoc=adhoc on_change=Callback::new(move |_| invalidate()) />
+                <AdhocHostInput
+                    adhoc=adhoc
+                    saved=hosts
+                    on_change=Callback::new(move |_| invalidate())
+                />
 
                 <Show when=move || mode.get() == "apply">
                     <fieldset class="fleet-plugin-select">

@@ -368,6 +368,19 @@
     },
   ];
 
+  // The same results as a fleet host reports them, except that kernel-002
+  // names no source. That is what a row looks like when its producer did not
+  // say, and every finding above does, so without it a test could not tell a
+  // label drawn from the data from one drawn on every row.
+  const FLEET_SCAN_RESULTS = SCAN_RESULTS.map((entry) => ({
+    ...entry,
+    scan_findings: entry.scan_findings.map((finding) =>
+      finding.finding_id === 'kernel-002'
+        ? { ...finding, finding_state_source: 'Unknown' }
+        : finding
+    ),
+  }));
+
   // Serves every scan command; `skip_marker` swaps PAM's scanned entry for
   // its marker, leaving the other five untouched.
   const scanResults = skipMarker
@@ -818,6 +831,17 @@
 
   // ---- Command Handler ----
 
+  // serde_wasm_bindgen serialises `json!({...})` args as a JS Map, not a plain
+  // object (struct-derived args come through as objects). Normalise at every
+  // depth so the handlers below can read args.field uniformly regardless of
+  // binding style, and so a test can read a nested field out of `__mockArgs`.
+  function plain(value) {
+    if (value instanceof Map) {
+      return Object.fromEntries([...value].map(([k, v]) => [k, plain(v)]));
+    }
+    return Array.isArray(value) ? value.map(plain) : value;
+  }
+
   async function handleInvoke(cmd, args) {
     // Every command, in order, for tests that must prove a command was NEVER
     // reached rather than only that its effects are absent. T-RBM-02 is the
@@ -827,14 +851,10 @@
     if (!window.__mockCalls) window.__mockCalls = [];
     window.__mockCalls.push(cmd);
 
-    // serde_wasm_bindgen serialises `json!({...})` args as a JS Map, not a plain
-    // object (struct-derived args come through as objects). Normalise so the
-    // handlers below can read args.field uniformly regardless of binding style.
-    if (args instanceof Map) {
-      const obj = {};
-      args.forEach((v, k) => { obj[k] = v; });
-      args = obj;
-    }
+    args = plain(args);
+    // The latest arguments of each command, for tests that must prove what was
+    // sent and not only that something was.
+    window.__mockArgs = { ...window.__mockArgs, [cmd]: args };
 
     // Simulate network latency
     await new Promise((r) => setTimeout(r, 150 + Math.random() * 200));
@@ -1211,7 +1231,7 @@
         return targets.map((name) =>
           name === 'db-01'
             ? { host_name: name, status: { Failed: 'SSH connection refused on port 2222' }, tallies: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }, scan_results: [], compliance: [], profile: 'generic' }
-            : { host_name: name, status: 'Ok', tallies: okTallies, scan_results: SCAN_RESULTS, compliance, profile: hostProfile(name) }
+            : { host_name: name, status: 'Ok', tallies: okTallies, scan_results: FLEET_SCAN_RESULTS, compliance, profile: hostProfile(name) }
         );
       }
 

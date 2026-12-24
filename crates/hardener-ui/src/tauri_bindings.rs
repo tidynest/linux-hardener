@@ -5,8 +5,8 @@
 
 use crate::types::{
     ApplyOutcome, ApplyResult, CheckpointDetail, CheckpointList, ComplianceReport, ConfigSummary,
-    FleetHostScan, PluginMetadata, RollbackOutcome, RollbackResult, ScanResult, ScanSessionInfo,
-    SchedulerUiConfig, TestNotificationResult, WrittenException,
+    FleetHostScan, NotificationUiConfig, PluginMetadata, RollbackOutcome, RollbackResult,
+    ScanResult, ScanSessionInfo, SchedulerUiConfig, TestNotificationResult, WrittenException,
 };
 use hardener_types::ValidationReport;
 use hardener_types::remote::{HostSessionInfo, RemoteConnectionStatus, RemoteHostProfile};
@@ -517,9 +517,16 @@ pub async fn invoke_save_scheduler_config(config: SchedulerUiConfig) -> Result<S
 
 /// Invokes the test_notification Tauri command.
 ///
-/// Sends a test notification through all enabled channels.
-pub async fn invoke_test_notification() -> Result<TestNotificationResult, String> {
-    let result = invoke_command("test_notification", JsValue::NULL).await?;
+/// Sends a test notification through the channels enabled in `notifications`,
+/// which are the form's current values, saved or not.
+pub async fn invoke_test_notification(
+    notifications: NotificationUiConfig,
+) -> Result<TestNotificationResult, String> {
+    let args = serde_wasm_bindgen::to_value(&serde_json::json!({
+        "notifications": notifications,
+    }))
+    .map_err(|e| format!("Failed to serialise notification settings: {}", e))?;
+    let result = invoke_command("test_notification", args).await?;
     serde_wasm_bindgen::from_value(result)
         .map_err(|e| format!("Failed to deserialise test result: {}", e))
 }

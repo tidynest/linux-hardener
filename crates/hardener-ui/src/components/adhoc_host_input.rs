@@ -1,25 +1,10 @@
 //! Ad-hoc host input: add `user@host[:port]` targets not saved in the
-//! inventory. Shared by the Fleet and Fleet Apply pages.
+//! inventory. Used by the Fleet Apply page.
 
 use crate::components::form_helpers::input_value;
+use crate::utils::{adhoc_canonical, adhoc_target_error};
 use hardener_types::remote::RemoteHostProfile;
 use leptos::prelude::*;
-
-/// Client-side validation for one ad-hoc target; mirrors the backend guard
-/// (`adhoc_profile` in src-tauri) so bad input fails before the IPC call.
-fn target_error(target: &str, existing: &[String]) -> Option<String> {
-    if target.is_empty() {
-        return Some("Enter user@host[:port]".to_string());
-    }
-    let profile = RemoteHostProfile::from_target(target, 22, None, true);
-    if !RemoteHostProfile::is_valid_hostname(&profile.hostname) {
-        return Some(format!("Invalid target '{target}': invalid hostname"));
-    }
-    if existing.iter().any(|e| e == target) {
-        return Some(format!("'{target}' already added"));
-    }
-    None
-}
 
 /// Text input + removable chips for ad-hoc SSH targets. `on_change` fires on
 /// every add/remove so callers can invalidate stale state (e.g. the Fleet
@@ -27,6 +12,9 @@ fn target_error(target: &str, existing: &[String]) -> Option<String> {
 #[component]
 pub fn AdhocHostInput(
     adhoc: RwSignal<Vec<String>>,
+    /// Saved hosts, so a target that is already one of them is refused.
+    #[prop(into)]
+    saved: Signal<Vec<RemoteHostProfile>>,
     #[prop(optional)] on_change: Option<Callback<()>>,
 ) -> impl IntoView {
     let draft = RwSignal::new(String::new());
@@ -40,17 +28,12 @@ pub fn AdhocHostInput(
 
     let add = move || {
         let raw = draft.get().trim().to_string();
-        match target_error(&raw, &adhoc.get()) {
+        match adhoc_target_error(&raw, &adhoc.get(), &saved.get()) {
             Some(e) => input_error.set(Some(e)),
             None => {
                 // Store the canonical user@host:port form: it is the batch
                 // history key, so display name and persisted key agree.
-                let canonical = RemoteHostProfile::from_target(&raw, 22, None, true).target();
-                if adhoc.with(|v| v.contains(&canonical)) {
-                    input_error.set(Some(format!("'{canonical}' already added")));
-                    return;
-                }
-                adhoc.update(|v| v.push(canonical));
+                adhoc.update(|v| v.push(adhoc_canonical(&raw)));
                 draft.set(String::new());
                 input_error.set(None);
                 notify();
@@ -117,6 +100,3 @@ pub fn AdhocHostInput(
         </fieldset>
     }
 }
-
-#[cfg(test)]
-mod tests;

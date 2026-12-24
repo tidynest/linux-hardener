@@ -1,5 +1,6 @@
 use crate::types::{
-    ApplyResult, ComplianceReport, ConfigSummary, Finding, ScanResult, SchedulerUiConfig, Severity,
+    ApplyResult, ComplianceReport, ConfigSummary, Finding, NotificationUiConfig, ScanResult,
+    SchedulerUiConfig, Severity,
 };
 use hardener_types::remote::{RemoteConnectionInfo, RemoteHostProfile};
 use hardener_types::{UncheckedTally, ValidationReport};
@@ -158,6 +159,24 @@ impl SchedulerForm {
             webhook_url: RwSignal::new(String::new()),
             webhook_format: RwSignal::new("generic".to_string()),
         }
+    }
+
+    /// Writes the notification fields over `config`, so Save and Test
+    /// Notification send the same values. `notify_min_severity` has no field
+    /// here and keeps what `config` holds.
+    pub fn write_notifications(&self, config: &mut NotificationUiConfig) {
+        config.email.enabled = self.email_enabled.get_untracked();
+        config.email.recipients = self
+            .email_recipients
+            .get_untracked()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        config.email.from_address = self.email_from.get_untracked();
+        config.webhooks.enabled = self.webhook_enabled.get_untracked();
+        config.webhooks.url = self.webhook_url.get_untracked();
+        config.webhooks.format = self.webhook_format.get_untracked();
     }
 }
 

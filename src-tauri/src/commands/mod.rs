@@ -695,6 +695,11 @@ mod checkpoint_detail_tests;
 #[cfg(test)]
 mod test_notification_tests;
 
+/// Tests for `notification_test_config`, the settings a test send uses when the
+/// form has unsaved edits.
+#[cfg(test)]
+mod notification_form_tests;
+
 /// Tests for `export_destination`, where a compliance export is written and
 /// when the path is refused.
 #[cfg(test)]
