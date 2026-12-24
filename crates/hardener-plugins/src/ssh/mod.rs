@@ -19,6 +19,7 @@ mod dropin;
 // parsers; every other consumer meets them through scan, apply and validate.
 pub(crate) mod include;
 mod second_factor;
+mod staleness;
 mod validate;
 
 pub use second_factor::root_cannot_finish_second_step;
@@ -1506,6 +1507,9 @@ impl HardeningPlugin for SshHardeningPlugin {
             plugin_id: PluginId::new("ssh-hardening"),
             plugin_name: "SSH Hardening".to_string(),
             plugin_version: env!("CARGO_PKG_VERSION").to_string(),
+            // `Saved` although `staleness` asks systemd about the running
+            // unit: That check can miss an unloaded change, so a clean scan
+            // still speaks for the files alone.
             plugin_reads: StateSource::Saved,
         }
     }

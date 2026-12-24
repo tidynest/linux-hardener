@@ -222,6 +222,13 @@ with no issues:
   or because nothing caches the thing it read, as with a file mode or a PAM
   file.
 
+SSH is where the first two part most often: sshd_config is edited and sshd is
+not reloaded. `scan` raises the Medium finding `ssh-config-not-reloaded` when a
+configuration file is newer than the last start or reload of the running sshd.
+It compares two times and nothing more, so its absence does not prove that
+sshd has loaded the files. A reload that failed also moves the second time, and
+a systemd older than 251 cannot be asked.
+
 A finding or plugin that does not say prints no label, and a scan read back
 from history that was stored before the label existed is one of them. After
 the totals, `scan` prints one sentence for each of the first two labels it

@@ -208,6 +208,17 @@ impl ResolvedConfig {
         blocks
     }
 
+    /// Every file that was read, each named once.
+    pub(super) fn files(&self) -> Vec<&str> {
+        let mut files = Vec::new();
+        for (path, _) in &self.segments {
+            if !files.contains(&path.as_str()) {
+                files.push(path.as_str());
+            }
+        }
+        files
+    }
+
     /// Construction from raw segments, so the resolution order can be held to
     /// first-wins without an executor: the targets under `fuzz/` build
     /// configurations directly and ask `effective` what sshd would read, and
@@ -708,6 +719,12 @@ fn expand_into<'a>(
             }
         }
         flush(&mut pending, segments);
+        // A file with no line of its own, one just emptied or one holding only
+        // Include lines, sets nothing but was still read. `files` has to name
+        // it, because emptying a file is a change sshd has yet to load.
+        if !segments.iter().any(|(read, _)| read == path) {
+            segments.push((path.to_string(), String::new()));
+        }
         Ok(())
     })
 }
