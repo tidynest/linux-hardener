@@ -1275,10 +1275,29 @@ impl Hashing {
         (short && !self.cost_excepted(config)).then_some((name, target))
     }
 
-    /// The one `YESCRYPT_COST_FACTOR` that brings both readers to `target`.
+    /// Whether any `pam_unix` line takes its yescrypt cost from `login.defs`,
+    /// or may: Linux-PAM before 1.6.0 never does, and `rounds=` overrides it.
+    fn stack_reads_cost_factor(&self) -> bool {
+        self.probe.pam_reads_cost_factor != Tri::No
+            && self.stack.iter().any(|line| {
+                line.rounds.is_none() && line.method.is_none_or(|m| m == HashMethod::Yescrypt)
+            })
+    }
+
+    /// The one `YESCRYPT_COST_FACTOR` that brings every reader to `target`.
+    /// The line `pam_unix` would take counts only where it reads the key: A
+    /// cost no reader had is not one to keep.
     fn cost_factor_write(&self, target: u64) -> Option<u64> {
-        let readings = [login_defs_value, pam_login_defs_value]
-            .map(|read| cost_number(read(&self.login_defs, YESCRYPT_COST_FACTOR)));
+        let mut readings = vec![cost_number(login_defs_value(
+            &self.login_defs,
+            YESCRYPT_COST_FACTOR,
+        ))];
+        if self.stack_reads_cost_factor() {
+            readings.push(cost_number(pam_login_defs_value(
+                &self.login_defs,
+                YESCRYPT_COST_FACTOR,
+            )));
+        }
         raised_cost(&readings, target, YESCRYPT_COST_MAX)
     }
 

@@ -1614,3 +1614,29 @@ fn a_first_method_line_only_pam_unix_obeys_is_judged_and_replaced() {
         assert!(again.plan_writes(&config).is_empty(), "{above}");
     }
 }
+
+/// Only shadow reads the factor on these hosts, and it reads 3. The 8 above it
+/// was never in force, so it is neither a cost to keep nor one to refuse.
+#[test]
+fn a_higher_first_factor_pam_unix_never_reads_does_not_count() {
+    const WITH_ROUNDS: &str = "password sufficient pam_unix.so yescrypt rounds=5 shadow\n";
+    let config = PluginConfig::default();
+    for (stack, probe) in [
+        (UBUNTU_2404_COMMON_PASSWORD, ubuntu_2404()),
+        (WITH_ROUNDS, capable()),
+    ] {
+        let h = Hashing::new(
+            &config,
+            "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 8\nYESCRYPT_COST_FACTOR 3\n".to_string(),
+            lines("/etc/pam.d/common-password", stack),
+            probe,
+            ONE_GIB,
+        );
+        assert_eq!(
+            h.plan_writes(&config),
+            vec![("YESCRYPT_COST_FACTOR", "5".to_string())],
+            "{stack}"
+        );
+        assert!(h.cost_refusals(&config).is_empty(), "{stack}");
+    }
+}

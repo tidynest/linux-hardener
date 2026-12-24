@@ -114,7 +114,9 @@ read, so choose the cost by hand on a host whose real limit is lower than
 `YESCRYPT_COST_FACTOR` or `SHA_CRYPT_MAX_ROUNDS` line and `pam_unix` the first,
 so where either is too low, `apply` leaves one line with the highest of the two
 and the target. Only shadow reads `SHA_CRYPT_MIN_ROUNDS`, so only its last line
-counts. Where the higher yescrypt cost is more than the host's memory can carry,
+counts. A yescrypt line that `pam_unix` never reads, because Linux-PAM is older
+than 1.6.0 or every stack line sets `rounds=`, does not count either. Where the
+higher yescrypt cost is more than the host's memory can carry,
 `apply` leaves both lines alone and reports it, because it neither lowers a cost
 nor writes one the host cannot afford.
 
