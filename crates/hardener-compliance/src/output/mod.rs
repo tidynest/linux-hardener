@@ -17,6 +17,7 @@ pub use pdf::PdfFormatter;
 pub use text::TextFormatter;
 
 use crate::report::{ComplianceReport, ComplianceSummary};
+use hardener_types::StateSource;
 
 /// Trait for formatting compliance reports.
 pub trait ReportFormatter {
@@ -89,6 +90,15 @@ pub(crate) fn exclusion_note(summary: &ComplianceSummary) -> Option<String> {
          applicable leaves the denominator rather than counting against the \
          score."
     ))
+}
+
+/// The bracketed state label that follows a finding's title, the one `scan`
+/// prints, or nothing where the producer did not say which state it read.
+pub(crate) fn source_suffix(source: StateSource) -> String {
+    source
+        .label()
+        .map(|label| format!(" [{label}]"))
+        .unwrap_or_default()
 }
 
 /// Compares dotted control IDs numerically (e.g. "1.5.2" < "1.10.1").

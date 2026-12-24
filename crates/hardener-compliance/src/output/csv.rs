@@ -22,10 +22,10 @@ impl Default for CsvFormatter {
     }
 }
 
-/// Profile is appended rather than placed beside the framework columns it
-/// belongs with, because a consumer splitting on commas reads by position and
+/// Profile and Excepted Count are appended rather than placed beside the columns
+/// they belong with, because a consumer splitting on commas reads by position and
 /// an inserted column would silently shift Status and Finding Count.
-const CSV_HEADER: &str = "Framework,Framework Name,Framework Description,Control ID,Control Title,Section,Status,Finding Count,Profile\n";
+const CSV_HEADER: &str = "Framework,Framework Name,Framework Description,Control ID,Control Title,Section,Status,Finding Count,Profile,Excepted Count\n";
 
 impl ReportFormatter for CsvFormatter {
     fn format(&self, report: &ComplianceReport) -> String {
@@ -59,18 +59,19 @@ fn write_report_rows(output: &mut String, report: &ComplianceReport) {
             ControlStatus::ManualReview => "MANUAL",
         };
 
-        // Live violations only: a control now carries its excepted findings as
-        // evidence, and counting those here would report a documented deviation
-        // as a finding against a control this run passed. The exceptions
-        // themselves are listed in the text, HTML, PDF and JSON reports.
-        let live_findings = control
+        // Finding Count is live violations only: A control also carries its
+        // excepted findings as evidence, and counting those there would report a
+        // documented deviation as a finding against a control this run passed.
+        // They are counted apart, in Excepted Count.
+        let excepted_findings = control
             .control_findings
             .iter()
-            .filter(|f| !f.is_policy_excepted())
+            .filter(|f| f.is_policy_excepted())
             .count();
+        let live_findings = control.control_findings.len() - excepted_findings;
 
         output.push_str(&format!(
-            "{},{},{},{},{},{},{},{},{}\n",
+            "{},{},{},{},{},{},{},{},{},{}\n",
             framework_escaped,
             framework_name,
             framework_description,
@@ -80,6 +81,7 @@ fn write_report_rows(output: &mut String, report: &ComplianceReport) {
             status_str,
             live_findings,
             profile,
+            excepted_findings,
         ));
     }
 }

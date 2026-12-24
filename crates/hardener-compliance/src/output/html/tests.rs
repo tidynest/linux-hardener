@@ -17,7 +17,7 @@
 use super::*;
 use crate::report::{ComplianceReport, ComplianceSummary, ControlResult};
 use hardener_common::types::{ComplianceFramework, ComplianceProfile};
-use hardener_types::time;
+use hardener_types::{StateSource, time};
 
 #[test]
 fn test_html_formatter_basic() {
@@ -248,4 +248,122 @@ fn the_generation_time_is_written_with_the_report_pattern() {
         output.contains("<p class=\"generated\">Generated: 2026-01-01 00:00:00 UTC</p>\n"),
         "got:\n{output}"
     );
+}
+
+/// The HTML of a one-control report whose only finding read `source`.
+fn finding_html(excepted: bool, source: StateSource) -> String {
+    let mut finding = crate::output::test_support::finding("Root login permitted", excepted);
+    finding.finding_state_source = source;
+    let mut report = report_with_one_exclusion();
+    report.report_controls[0].control_findings = vec![finding];
+    HtmlFormatter::new().format(&report)
+}
+
+#[test]
+fn a_finding_row_ends_with_the_state_its_check_read() {
+    for (source, suffix) in [
+        (StateSource::Running, " [running state]"),
+        (StateSource::Saved, " [saved config]"),
+        (StateSource::Both, " [running state and saved config]"),
+        (StateSource::Unknown, ""),
+    ] {
+        let output = finding_html(false, source);
+
+        let row = format!("→ [HIGH] Root login permitted{suffix}</td></tr>");
+        assert!(output.contains(&row), "{source:?}, got:\n{output}");
+    }
+}
+
+#[test]
+fn an_excepted_row_shows_its_exception_and_its_state() {
+    let output = finding_html(true, StateSource::Saved);
+
+    assert!(
+        output.contains("→ [POLICY EXCEPTION] Root login permitted [saved config]</td>"),
+        "got:\n{output}"
+    );
+}
+
+/// The declarations between `selector {` and its closing brace.
+fn css_rule<'a>(html: &'a str, selector: &str) -> &'a str {
+    let opening = format!(" {selector} {{");
+    let (_, rest) = html
+        .split_once(&opening)
+        .unwrap_or_else(|| panic!("no rule for {selector}"));
+    rest.split_once('}').expect("an unclosed rule").0
+}
+
+/// WCAG 2 relative luminance of `white`, `#rgb` or `#rrggbb`.
+fn luminance(colour: &str) -> f64 {
+    let hex: String = match colour.strip_prefix('#') {
+        Some(short) if short.len() == 3 => short.chars().flat_map(|c| [c, c]).collect(),
+        Some(long) => long.to_string(),
+        None => {
+            assert_eq!(colour, "white", "an unknown colour name");
+            "ffffff".to_string()
+        }
+    };
+    [(0, 0.2126), (2, 0.7152), (4, 0.0722)]
+        .into_iter()
+        .map(|(start, weight)| {
+            let byte = u8::from_str_radix(&hex[start..start + 2], 16).expect("a hex pair");
+            let channel = f64::from(byte) / 255.0;
+            let linear = if channel <= 0.04045 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            };
+            weight * linear
+        })
+        .sum()
+}
+
+#[test]
+fn every_coloured_text_rule_reaches_the_wcag_aa_contrast() {
+    // Each coloured text rule of the report: The selector setting the colour, the
+    // colour, the selector setting what lies behind it and that background.
+    const TEXT_COLOURS: [(&str, &str, &str, &str); 20] = [
+        ("body", "#333", "body", "#f5f5f5"),
+        ("body", "#333", "table", "white"),
+        ("h1", "#2c3e50", "body", "#f5f5f5"),
+        ("h2", "#34495e", "body", "#f5f5f5"),
+        ("h2", "#34495e", ".summary", "white"),
+        (".subtitle", "#5d6d7e", "body", "#f5f5f5"),
+        (".generated", "#5f6a6b", "body", "#f5f5f5"),
+        (".score", "#1e8449", ".summary", "white"),
+        (".stats .pass", "#155724", ".stats .pass", "#d4edda"),
+        (".stats .fail", "#721c24", ".stats .fail", "#f8d7da"),
+        (".stats .na", "#383d41", ".stats .na", "#e2e3e5"),
+        (".scope-note", "#5d6d7e", ".summary", "white"),
+        ("th", "white", "th", "#2471a3"),
+        ("td.pass", "#155724", "tr:hover", "#f8f9fa"),
+        ("td.fail", "#721c24", "tr:hover", "#f8f9fa"),
+        ("td.na", "#383d41", "tr:hover", "#f8f9fa"),
+        ("td.manual", "#856404", "tr:hover", "#f8f9fa"),
+        ("tr.finding td", "#856404", "tr.finding td", "#fff3cd"),
+        ("tr.exception td", "#2c3e50", "tr.exception td", "#e8eef6"),
+        ("footer", "#5f6a6b", "body", "#f5f5f5"),
+    ];
+
+    let output = HtmlFormatter::new().format(&report_with_one_exclusion());
+
+    for (selector, foreground, behind, background) in TEXT_COLOURS {
+        let text_rule = css_rule(&output, selector);
+        assert!(
+            text_rule.contains(&format!(" color: {foreground};")),
+            "{selector} no longer sets {foreground}: {text_rule}"
+        );
+        let back_rule = css_rule(&output, behind);
+        assert!(
+            back_rule.contains(&format!("background: {background};")),
+            "{behind} no longer sets {background}: {back_rule}"
+        );
+
+        let (a, b) = (luminance(foreground), luminance(background));
+        let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(
+            ratio >= 4.5,
+            "{selector}: {foreground} on {background} is {ratio:.2}"
+        );
+    }
 }

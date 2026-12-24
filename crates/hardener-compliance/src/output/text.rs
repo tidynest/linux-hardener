@@ -2,7 +2,7 @@
 //!
 //! Produces human-readable compliance reports for terminal output.
 
-use crate::output::{ReportFormatter, exclusion_note, report_title};
+use crate::output::{ReportFormatter, exclusion_note, report_title, source_suffix};
 use crate::report::ComplianceReport;
 use hardener_common::types::ControlStatus;
 use hardener_types::time;
@@ -75,9 +75,10 @@ impl ReportFormatter for TextFormatter {
                 // still listed so the pass is not mistaken for a clean one.
                 for finding in &control.control_findings {
                     output.push_str(&format!(
-                        "        → {}: {}\n",
+                        "        → {}: {}{}\n",
                         finding.evidence_label(),
-                        finding.finding_title
+                        finding.finding_title,
+                        source_suffix(finding.finding_state_source)
                     ));
                 }
             }

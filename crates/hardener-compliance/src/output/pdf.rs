@@ -2,11 +2,12 @@
 //!
 //! Produces PDF compliance reports using the krilla library.
 
-use super::{exclusion_note, group_controls_by_section, report_title};
+use super::{exclusion_note, group_controls_by_section, report_title, source_suffix};
 use crate::output::ReportFormatter;
 use crate::report::ComplianceReport;
 use hardener_common::text::truncate_string;
 use hardener_common::types::ControlStatus;
+use hardener_types::Finding;
 use hardener_types::time;
 use krilla::geom::{PathBuilder, Point};
 use krilla::num::NormalizedF32;
@@ -47,6 +48,11 @@ const LINE_HEIGHT: f32 = 1.4;
 /// Deliberately conservative: krilla gives no measured advance here, and a
 /// short line is a cosmetic flaw where an over-long one runs off the page.
 const WRAP_CHARS: usize = 100;
+
+/// Characters that fit an evidence line, which starts 120 points into the
+/// content width: [`WRAP_CHARS`] scaled to what is left.
+const EVIDENCE_CHARS: usize =
+    (WRAP_CHARS as f32 * (CONTENT_WIDTH - 120.0) / CONTENT_WIDTH) as usize;
 
 /// Colours (RGB).
 fn colour_black() -> color::rgb::Color {
@@ -334,8 +340,13 @@ fn draw_report(
         // Controls in this section
         for control in controls {
             // Check if we need a new page
-            let control_height = BODY_SIZE * LINE_HEIGHT * 2.0
-                + control.control_findings.len() as f32 * BODY_SIZE * LINE_HEIGHT;
+            let evidence_count: usize = control
+                .control_findings
+                .iter()
+                .map(|finding| evidence_lines(finding).len())
+                .sum();
+            let control_height =
+                BODY_SIZE * LINE_HEIGHT * 2.0 + evidence_count as f32 * BODY_SIZE * LINE_HEIGHT;
 
             if y.needs_new_page(control_height) {
                 surface.finish();
@@ -668,23 +679,35 @@ fn draw_control(
                 rule: FillRule::default(),
             }));
 
-            let finding_text = format!(
-                " -> [{}] {}",
-                finding.evidence_label(),
-                truncate_string(&finding.finding_title, 60)
-            );
+            for line in evidence_lines(finding) {
+                surface.draw_text(
+                    Point::from_xy(MARGIN_LEFT + 120.0, y.y() + SMALL_SIZE),
+                    font_bold.clone(),
+                    SMALL_SIZE,
+                    &line,
+                    false,
+                    TextDirection::LeftToRight,
+                );
 
-            surface.draw_text(
-                Point::from_xy(MARGIN_LEFT + 120.0, y.y() + SMALL_SIZE),
-                font_bold.clone(),
-                SMALL_SIZE,
-                &finding_text,
-                false,
-                TextDirection::LeftToRight,
-            );
-
-            y.advance(BODY_SIZE * LINE_HEIGHT);
+                y.advance(BODY_SIZE * LINE_HEIGHT);
+            }
         }
+    }
+}
+
+/// The lines one finding takes under its control: The evidence, then the state
+/// label, which drops to a line of its own when the two would run off the page.
+fn evidence_lines(finding: &Finding) -> Vec<String> {
+    let line = format!(
+        " -> [{}] {}",
+        finding.evidence_label(),
+        truncate_string(&finding.finding_title, 60)
+    );
+    let suffix = source_suffix(finding.finding_state_source);
+    if suffix.is_empty() || line.chars().count() + suffix.len() <= EVIDENCE_CHARS {
+        vec![line + &suffix]
+    } else {
+        vec![line, format!("   {suffix}")]
     }
 }
 
