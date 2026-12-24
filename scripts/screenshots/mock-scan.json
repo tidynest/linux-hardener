@@ -18,7 +18,8 @@
           "Run 'sudo sysctl -p' to apply changes"
         ],
         "finding_compliance": [],
-        "finding_policy_exception": null
+        "finding_policy_exception": null,
+        "finding_state_source": "Running"
       },
       {
         "finding_id": "kernel-002",
@@ -34,7 +35,8 @@
           "Set kernel.kptr_restrict = 2"
         ],
         "finding_compliance": [],
-        "finding_policy_exception": null
+        "finding_policy_exception": null,
+        "finding_state_source": "Running"
       }
     ],
     "scan_unchecked": [],
@@ -61,7 +63,8 @@
           "Restart SSH service: sudo systemctl restart sshd"
         ],
         "finding_compliance": [],
-        "finding_policy_exception": null
+        "finding_policy_exception": null,
+        "finding_state_source": "Saved"
       }
     ],
     "scan_unchecked": [],
@@ -87,7 +90,8 @@
           "Configure default deny: sudo ufw default deny incoming"
         ],
         "finding_compliance": [],
-        "finding_policy_exception": null
+        "finding_policy_exception": null,
+        "finding_state_source": "Running"
       }
     ],
     "scan_unchecked": [],
