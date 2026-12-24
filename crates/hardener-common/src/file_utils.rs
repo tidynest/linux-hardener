@@ -750,7 +750,7 @@ fn lines_with_directive(
     // `MACs ...umac-128-etm@openssh.comMaxAuthTries` and sshd refused to start.
     //
     // The callers concatenate rather than `join`, because every line already
-    // carries the terminator it arrived with or was given: a join would add a
+    // carries the terminator it arrived with or was given: A join would add a
     // second newline after each one. A blank line at the end of the input
     // survives as a bare `\n` chunk, so `"a\n\n"` round-trips unchanged.
     // Only one terminator can be missing here - a final line

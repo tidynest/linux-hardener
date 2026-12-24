@@ -5545,7 +5545,7 @@ async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
 }
 
 /// shadow reads the ageing keys into a C `int` and rejects a larger number, so
-/// each of these leaves its default in force: no minimum age and no warning.
+/// each of these leaves its default in force: No minimum age and no warning.
 #[tokio::test]
 async fn an_ageing_value_too_large_for_shadow_is_not_a_pass() {
     const LOGIN_DEFS: &str = "/etc/login.defs";
