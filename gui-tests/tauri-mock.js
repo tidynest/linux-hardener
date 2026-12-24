@@ -368,6 +368,19 @@
     },
   ];
 
+  // The same results as a fleet host reports them, except that kernel-002
+  // names no source. That is what a row looks like when its producer did not
+  // say, and every finding above does, so without it a test could not tell a
+  // label drawn from the data from one drawn on every row.
+  const FLEET_SCAN_RESULTS = SCAN_RESULTS.map((entry) => ({
+    ...entry,
+    scan_findings: entry.scan_findings.map((finding) =>
+      finding.finding_id === 'kernel-002'
+        ? { ...finding, finding_state_source: 'Unknown' }
+        : finding
+    ),
+  }));
+
   // Serves every scan command; `skip_marker` swaps PAM's scanned entry for
   // its marker, leaving the other five untouched.
   const scanResults = skipMarker
@@ -1211,7 +1224,7 @@
         return targets.map((name) =>
           name === 'db-01'
             ? { host_name: name, status: { Failed: 'SSH connection refused on port 2222' }, tallies: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }, scan_results: [], compliance: [], profile: 'generic' }
-            : { host_name: name, status: 'Ok', tallies: okTallies, scan_results: SCAN_RESULTS, compliance, profile: hostProfile(name) }
+            : { host_name: name, status: 'Ok', tallies: okTallies, scan_results: FLEET_SCAN_RESULTS, compliance, profile: hostProfile(name) }
         );
       }
 

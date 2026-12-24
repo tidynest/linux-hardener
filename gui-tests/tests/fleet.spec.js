@@ -1,5 +1,5 @@
 // =============================================================================
-// FLEET SCAN TESTS (T-FLEET-01..11) - Linux Hardener GUI Tests
+// FLEET SCAN TESTS (T-FLEET-01..12) - Linux Hardener GUI Tests
 // =============================================================================
 // Read-only multi-host scan: host selection, per-host results, expandable rows,
 // and the failed-host path.
@@ -227,6 +227,28 @@ test.describe('Fleet Scan', () => {
     // missing table.
     await expect(page.locator('.host-panel .host-compliance-table tbody tr')).toHaveCount(2);
     await expect(badges).toHaveCount(0);
+  });
+
+  // T-FLEET-12: A finding in the host panel names the state its check read
+  //
+  // The fleet fixture gives ssh-001 the source 'Saved' and kernel-002 none.
+  // The unlabelled row is counted before its label is, so the absence is a
+  // label not drawn rather than a row not drawn.
+  test('T-FLEET-12: a host finding names the state its check read', async ({ page }) => {
+    await selectHost(page, 'web-01').check();
+    await scanButton(page).click();
+    await expect(unscanned(page)).toHaveCount(1);
+    await expandHost(page, 'web-01').click();
+
+    const row = (title) =>
+      page.locator('.host-finding-row', { has: page.getByText(title, { exact: true }) });
+
+    await expect(row('Root login via SSH enabled').locator('.finding-source'))
+      .toHaveText('saved config');
+
+    const unlabelled = row('Kernel pointers exposed');
+    await expect(unlabelled).toHaveCount(1);
+    await expect(unlabelled.locator('.finding-source')).toHaveCount(0);
   });
 
   // T-FLEET-09: The armed state is reversible, and reverting it deletes nothing
