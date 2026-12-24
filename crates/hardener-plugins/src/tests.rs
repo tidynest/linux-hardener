@@ -49,6 +49,22 @@ fn test_macro_generates_plugin() {
     assert_eq!(deps.len(), 0);
 }
 
+/// Many callers apply with no checkpoint manager, so its absence must stay a
+/// `None` from both helpers and never become an error.
+#[tokio::test]
+async fn without_a_checkpoint_manager_no_checkpoint_is_reported() {
+    let ctx = hardener_core::Context::with_executor(std::sync::Arc::new(
+        hardener_common::executor::MockExecutor::new(),
+    ));
+
+    let full = crate::create_checkpoint_for_apply(&ctx, "test-pre-apply", &[]).await;
+    assert!(matches!(full, Ok(None)));
+
+    let metadata =
+        crate::create_checkpoint_metadata_only_for_apply(&ctx, "test-pre-apply", &[]).await;
+    assert!(matches!(metadata, Ok(None)));
+}
+
 /// `coverage_for` returning `None` for a real plugin would silently strip
 /// that plugin's controls from the failure path, handing them back the Pass
 /// this table exists to prevent. A new plugin must therefore appear here,
