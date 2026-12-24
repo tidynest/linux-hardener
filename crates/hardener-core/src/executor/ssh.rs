@@ -531,9 +531,13 @@ const ABSENT_REASONS: [&str; 4] = [
     ": Not a directory (os error 20)",
 ];
 
-/// The exit code of a `stat` that ran and could not reach its path. The dynamic
-/// loader exits 127 when it cannot start a program, and the shell exits 126 or
-/// 127 when it finds none to start.
+/// The exit code of a `stat` that ran and could not reach its path. The shell
+/// exits 126 or 127 when it finds no program to start, and the dynamic loader
+/// exits 127 when a library is missing.
+///
+/// The code is no proof on its own: The loader exits 1 as well, when a library
+/// is there and lacks a symbol version the program needs. A half finished glibc
+/// upgrade leaves a host like that, and only the text tells the two apart.
 const STAT_FAILED: i32 = 1;
 
 /// Classifies the output of [`path_exists_probe_command`].
@@ -541,9 +545,9 @@ const STAT_FAILED: i32 = 1;
 /// Presence is `E` alone on stdout. Absence needs all of these at once:
 ///
 /// - Nothing on stdout.
-/// - Exit code [`STAT_FAILED`], which a `stat` that never started cannot give.
-///   It also rules out a complaint left on stderr by a login script when the
-///   probe itself was killed.
+/// - Exit code [`STAT_FAILED`]. It rules out most programs that never started,
+///   and a complaint left on stderr by a login script when the probe itself was
+///   killed. It adds to the check of the text and cannot replace it.
 /// - A last stderr line that starts with one of [`PATH_COMPLAINTS`] and ends in
 ///   one of [`ABSENT_REASONS`]. Lines before it are ignored, because the loader
 ///   warns there about a missing preload library and then runs `stat` normally.
@@ -603,9 +607,10 @@ fn unusable_answer(output: &CommandOutput) -> anyhow::Error {
 /// [`parse_stat_fields`] matches neither `regular` nor `directory`: a file
 /// reports as not a file, checkpoint capture skips it, and a directory takes
 /// the wrong type bit. Measured: `LC_ALL=sv_SE.utf8 stat -c '%F' /etc/passwd`
-/// prints `normal fil` and the same command on `/etc` prints `katalog`. Only
-/// the two `stat` calls need the pin; every other remote probe parses paths,
-/// numbers or exit codes.
+/// prints `normal fil` and the same command on `/etc` prints `katalog`. The
+/// two `stat` calls and the `find` in [`listing_command`] need the pin, because
+/// their messages are matched in English; every other remote probe parses
+/// paths, numbers or exit codes.
 /// `LocalExecutor` reads `std::fs::Metadata` and carries no locale at all, so
 /// pinning here is also what keeps the two executors answering alike.
 fn metadata_probe_command(path: &Path) -> String {

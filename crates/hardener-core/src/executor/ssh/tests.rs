@@ -263,6 +263,12 @@ const STAT_ABSENT: &str = "stat: cannot statx '/etc/gone': No such file or direc
 const STAT_CANNOT_START: &str = "stat: error while loading shared libraries: libq.so.6: \
     cannot open shared object file: No such file or directory\n";
 
+/// What the dynamic loader prints, for any path, when `stat` needs a symbol
+/// version that the host's library lacks. It exits 1, as `stat` does for a path
+/// it cannot reach. Copied from a real run of a `stat` edited to name one.
+const STAT_VERSION_MISSING: &str = "stat: /usr/lib/libc.so.6: version `GLIBC_9.99' not found \
+    (required by stat)\n";
+
 /// What the dynamic loader prints before every program when a preload library is
 /// gone. The program then runs normally. Copied from a real run.
 const PRELOAD_WARNING: &str = "ERROR: ld.so: object '/nonexistent/libgone.so' from LD_PRELOAD \
@@ -370,6 +376,7 @@ fn path_exists_probe_never_reads_an_unanswered_question_as_absence() {
     for (stdout, stderr) in [
         ("", STAT_DENIED),
         ("", STAT_CANNOT_START),
+        ("", STAT_VERSION_MISSING),
         ("", preloaded.as_str()),
         ("", overtaken.as_str()),
         ("", PRELOAD_WARNING),
@@ -400,13 +407,13 @@ fn path_exists_probe_never_reads_an_unanswered_question_as_absence() {
 
 /// The right words with the wrong exit code are not an answer from the probe.
 /// A login script can leave such a complaint on stderr before the probe is
-/// killed, and a program that never started exits 127 whatever it printed.
+/// killed, and a program that never started mostly exits 126 or 127.
 #[test]
 fn neither_probe_confirms_absence_unless_stat_itself_exited_with_failure() {
     for exit_code in [-1, 0, 126, 127, 137, 255] {
         let output = host_said("", STAT_ABSENT, exit_code);
-        parse_path_exists_probe(&output).expect_err("only exit code 1 is a stat that ran");
-        parse_metadata_probe(&output).expect_err("only exit code 1 is a stat that ran");
+        parse_path_exists_probe(&output).expect_err("absence needs exit code 1");
+        parse_metadata_probe(&output).expect_err("absence needs exit code 1");
     }
 }
 
