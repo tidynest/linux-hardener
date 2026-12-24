@@ -603,6 +603,36 @@ fn classify_skipped_when_no_changes_at_all() {
     assert_eq!(classify_apply_result(&result), ApplyOutcome::Skipped);
 }
 
+/// A refused apply has no change to show, so only its flag says it failed. It
+/// used to read as "Skipped", also beside an area that was hardened.
+#[test]
+fn a_refused_apply_reads_as_failed_alone_and_beside_a_success() {
+    let refused = ApplyResult {
+        apply_success: false,
+        apply_error: Some("Apply refused".to_string()),
+        ..apply_result_for("permissions-hardening", vec![])
+    };
+    let hardened = apply_result_for(
+        "kernel-hardening",
+        vec![change(ChangeType::KernelParameter, true)],
+    );
+    assert_eq!(classify_apply_result(&refused), ApplyOutcome::Failed);
+
+    let all_refused = [refused.clone()];
+    assert!(!apply_fully_successful(&all_refused));
+    assert_eq!(
+        partial_summary_sentence(&all_refused),
+        "0 of 0 settings applied. Permissions failed."
+    );
+
+    let partly_refused = [hardened, refused];
+    assert!(!apply_fully_successful(&partly_refused));
+    assert_eq!(
+        partial_summary_sentence(&partly_refused),
+        "1 of 1 settings applied. Permissions failed."
+    );
+}
+
 #[test]
 fn classify_manual_step_when_only_a_manual_failure() {
     let result = apply_result(vec![manual_step_change()]);
@@ -1195,6 +1225,25 @@ fn apply_cells_applied_with_failures() {
             ("3 applied".to_string(), "score-good"),
             ("2 failed".to_string(), "score-critical"),
         ]
+    );
+}
+
+#[test]
+fn apply_cells_say_which_plugin_was_refused_and_why() {
+    let v = fleet_apply_cells(&apply_out(ApplyStatus::Applied {
+        ok: 0,
+        failed: 1,
+        plugins: vec![PluginOutcome {
+            plugin: PluginId::new("permissions-hardening"),
+            success: false,
+            applied: 0,
+            failed: 0,
+            error: Some("Apply refused".to_string()),
+        }],
+    }));
+    assert_eq!(
+        v.error.as_deref(),
+        Some("permissions-hardening: Apply refused")
     );
 }
 

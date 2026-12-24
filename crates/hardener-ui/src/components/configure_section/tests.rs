@@ -121,6 +121,19 @@ fn failure_detail_falls_back_to_description_when_error_is_empty() {
 }
 
 #[test]
+fn failure_detail_of_a_refused_apply_is_the_refusal() {
+    let refused = ApplyResult {
+        apply_success: false,
+        apply_error: Some("Apply refused, nothing was changed".to_string()),
+        ..a_result(vec![])
+    };
+    assert_eq!(
+        failure_detail(&refused),
+        "Apply refused, nothing was changed"
+    );
+}
+
+#[test]
 fn failure_detail_skips_a_manual_action_to_find_the_genuine_failure() {
     let result = a_result(vec![
         Change {

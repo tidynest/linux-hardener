@@ -8,7 +8,7 @@ use crate::types::{
     ValidationReport, WrittenException,
 };
 use hardener_types::remote::RemoteHostProfile;
-use hardener_types::{ApplyStatus, LoginCheck, RollbackStatus, UncheckedTally};
+use hardener_types::{ApplyStatus, LoginCheck, PluginOutcome, RollbackStatus, UncheckedTally};
 
 /// One plugin's dry-run preview decision after cross-checking the estimate
 /// against the latest persisted scan.
@@ -275,8 +275,9 @@ pub enum ApplyOutcome {
     /// At least one real change applied; nothing failed.
     Applied,
     /// At least one change failed for a reason OTHER than a known manual
-    /// marker - a genuine failure. Always wins over `ManualStep` (see
-    /// `classify_apply_result`'s precedence).
+    /// marker - a genuine failure - or the area failed with no failed change
+    /// to show for it, as a refused apply does. Always wins over `ManualStep`
+    /// (see `classify_apply_result`'s precedence).
     Failed,
     /// Every failed change matches a known manual-action marker, and none
     /// is a genuine failure.
@@ -294,8 +295,10 @@ pub enum ApplyOutcome {
 /// Precedence:
 /// 1. any failed change that is NOT a manual action -> `Failed`
 /// 2. else any failed change that IS a manual action -> `ManualStep`
-/// 3. else `applied_change_count() > 0` -> `Applied`
-/// 4. else -> `Skipped`
+/// 3. else the area itself reports failure, as a refused apply does with no
+///    change at all -> `Failed`
+/// 4. else `applied_change_count() > 0` -> `Applied`
+/// 5. else -> `Skipped`
 pub fn classify_apply_result(result: &ApplyResult) -> ApplyOutcome {
     let mut has_genuine_failure = false;
     let mut has_manual_step = false;
@@ -316,6 +319,8 @@ pub fn classify_apply_result(result: &ApplyResult) -> ApplyOutcome {
         ApplyOutcome::Failed
     } else if has_manual_step {
         ApplyOutcome::ManualStep
+    } else if !result.apply_success {
+        ApplyOutcome::Failed
     } else if result.applied_change_count() > 0 {
         ApplyOutcome::Applied
     } else {
@@ -1138,7 +1143,11 @@ fn apply_status_cells(o: &FleetApplyOutcome) -> OutcomeView {
                 note: None,
             }
         }
-        ApplyStatus::Applied { ok, failed, .. } => {
+        ApplyStatus::Applied {
+            ok,
+            failed,
+            plugins,
+        } => {
             let mut cells = Vec::new();
             if *ok > 0 {
                 cells.push((format!("{ok} applied"), "score-good"));
@@ -1154,10 +1163,12 @@ fn apply_status_cells(o: &FleetApplyOutcome) -> OutcomeView {
             } else {
                 OutcomeGlyph::Ok
             };
+            // Empty for an older CLI, whose payload has counts and no rows.
+            let reasons = PluginOutcome::join_failures(plugins);
             OutcomeView {
                 glyph,
                 cells,
-                error: None,
+                error: (!reasons.is_empty()).then_some(reasons),
                 note: None,
             }
         }

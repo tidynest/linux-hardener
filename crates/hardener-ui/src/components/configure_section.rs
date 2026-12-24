@@ -161,7 +161,8 @@ fn total_estimated_changes(decisions: &[PreviewDecision]) -> usize {
 /// preferring its `change_error` and falling back to `change_description`
 /// if the error text is empty. Mirroring the classifier's own "genuine
 /// failure" filter keeps the row's revealed text pinned to whichever
-/// change actually put it in the Failed bucket.
+/// change actually put it in the Failed bucket. An area that failed with no
+/// such change, as a refused apply does, shows its own `apply_error`.
 fn failure_detail(result: &ApplyResult) -> String {
     result
         .apply_changes
@@ -175,6 +176,7 @@ fn failure_detail(result: &ApplyResult) -> String {
                 .filter(|e| !e.is_empty())
                 .unwrap_or_else(|| c.change_description.clone())
         })
+        .or_else(|| result.apply_error.clone())
         .unwrap_or_default()
 }
 
