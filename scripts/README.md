@@ -827,7 +827,7 @@ sudo ./scripts/containers/create-container.sh arch
 **Purpose**: Proves on real sshd, on every distribution in `DISTRO_ORDER`, that
 an apply over SSH notices a login it broke (#238). Each distribution's container
 is recreated and booted with the SSH fixture, then three cases run with the host
-build of `hardener`:
+build of `hardener`, and two more on arch:
 
 - **negative**: a `DenyUsers root` drop-in is written but not loaded, so the
   baseline login works and the apply's own sshd restart loads it. The apply must
@@ -842,6 +842,22 @@ build of `hardener`:
   after the apply reads the same whether or not the retry happened.
 - **positive**: `apply --plugin ssh --plugin firewall` exits 0 and reports a
   login that works.
+- **key-step** (arch only): A `Match User root` block asks for the key and then
+  the account password, with `PermitRootLogin yes` so root may answer. The apply
+  runs through an ssh master that answered the prompt from a script. It must
+  exit 0 and warn that only the key step was checked. The case also reads
+  `sshd -T` afterwards: Keyboard-interactive has to be off for `testuser` and
+  still on for root, since the plugin holds only the global value at `no`.
+- **root-step** (arch only): The same block with `PermitRootLogin
+  prohibit-password`, under which sshd refuses root the password step. It is
+  written but not loaded, as in the negative case. The apply must exit non-zero
+  and give that refusal as the reason.
+
+The last two log in as root because an SSH apply needs a root session. Only file
+writes go through `sudo`, so the plugin's backup copy into `/etc/ssh` and its
+sshd restart would both fail as `testuser`. Root's password is generated for the
+run, never printed, and the script holding it is removed on exit. These two
+cases have not been run yet.
 
 Between cases `/etc/ssh` is restored from a snapshot taken after setup, so the
 next apply has real work: an apply that changes nothing makes no after-check.
@@ -850,8 +866,7 @@ well as its drop-in. The fixture's `MaxAuthTries 10` is removed at setup: it
 sorts before the plugin's drop-in, so the plugin reported that change as failed
 and every apply exited 1. Each restart the suite makes runs `systemctl
 reset-failed` first: a quick apply restarts sshd often enough to hit systemd's
-start limit (5 in 10 s), after which sshd will not start at all. The
-key-then-password case is not built yet.
+start limit (5 in 10 s), after which sshd will not start at all.
 
 **Usage**:
 ```bash

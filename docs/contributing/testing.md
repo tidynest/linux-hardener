@@ -1764,8 +1764,10 @@ own `rollback-booted` row. `--only` takes one of `polkit`, `cross-distro`,
 
 Every suite that runs in a container destroys and rebuilds every container in
 `DISTRO_ORDER` first, and the rollback suite rebuilds the arch container, so a
-`--only` run is as trustworthy as a full one. Expect several hours, most of it
-creating containers, and a working network throughout.
+`--only` run is as trustworthy as a full one. Expect about an hour and a half on
+a warm cache, measured 2026-12-20 at v1.11.1 on seven distributions. A cold run
+has not been timed. Most of the time goes on creating containers, and the run
+needs a working network throughout.
 
 `--dry-run` runs every read-only pre-flight check, prints the plan and touches
 no container. One of those checks refuses a `crates/hardener-ui/dist/` older
