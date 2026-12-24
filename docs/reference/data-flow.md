@@ -1010,7 +1010,7 @@ Every path is shell-escaped before interpolation (`shell_escape` in
 | `write_file(path, content)` | `sudo tee {path} > /dev/null` fed by a quoted heredoc (`tee_command`) |
 | `path_exists(path)` | `LC_ALL=C stat -L -c E {path}` (`path_exists_probe_command`) |
 | `file_metadata(path)` | `LC_ALL=C stat -c '%F %a %s %u %g' {path} 2>/dev/null \|\| true; ` and then the `path_exists` command (`metadata_probe_command`) |
-| `read_dir(path)` | `LC_ALL=C find -H {path} -mindepth 1 -maxdepth 1` (`listing_command`). `-H` follows a path that is itself a symbolic link, as the local executor does. A missing directory lists as empty, and any other failure is an error |
+| `read_dir(path)` | `LC_ALL=C find -H {path} -mindepth 1 -maxdepth 1` (`listing_command`). `-H` follows a path that is itself a symbolic link, as the local executor does. A directory lists as empty when it is missing, which takes exit code 1 and a complaint from `find` that names the path. Any other failure is an error, also when `find` cannot load its libraries |
 | `execute_command(prog, args)` | Direct SSH command execution |
 | `read_link(path)` | `readlink -n -- {path}` (trait default, not SSH-specific) |
 | `link_target_as_writer(path)` | `sh -c <probe> _ {path} "sudo -n"`, with the path and the elevation both passed as positional arguments. The probe runs its whole body inside one `sudo -n sh -c` invocation, so it answers at the privilege `write_file` writes at (trait default; a local executor passes an empty elevation instead) |

@@ -112,8 +112,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error, and a checkpoint refuses to record such a path as missing. A remote
   apply without root may therefore stop where it used to go on. A warning from
   the host's dynamic loader no longer gets in the way of the answer.
-- **Over SSH, a directory that cannot be listed is unreadable, not empty.** A
-  directory given as a symbolic link now lists its files.
+- **Over SSH, a directory that cannot be listed is unreadable, not empty.** That
+  includes a host whose `find` cannot load its libraries, which reports them in
+  the words of a missing directory. A directory given as a symbolic link now
+  lists its files.
 - **A MAC mode that cannot be read is no longer a pass.** The scan lists it as
   unchecked and gives the reason.
 - **A host with AppArmor enabled and no policy loaded gets the High finding

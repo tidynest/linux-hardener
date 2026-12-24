@@ -56,13 +56,23 @@ fn listing_command(path: &Path) -> String {
     format!("LC_ALL=C find -H {escaped} -mindepth 1 -maxdepth 1")
 }
 
+/// How `find` starts a complaint about a path it was asked for: GNU quotes the
+/// path and BusyBox does not. Every path listed here is absolute, so the slash
+/// tells a path from a loader message such as `find: error while loading shared
+/// libraries`. [`PATH_COMPLAINTS`] draws the same line for `stat`.
+const LISTING_COMPLAINTS: [&str; 2] = ["find: '/", "find: /"];
+
 /// Reads what [`listing_command`] answered.
 ///
 /// A missing directory lists as empty, which the executor contract promises.
 /// Every other failure is an `Err`, as it is in `LocalExecutor`, because an
 /// empty listing tells the caller there is nothing in the directory. Only lines
 /// from `find` itself count as its answer: A login shell may add a warning of
-/// its own to stderr. Pure (no I/O) so it is testable without a connection.
+/// its own to stderr. Each of those lines has to start with one of
+/// [`LISTING_COMPLAINTS`] and the exit code has to be 1, because the dynamic
+/// loader reports a missing library in the name of `find` and in the same words
+/// as a missing directory, usually with exit code 127. Pure (no I/O) so it is
+/// testable without a connection.
 fn parse_listing(path: &Path, output: &CommandOutput) -> Result<Vec<PathBuf>> {
     // Config directory entries never contain newlines.
     // ponytail: newline-in-filename unsupported.
@@ -81,8 +91,14 @@ fn parse_listing(path: &Path, output: &CommandOutput) -> Result<Vec<PathBuf>> {
         .lines()
         .filter(|line| line.starts_with("find: "))
         .peekable();
-    let missing = messages.peek().is_some()
-        && messages.all(|line| line.ends_with(": No such file or directory"));
+    let missing = output.exit_code == 1
+        && messages.peek().is_some()
+        && messages.all(|line| {
+            LISTING_COMPLAINTS
+                .iter()
+                .any(|start| line.starts_with(start))
+                && line.ends_with(": No such file or directory")
+        });
     if missing && entries.is_empty() {
         return Ok(entries);
     }

@@ -166,6 +166,11 @@ fn a_listing_that_failed_is_an_error_and_a_missing_directory_is_empty() {
     assert!(error.to_string().contains("Not a directory"), "{error}");
 }
 
+/// What the dynamic loader prints, for any directory, when `find` lacks a
+/// library. It ends in the words `find` uses for a missing directory.
+const FIND_CANNOT_START: &str = "find: error while loading shared libraries: libselinux.so.1: \
+    cannot open shared object file: No such file or directory\n";
+
 /// Each of these failures once read as the whole content of the directory. The
 /// first is the one an unprivileged login meets, and its reason has to survive
 /// for a scan to offer root.
@@ -198,6 +203,16 @@ fn a_listing_reads_as_empty_only_when_find_says_the_directory_is_missing() {
             "find: '/etc/audit/rules.d': Input/output error\n",
             1,
         ),
+        // `find` never started. The loader exits 127 here, and the second row
+        // leaves the text alone to settle it.
+        ("", FIND_CANNOT_START, 127),
+        ("", FIND_CANNOT_START, 1),
+        // The code settles this one: `find` exits 1 for a missing directory.
+        (
+            "",
+            "find: '/etc/audit/rules.d': No such file or directory\n",
+            127,
+        ),
     ] {
         assert!(
             listing(stdout, stderr, exit_code).is_err(),
@@ -206,14 +221,20 @@ fn a_listing_reads_as_empty_only_when_find_says_the_directory_is_missing() {
     }
 
     // The control: A shell that warns about its locale first still leaves a
-    // host without the directory readable.
-    let missing = "bash: warning: setlocale: LC_ALL: cannot change locale (sv_SE.UTF-8)\n\
-                   find: '/etc/audit/rules.d': No such file or directory\n";
-    assert!(
-        listing("", missing, 1)
-            .expect("a missing directory is not an error")
-            .is_empty()
-    );
+    // host without the directory readable, and so does BusyBox, which does not
+    // quote the path.
+    for missing in [
+        "bash: warning: setlocale: LC_ALL: cannot change locale (sv_SE.UTF-8)\n\
+         find: '/etc/audit/rules.d': No such file or directory\n",
+        "find: /etc/audit/rules.d: No such file or directory\n",
+    ] {
+        assert!(
+            listing("", missing, 1)
+                .expect("a missing directory is not an error")
+                .is_empty(),
+            "{missing:?}"
+        );
+    }
 }
 
 #[test]
