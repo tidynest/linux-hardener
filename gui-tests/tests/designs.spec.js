@@ -11,7 +11,13 @@ const { test, expect } = require('@playwright/test');
 const { loadApp, runScan, selectTheme } = require('./helpers');
 
 // In the order Settings lists them. T-DESIGN-01 compares it with the page.
-const DESIGNS = ['star-fort', 'strip-board', 'front-panel', 'plain-letter', 'tempered-steel'];
+const DESIGNS = [
+  'star-fort',
+  'strip-board',
+  'front-panel',
+  'plain-letter',
+  'tempered-steel',
+];
 
 const ROUTES = ['/', '/analysis', '/hardening', '/fleet', '/fleet-apply', '/scheduler', '/settings'];
 

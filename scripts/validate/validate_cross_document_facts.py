@@ -126,8 +126,9 @@ def _literal_length(expr: str) -> int | None:
 def _array_length(src: str, name: str) -> int | None:
     """Entries in a top-level `const <name> = [...]`, or None if there is none.
 
-    Counts object OPENERS at the array's own indent, `^  {`, which is the one
-    structural marker these arrays share: `STATES` spreads each entry over many
+    Counts entry OPENERS at the array's own indent: `^  {` for an object, or a
+    quote for the plain strings of `DESIGNS`. That is the one structural marker
+    these arrays share: `STATES` spreads each entry over many
     lines and `THEMES` writes each on one. Counting a key instead was the first
     attempt and read `THEMES` as zero, because its `name:` sits inline rather
     than at four spaces.
@@ -143,7 +144,7 @@ def _array_length(src: str, name: str) -> int | None:
     )
     if not match:
         return None
-    return len(re.findall(r"^ {2}\{", match.group(1), re.MULTILINE))
+    return len(re.findall(r"^ {2}[{'\"]", match.group(1), re.MULTILINE))
 
 
 _FOR_HEAD = re.compile(r"\bfor\s*\(")
