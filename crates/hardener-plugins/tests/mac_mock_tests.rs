@@ -1274,6 +1274,132 @@ async fn mac_scan_reports_enforcement_unchecked_when_no_mac_system_exists() {
     );
 }
 
+/// A command that ran and exited 1 with `stderr`.
+fn exits_one(stderr: &str) -> CommandOutput {
+    CommandOutput {
+        stdout: String::new(),
+        stderr: stderr.to_string(),
+        exit_code: 1,
+    }
+}
+
+/// Asserts that a scan of `executor` found nothing and reported the
+/// enforcement mode as the one check it could not make, with `blocker` and a
+/// reason containing `reason`.
+///
+/// A MAC system that is present and whose mode nobody could read used to leave
+/// findings and unchecked checks both empty, so the report passed the
+/// enforcement controls on a probe that had failed.
+async fn assert_enforcement_mode_unchecked(
+    executor: MockExecutor,
+    blocker: UncheckedBlocker,
+    reason: &str,
+) {
+    let ctx = Context::with_executor(Arc::new(executor));
+    let result = MacHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(
+        result.scan_findings.is_empty(),
+        "a mode nobody read is not a violation: {:?}",
+        result.scan_findings
+    );
+    assert_eq!(
+        result.scan_unchecked.len(),
+        1,
+        "{:?}",
+        result.scan_unchecked
+    );
+    let entry = &result.scan_unchecked[0];
+    assert_eq!(entry.unchecked_check_id, "mac-enforcement-mode");
+    assert_eq!(entry.unchecked_blocker, blocker);
+    assert!(
+        entry.unchecked_reason.contains(reason),
+        "the operator needs the cause, got: {}",
+        entry.unchecked_reason
+    );
+    assert!(
+        entry.unchecked_compliance.iter().any(|m| {
+            m.compliance_framework == ComplianceFramework::CIS
+                && m.compliance_control_id == "1.6.1.4"
+        }),
+        "the entry must carry CIS 1.6.1.4, or that control passes on a failed probe"
+    );
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_missing_getenforce_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/fs/selinux")
+            .with_command_spawn_failure("getenforce"),
+        UncheckedBlocker::Environment,
+        "No such file or directory",
+    )
+    .await;
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_failing_getenforce_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/fs/selinux")
+            .with_command("getenforce", &[], exits_one("getenforce() failed")),
+        UncheckedBlocker::Unknown,
+        "getenforce exited 1: getenforce() failed",
+    )
+    .await;
+}
+
+/// The refusal wording decides the blocker, so an unprivileged operator is
+/// offered the re-run that would help.
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_refused_getenforce_is_blocked_by_privilege() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/fs/selinux")
+            .with_command("getenforce", &[], exits_one("Permission denied")),
+        UncheckedBlocker::Privilege,
+        "Permission denied",
+    )
+    .await;
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_missing_aa_status_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/kernel/security/apparmor")
+            .with_command_spawn_failure("aa-status"),
+        UncheckedBlocker::Environment,
+        "No such file or directory",
+    )
+    .await;
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn an_unrecognised_aa_status_failure_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/kernel/security/apparmor")
+            .with_command(
+                "aa-status",
+                &["--verbose"],
+                exits_one("apparmor filesystem is not mounted."),
+            ),
+        UncheckedBlocker::Unknown,
+        "aa-status exited 1: apparmor filesystem is not mounted.",
+    )
+    .await;
+}
+
 /// The enforcement entry is reported whether or not the operator has excused
 /// the missing MAC system, and that is deliberate.
 ///

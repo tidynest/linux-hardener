@@ -299,9 +299,11 @@ impl MacHardeningPlugin {
             })?;
 
         if !output.success() {
-            return Err(HardeningError::Plugin(
-                "getenforce command failed".to_string(),
-            ));
+            return Err(HardeningError::Plugin(format!(
+                "getenforce exited {}: {}",
+                output.exit_code,
+                output.stderr.trim()
+            )));
         }
 
         let mode = output.stdout.trim().to_string();
@@ -362,14 +364,20 @@ impl MacHardeningPlugin {
             .await
         {
             Ok(output) => output,
-            Err(_) => return ApparmorProbe::Unavailable,
+            Err(e) => {
+                return ApparmorProbe::Unavailable(format!("could not run aa-status: {e:#}"));
+            }
         };
 
         if !output.success() {
             return if hardener_common::error::message_indicates_permission_denied(&output.stderr) {
                 ApparmorProbe::PermissionDenied
             } else {
-                ApparmorProbe::Unavailable
+                ApparmorProbe::Unavailable(format!(
+                    "aa-status exited {}: {}",
+                    output.exit_code,
+                    output.stderr.trim()
+                ))
             };
         }
 
@@ -404,8 +412,39 @@ enum ApparmorProbe {
     /// unprivileged scan is never reported as "no AppArmor profiles".
     PermissionDenied,
     /// `aa-status` could not be executed, or failed for a reason other than
-    /// privilege (most commonly: AppArmor is not installed).
-    Unavailable,
+    /// privilege. Carries that reason, so the scan can report it.
+    Unavailable(String),
+}
+
+/// The entry for a scan that could not tell whether the host's MAC system is
+/// enforcing.
+///
+/// One constructor for every way of not knowing: No MAC system to ask, or one
+/// whose probe failed. `coverage()` declares the enforcement controls assessed,
+/// so an arm that raises no finding and leaves this out passes them on nothing.
+fn enforcement_mode_unchecked(reason: String, blocker: UncheckedBlocker) -> UncheckedCheck {
+    UncheckedCheck {
+        unchecked_check_id: "mac-enforcement-mode".to_string(),
+        unchecked_title: "MAC enforcement mode".to_string(),
+        unchecked_category: FindingCategory::Kernel,
+        unchecked_reason: reason,
+        unchecked_blocker: blocker,
+        unchecked_compliance: mac_enforcement_mappings(),
+    }
+}
+
+/// What stopped a mode probe that failed with `reason`.
+///
+/// A missing `program` is asked about rather than read out of the message,
+/// because a package that is not installed will not install itself for root.
+async fn probe_blocker(ctx: &Context, program: &str, reason: &str) -> UncheckedBlocker {
+    if hardener_common::error::message_indicates_permission_denied(reason) {
+        return crate::refusal_blocker(ctx).await;
+    }
+    match ctx.executor().command_exists(program).await {
+        Ok(false) => UncheckedBlocker::Environment,
+        _ => UncheckedBlocker::Unknown,
+    }
 }
 
 /// Returns compliance mappings for MAC findings.
@@ -749,6 +788,9 @@ impl HardeningPlugin for MacHardeningPlugin {
                     }
                     Err(e) => {
                         warn!("Failed to check SELinux mode: {}", e);
+                        let reason = e.to_string();
+                        let blocker = probe_blocker(ctx, "getenforce", &reason).await;
+                        unchecked.push(enforcement_mode_unchecked(reason, blocker));
                     }
                 }
             }
@@ -830,8 +872,10 @@ impl HardeningPlugin for MacHardeningPlugin {
                             ),
                         });
                     }
-                    ApparmorProbe::Unavailable => {
-                        warn!("Failed to check AppArmor status: aa-status unavailable");
+                    ApparmorProbe::Unavailable(reason) => {
+                        warn!("Failed to check AppArmor status: {}", reason);
+                        let blocker = probe_blocker(ctx, "aa-status", &reason).await;
+                        unchecked.push(enforcement_mode_unchecked(reason, blocker));
                     }
                 }
             }
@@ -888,19 +932,14 @@ impl HardeningPlugin for MacHardeningPlugin {
                 // passes them on the absence alone. CIS 1.6.1.4 therefore read
                 // Pass three lines below the 1.6.1.1 that failed for exactly
                 // the reason 1.6.1.4 could not be evaluated (#159).
-                unchecked.push(UncheckedCheck {
-                    unchecked_check_id: "mac-enforcement-mode".to_string(),
-                    unchecked_title: "MAC enforcement mode".to_string(),
-                    unchecked_category: FindingCategory::Kernel,
-                    unchecked_reason: "no MAC system is installed, so whether one is enforcing \
-                         cannot be determined"
+                unchecked.push(enforcement_mode_unchecked(
+                    "no MAC system is installed, so whether one is enforcing cannot be determined"
                         .to_string(),
                     // Not `Privilege`: a MAC system that is not installed stays
                     // not installed under sudo, so offering a privileged re-run
                     // would be a wrong remedy.
-                    unchecked_blocker: UncheckedBlocker::Environment,
-                    unchecked_compliance: mac_enforcement_mappings(),
-                });
+                    UncheckedBlocker::Environment,
+                ));
             }
         }
 
@@ -1140,7 +1179,7 @@ impl HardeningPlugin for MacHardeningPlugin {
                 if config.has_valid_exception("apparmor-enforce").is_none()
                     && matches!(
                         self.probe_apparmor(ctx).await,
-                        ApparmorProbe::Unavailable | ApparmorProbe::PermissionDenied
+                        ApparmorProbe::Unavailable(_) | ApparmorProbe::PermissionDenied
                     )
                 {
                     issues.push(ValidationIssue {
