@@ -860,11 +860,13 @@ refusal of a socket nobody opened runs. `batch` refuses the flag and the
 desktop does not offer it, so a fleet run reaches a second-factor host only
 through a `Match` exemption.
 
-**No test asserts the warning of an apply that has no checkpoint manager.** Such
-an apply goes ahead with nothing to roll back to, and since 2026-12-24 it logs a
-warning that says so. One unit test covers that no checkpoint is reported then.
-The workspace has nothing that captures log output, so the wording and the level
-are read from the source.
+**The refusal of an apply without a checkpoint has met only mocks.** Since
+2026-12-24 such an apply changes nothing. A unit test asks every plugin that
+writes, once with no checkpoint manager and once with a store that cannot save,
+and compares the host before and after. No real host with a full disk or a
+read-only `/var/lib/linux-hardener` has been tried. With the second factor
+asked for, the SSH plugin still stages its candidate files in `/tmp` ahead of
+the checkpoint, and removes them again.
 
 **The fresh login check after an SSH apply (#238) is proved live on seven
 containers, by a suite a person starts.** `scripts/test/login-check-suite.sh`
@@ -1554,7 +1556,8 @@ privileged command is still checked by eye.
 
 **The desktop changes of 2026-12-24 have not been checked by eye or by a
 container run.** Unit tests cover the decisions behind them, and browser cases
-against the mock are written for the filters on the compliance tab, the history
+against the mock are written for the filters on the compliance tab, the reports it
+opens with, the history
 that refreshes after a scan, the lockout between two scans and the focus handling
 in dialogs. That suite drives Chromium, and the desktop draws with WebKitGTK. The
 focus return has a known gap: Where the control that opened a dialog is replaced

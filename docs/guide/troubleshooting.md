@@ -232,9 +232,10 @@ The checks the second factor runs are in the
 
 ## Apply fails over SSH with "Failed to determine metadata"
 
-`hardener --ssh ... apply` prints something like `Failed to apply File
-Permissions Hardening: System error: Failed to determine metadata for
-/etc/passwd`, that plugin makes no changes, and the run still exits non-zero
+`hardener --ssh ... apply` prints `Failed to apply File Permissions Hardening:`,
+then that the apply was refused and nothing was changed, and ends in something
+like `Cause: System error: Failed to determine metadata for /etc/passwd`. That
+plugin makes no changes, and the run still exits non-zero
 even though other plugins in the same `apply --all` continue and may succeed.
 
 The cause is on the remote host, not the local one: before changing anything,

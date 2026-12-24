@@ -65,8 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Excepted Count`. `Finding Count` still counts live violations only.
 - **The compliance tab can be filtered.** Pressing a status count shows only
   the controls with that status. The framework chips now choose which generated
-  reports are on screen as well as what Generate and Export ask for, so the tab
-  opens on CIS alone.
+  reports are on screen as well as what Generate and Export ask for.
+- **The compliance tab opens with every report there is.** Every framework that
+  has a report starts selected, and Generate and Export ask for the same ones.
+  Without a report the tab still starts on CIS alone. Once you press a chip,
+  your own choice stays until you leave the page.
 - **Ctrl+6 opens Fleet Apply and Ctrl+7 opens Settings.**
 
 ### Changed
@@ -131,8 +134,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read.
 - **A failed sshd restart says what `systemctl` answered.** It used to report a
   missing service command, whatever had gone wrong.
-- **An apply with no checkpoint manager logs a warning** that names the
-  checkpoint it could not create. It went ahead without a word before.
+- **An apply that cannot save its checkpoint is refused and changes nothing.**
+  This holds for the command line, `--ssh`, `batch apply` and the desktop, which
+  runs the same command. An apply without a checkpoint manager went ahead before
+  with nothing to roll back to. The error says why, names the two directories to
+  check when the store does not open, and points to `--dry-run`, which needs no
+  checkpoint, as a scan does. The audit, kernel and PAM plugins used to create a
+  directory or prune old backups ahead of their checkpoint, and now do it after.
 - **The desktop refuses a webhook URL the daemon would skip**, such as one with
   a private address, both when saving and when testing.
 - **A fleet target you type in is refused when it is already a saved host.** The

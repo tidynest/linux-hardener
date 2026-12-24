@@ -35,7 +35,7 @@ on the #238 branch after 1.11.1, with `cargo test --workspace`. The nextest row
 follows from it by the identities below rather than from a nextest run.
 
 **The tree has grown since that run, and the merged tree of 2026-12-24 has not
-been run.** It declares 3029 tests, of which 47 are `#[ignore]`d. The two rows
+been run.** It declares 3034 tests, of which 47 are `#[ignore]`d. The two rows
 counted from the tree say so already. The rows a build produces still hold the
 2026-12-21 reading, so `validate_test_counts.py` fails until a run replaces them.
 The validator row below is that older reading too: There are still 30, and they
@@ -49,8 +49,8 @@ do not all pass while the counts wait for a run.
 | Doctests, which nextest does not run at all | `cargo test --doc --workspace` | 6 passed, 7 ignored |
 | Test binaries reporting a result | `cargo test --workspace` piped through `grep -c "^test result:"` | 67 |
 | Documentation and naming validators | `python3 scripts/validate/validate_all.py` | All 30 validations passed |
-| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 3029 |
-| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 3029 across 376 files |
+| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 3034 |
+| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 3034 across 377 files |
 
 Three of these rows are re-derived from the tree on every `validate_all.py` run
 by `scripts/validate/validate_test_counts.py`: the annotation count, the
@@ -71,7 +71,7 @@ ledger does not record.
 
 Two further reconciliations, because three of the rows above look like they
 disagree and do not. The annotation count and the assertion check's walk total
-are the same number, 3029, and they are meant to be: The check globs every `.rs`
+are the same number, 3034, and they are meant to be: The check globs every `.rs`
 file under `crates/*/src/` and `src-tauri/src/` rather than the file names unit
 tests are conventionally split out under, so every annotated test in the tree is
 one it reads. A walk total below the annotation count would mean tests were

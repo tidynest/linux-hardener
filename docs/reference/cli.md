@@ -257,7 +257,7 @@ Apply hardening changes to the system. Requires root or passwordless sudo on the
 target session (unless `--dry-run`). A run refused for want of it files a failure
 entry naming the session in the audit log of the account that ran it.
 
-Creates a checkpoint automatically before writing any changes, so all modifications can be rolled back.
+Creates a checkpoint automatically before writing any changes, so all modifications can be rolled back. A plugin whose checkpoint cannot be saved is refused and changes nothing, and the error says why and what to do. A `--dry-run` needs no checkpoint.
 
 ```
 sudo hardener apply [FLAGS]

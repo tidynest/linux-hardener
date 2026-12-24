@@ -309,7 +309,7 @@ so read the probe before choosing.
 
 ## Checkpoints before changes
 
-`apply()` must capture state before writing, using the shared helper:
+`apply()` must capture state before it changes anything, using the shared helper:
 
 ```rust
 let checkpoint_id =
@@ -319,9 +319,14 @@ let checkpoint_id =
 The checkpoint name **must** be `{plugin_id}-pre-apply`: `hardener batch
 rollback` derives the name from the plugin ID to select the checkpoint, and a
 mismatch makes fleet rollback a silent no-op for that plugin. The helper
-returns `Ok(None)` when no checkpoint manager is configured (some test
-contexts); record the returned ID in `apply_checkpoint_id`, and append the
-bookkeeping entry with
+returns an error when no checkpoint manager is configured or the checkpoint
+cannot be saved. Pass it on with `?`: An apply that cannot be rolled back must
+not start. That holds only if nothing was changed above the call, so create a
+missing directory and prune old backups below it, and use
+`create_checkpoint_leaving_out` where the checkpoint would otherwise hold a row
+for them. A test that applies needs a context with a manager, which
+`apply_context` in `crates/hardener-plugins/tests/common/mod.rs` builds. Record
+the returned ID in `apply_checkpoint_id`, and append the bookkeeping entry with
 `changes.extend(crate::checkpoint_change(&checkpoint_id))` so the admin sees a
 rollback point exists. That entry is typed `ChangeType::Checkpoint`, which the
 count helpers exclude, so capturing a checkpoint never inflates the

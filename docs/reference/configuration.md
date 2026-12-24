@@ -816,13 +816,9 @@ issue, so the preview and the apply agree. Adding a module to `/etc/pam.d` is
 not something this tool does: that step is yours. `/etc/login.defs` is
 unaffected, because shadow-utils reads it directly with no module loaded.
 
-The plugin also refuses per file, on its own, without relying on that
-checkpoint: it declines to rewrite whichever file it could not read,
-reports that one file as a failed change, and hardens the rest. No
-`hardener` command reaches that fallback, because every command that
-applies takes a checkpoint first and so stops at the capture above. It is
-what protects an embedding of the plugin crate that runs `apply` with no
-checkpoint manager configured.
+The plugin also refuses per file. If a file turns unreadable after the
+checkpoint has saved it, the plugin declines to rewrite that file, reports it as
+a failed change, and hardens the rest.
 
 For `[services]`, `[mac]`, `[audit]`, `[firewall]` and `[updates]` this
 comparison does not apply on any path, including `apply`: the key itself names the deviating
