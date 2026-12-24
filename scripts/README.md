@@ -418,7 +418,7 @@ one named document where a measurement does.
 
 **Example Output**, the last lines of a green run:
 ```
-All 41 registered sites agree with their source
+All 42 registered sites agree with their source
   Dated readings are deliberately not registered.
 ```
 

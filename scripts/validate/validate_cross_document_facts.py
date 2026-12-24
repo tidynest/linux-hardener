@@ -510,6 +510,11 @@ REGISTRY = [
                 "the report-format row of the suite's section table",
             ),
             (
+                "docs/reference/distribution-validation.md",
+                r"Reports, All (\d+) Frameworks",
+                "the per-framework report row of the same table",
+            ),
+            (
                 "docs/ROADMAP.md",
                 r"All (\d+) frameworks now emit",
                 "the Compliance Assessment Coverage summary",
