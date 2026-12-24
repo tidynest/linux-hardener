@@ -415,6 +415,126 @@ async fn remote_apply_then_rollback_restores_remote_file() {
     );
 }
 
+/// The first global line in `config` setting `keyword`, as the algorithm names
+/// it lists. A plain line read, on purpose: the plugin's own resolver is part
+/// of what the test below checks. sshd prints one lower-case `keyword value`
+/// pair per line, so the same read serves `sshd -T`.
+fn algorithms_set(config: &str, keyword: &str) -> Vec<String> {
+    config
+        .lines()
+        .filter_map(|line| line.trim().split_once(char::is_whitespace))
+        .find(|(name, _)| name.eq_ignore_ascii_case(keyword))
+        .map(|(_, value)| value.trim().split(',').map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Runs a command on the host and returns what it printed, or its failure in
+/// words, so a caller can put the host back before it panics.
+async fn printed(executor: &SshExecutor, program: &str, args: &[&str]) -> Result<String, String> {
+    match executor.execute_command(program, args).await {
+        Ok(output) if output.success() => Ok(output.stdout),
+        Ok(output) => Err(format!("{program} {args:?} failed: {}", output.stderr)),
+        Err(e) => Err(format!("{program} {args:?} could not run: {e:#}")),
+    }
+}
+
+/// The full crypto path against a real OpenSSH: The apply asks `ssh -Q` what
+/// the host supports, writes the strong subset, and sshd must then report
+/// exactly the lists that were written. The mock tests settle the selection;
+/// only a real sshd can say that it accepts the names and that nothing read
+/// earlier overrides them.
+///
+/// Needs a freshly created container, booted by `boot-ssh-test-container.sh`
+/// with a root session, as `scripts/test/ssh-ignored-suite.sh` sets it up. It
+/// has not been run yet. The files are rolled back before anything is
+/// asserted, so the other applying test in this file still finds a host with
+/// something to change, whichever of the two runs first.
+///
+/// `apply_success` is not asserted: The fixture's own drop-in holds
+/// `MaxAuthTries` ahead of this tool's, which the apply rightly reports as a
+/// failed change and which has nothing to do with the algorithms.
+#[tokio::test]
+#[ignore = "Requires SSH_TEST_HOST environment variable"]
+async fn ssh_apply_writes_crypto_lists_the_real_sshd_accepts_and_uses() {
+    let config = get_ssh_config().expect("SSH_TEST_HOST environment variable required");
+    let executor = Arc::new(
+        SshExecutor::connect(config)
+            .await
+            .expect("Failed to connect via SSH"),
+    );
+    let manager = test_checkpoint_manager().await;
+    let mut ctx = Context::with_executor_and_checkpoint(executor.clone(), manager.clone());
+
+    let applied = SshHardeningPlugin::new()
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .expect("SSH plugin apply failed");
+
+    // sshd reads the drop-in first, so it is searched first here too. It is
+    // absent where nothing on the host overrides the main file.
+    let mut written = String::new();
+    for path in [
+        "/etc/ssh/sshd_config.d/00-hardener.conf",
+        "/etc/ssh/sshd_config",
+    ] {
+        if let Ok(Some(content)) = executor
+            .read_file_optional(std::path::Path::new(path))
+            .await
+        {
+            written.push_str(&content);
+            written.push('\n');
+        }
+    }
+    let effective = printed(&executor, "sshd", &["-T"]).await;
+    let mut supported = Vec::new();
+    for (keyword, query) in [
+        ("KexAlgorithms", "kex"),
+        ("Ciphers", "cipher"),
+        ("MACs", "mac"),
+    ] {
+        supported.push((keyword, printed(&executor, "ssh", &["-Q", query]).await));
+    }
+
+    let checkpoint = applied
+        .apply_checkpoint_id
+        .clone()
+        .expect("an apply that changed the host must record a checkpoint");
+    let rollback = manager
+        .rollback(
+            executor.as_ref(),
+            &hardener_state::CheckpointId::new(checkpoint),
+        )
+        .await
+        .expect("rollback failed");
+    assert!(
+        rollback.rollback_success,
+        "the rollback must restore every file: {:?}",
+        rollback.rollback_files
+    );
+
+    let effective = effective.expect("sshd -T must accept the applied configuration");
+    for (keyword, supported) in supported {
+        let supported = supported.expect("ssh -Q must list what the host supports");
+        let written = algorithms_set(&written, keyword);
+        assert!(
+            !written.is_empty(),
+            "{keyword} must be written, changes: {:?}",
+            applied.apply_changes
+        );
+        for name in &written {
+            assert!(
+                supported.lines().any(|line| line.trim() == name),
+                "{keyword} names {name}, which this host's ssh -Q does not list"
+            );
+        }
+        assert_eq!(
+            algorithms_set(&effective, keyword),
+            written,
+            "sshd -T must report the {keyword} that were written"
+        );
+    }
+}
+
 // =============================================================================
 // FIREWALL PLUGIN OVER SSH - the regression test for #92
 // =============================================================================
