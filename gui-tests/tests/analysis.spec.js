@@ -388,10 +388,16 @@ test.describe('Compliance', () => {
     }
   });
 
-  // T-COMP-03: CIS selected by default
-  test('T-COMP-03: CIS is selected by default', async ({ page }) => {
-    await expect(page.getByRole('button', { name: 'CIS Benchmark' }))
-      .toHaveAttribute('aria-pressed', 'true');
+  // T-COMP-03: CIS alone is selected while no report exists
+  //
+  // Nothing has been scanned here, so there is no report to open with and CIS
+  // is what Generate would ask for. T-COMP-11 covers the tab with reports.
+  test('T-COMP-03: CIS alone is selected before any report exists', async ({ page }) => {
+    const pressed = page
+      .getByRole('group', { name: 'Frameworks to include' })
+      .getByRole('button', { pressed: true });
+    await expect(pressed).toHaveCount(1);
+    await expect(pressed).toHaveText('CIS Benchmark');
   });
 
   // T-COMP-04: Generate button visible and enabled
@@ -410,7 +416,7 @@ test.describe('Compliance', () => {
     const btn = page.getByRole('button', { name: /Generate Report/i });
     await btn.click();
     await expect(btn).not.toHaveText(/Generating/i, { timeout: 10000 });
-    // CIS is selected by default, so it is the report that appears.
+    // CIS is what the tab selects without a report, so it is the one that appears.
     await expect(page.getByRole('heading', { name: 'CIS Benchmark', level: 3 })).toBeVisible();
     await expect(compliancePanel(page).getByText(/\d+ controls assessed/)).toBeVisible();
   });
@@ -486,18 +492,25 @@ test.describe('Compliance', () => {
     await expect(report.getByRole('button', { name: '5 Fail' })).toBeEnabled();
   });
 
-  // T-COMP-11: The chips filter the reports that exist, without a new run
+  // T-COMP-11: Every report that exists shows, and the chips narrow them
   //
-  // A scan generates all ten reports while only CIS is selected, which is
-  // where the chips and the list used to disagree. The command count is what
-  // separates filtering from regenerating: Both end with the right reports.
+  // The scan runs after the tab was built and generates all ten reports, so
+  // this also covers a picker that has to follow reports arriving late. The
+  // command count is what separates filtering from regenerating: Both end with
+  // the right reports.
   test('T-COMP-11: the framework chips filter the shown reports', async ({ page }) => {
     await runScan(page);
     const headings = compliancePanel(page).getByRole('heading', { level: 3 });
-    await expect(headings).toHaveCount(1);
-    await expect(headings).toHaveText('CIS Benchmark');
+    await expect(headings).toHaveCount(10);
+    const pressed = page
+      .getByRole('group', { name: 'Frameworks to include' })
+      .getByRole('button', { pressed: true });
+    await expect(pressed).toHaveCount(10);
 
     const before = await commandCount(page, 'generate_compliance_report');
+    await frameworkToggle(page, 'CIS Benchmark').click();
+    await expect(headings).toHaveCount(9);
+    await expect(reportSection(page, 'CIS Benchmark')).toHaveCount(0);
     await selectAllFrameworks(page);
     await expect(headings).toHaveCount(10);
 
@@ -520,8 +533,10 @@ test.describe('Compliance', () => {
     await cis.getByRole('button', { name: '5 Fail' }).click();
     await expect(cis.locator('.control-row')).toHaveCount(1);
 
+    const stig = reportSection(page, /STIG/);
+    await expect(stig.locator('.control-row')).toHaveCount(3);
     await frameworkToggle(page, /STIG/).click();
-    await expect(reportSection(page, /STIG/).locator('.control-row')).toHaveCount(3);
+    await expect(stig).toHaveCount(0);
     await expect(cis.locator('.control-row')).toHaveCount(1);
   });
 });

@@ -178,9 +178,9 @@ const ROUTES = [
       await page.getByRole('tab', { name: 'Compliance' }).click();
       // Export is disabled while no framework is selected, so ENSURE one is
       // pressed rather than clicking one. Clicking blind deselected it and
-      // failed all seven themes on 2026-08-20: The `selected` signal in
-      // `ComplianceTab`, in `compliance_tab.rs`, starts with `cis`, so the
-      // first toggle is already pressed and a click emptied the selection.
+      // failed all seven themes on 2026-08-20: This route has no scan and so
+      // no report, `opening_selection` in `compliance_tab.rs` then answers CIS
+      // alone, and a click on that first toggle emptied the selection.
       // These are `aria-pressed` toggles, which the analysis suite also reads
       // rather than assumes; a drive step that toggles depends on the state it
       // finds, one that asserts does not.

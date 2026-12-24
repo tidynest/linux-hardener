@@ -2,7 +2,8 @@
 //!
 //! A framework chip picker over the ten supported frameworks, then one report
 //! section per generated framework the chips select: A score-band bar, a row of
-//! status counts that filter the controls, and hairline control rows. The chips
+//! status counts that filter the controls, and hairline control rows. The tab
+//! opens with every framework that has a report selected. The chips
 //! also stage what Generate and Export ask for. A bottom-right Export/Generate footer stays
 //! visible so a report can be generated from the empty state. Presentation-only
 //! over the frozen report bindings.
@@ -17,6 +18,19 @@ use leptos::prelude::*;
 /// Whether the chip picker's selected ids include `framework`.
 fn framework_is_selected(selected: &[String], framework: ComplianceFramework) -> bool {
     selected.iter().any(|id| id == framework.id())
+}
+
+/// The chips that are on before the operator has pressed one: Every framework
+/// that has a report. Without any report it is CIS alone, so that Generate has
+/// something to ask for.
+fn opening_selection(reports: &[ComplianceReport]) -> Vec<String> {
+    if reports.is_empty() {
+        return vec![ComplianceFramework::CIS.id().to_string()];
+    }
+    reports
+        .iter()
+        .map(|report| report.report_framework.id().to_string())
+        .collect()
 }
 
 /// Whether a control row shows under `filter`. No filter shows every row.
@@ -45,19 +59,29 @@ pub fn ComplianceTab() -> impl IntoView {
         .map(|f| (f.id(), f.full_name()))
         .collect();
 
-    let selected = RwSignal::new(vec!["cis".to_string()]);
+    // What the operator chose, or `None` until a chip is pressed. The reports
+    // arrive after this tab is built, from the last saved scan or a new one, so
+    // an untouched picker has to follow them.
+    let chosen = RwSignal::new(None::<Vec<String>>);
+    let selected = Memo::new(move |_| {
+        chosen.get().unwrap_or_else(|| {
+            app_state
+                .compliance_reports
+                .with(|reports| opening_selection(reports))
+        })
+    });
     let export_format = RwSignal::new("text".to_string());
     let is_exporting = RwSignal::new(false);
     let status_message = RwSignal::new(Option::<(String, bool)>::None);
 
     let toggle = move |id: String| {
-        selected.update(|s| {
-            if s.contains(&id) {
-                s.retain(|f| f != &id);
-            } else {
-                s.push(id);
-            }
-        });
+        let mut ids = selected.get_untracked();
+        if ids.contains(&id) {
+            ids.retain(|f| f != &id);
+        } else {
+            ids.push(id);
+        }
+        chosen.set(Some(ids));
     };
 
     // The generated reports the chips select. Filtering here is what lets a chip
@@ -307,6 +331,7 @@ fn ReportSection(report: ComplianceReport) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::types::ComplianceSummary;
 
     /// The chips hold ids and a report holds the enum, so the match has to go
     /// through `id()`. PCI-DSS is the case where the id is not simply the
@@ -324,6 +349,21 @@ mod tests {
             ComplianceFramework::HIPAA
         ));
         assert!(!framework_is_selected(&[], ComplianceFramework::CIS));
+    }
+
+    #[test]
+    fn the_tab_opens_with_every_framework_that_has_a_report() {
+        let reports = [ComplianceFramework::STIG, ComplianceFramework::PCIDSS].map(|framework| {
+            serde_json::from_value::<ComplianceReport>(serde_json::json!({
+                "report_framework": framework,
+                "report_generated_at": "2026-12-24T00:00:00Z",
+                "report_controls": [],
+                "report_summary": ComplianceSummary::from_controls(&[]),
+            }))
+            .expect("a report the backend could send")
+        });
+        assert_eq!(opening_selection(&reports), ["stig", "pci-dss"]);
+        assert_eq!(opening_selection(&[]), ["cis"]);
     }
 
     #[test]

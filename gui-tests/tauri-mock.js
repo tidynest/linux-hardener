@@ -759,9 +759,10 @@
     'hipaa': makeComplianceReport('HIPAA', 65.0, 13, 5, 2),
     // GDPR is the one framework carrying scope exclusions, so the dashboard's
     // "excluded by policy" pill has somewhere to render and the contrast
-    // measurement has a pill to measure. It is deliberately not CIS: CIS is the
-    // Compliance tab's default selection and the framework the fleet posture
-    // fixture mirrors, so anything given to CIS is seen by the most tests.
+    // measurement has a pill to measure. It is deliberately not CIS: CIS is
+    // what the Compliance tab selects before any report exists, and the
+    // framework the fleet posture fixture mirrors, so anything given to CIS is
+    // seen by the most tests.
     // GDPR is named by no assertion outside the framework picker, which reads
     // the toggle labels rather than any report.
     //
