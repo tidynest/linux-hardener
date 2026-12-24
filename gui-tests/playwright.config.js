@@ -2,6 +2,18 @@
 const { defineConfig } = require('@playwright/test');
 const { outputDir, jsonReport } = require('./output-dir');
 
+const baseURL = process.env.GUI_BASE_URL || 'http://localhost:8787';
+
+// GUI_DESIGN=strip-board runs the suite in that design. Every design shares the
+// markup, so every test has to pass in every one of them. Unset, the app opens
+// in its default design.
+const storageState = process.env.GUI_DESIGN && {
+  cookies: [],
+  origins: [
+    { origin: baseURL, localStorage: [{ name: 'design', value: process.env.GUI_DESIGN }] },
+  ],
+};
+
 module.exports = defineConfig({
   testDir: './tests',
   timeout: 30000,
@@ -9,7 +21,8 @@ module.exports = defineConfig({
   workers: 1, // Sequential - shared HTTP server
 
   use: {
-    baseURL: 'http://localhost:8787',
+    baseURL,
+    storageState: storageState || undefined,
     headless: true,
     screenshot: 'only-on-failure',
     trace: 'off',

@@ -1,8 +1,9 @@
-//! Settings page: Appearance (theme plates) + About. Presentational over
-//! the shared `AppState.theme` signal (via `ThemePicker`); the About block is
-//! static compile-time build info. No Save - theme applies live on selection.
+//! Settings page: Appearance (the design, then its colours) and About. The two
+//! pickers write the shared `AppState.design` and `AppState.theme` signals, so
+//! a choice applies at once and there is no Save. About is build information
+//! fixed at compile time.
 
-use crate::components::ThemePicker;
+use crate::components::{DesignPicker, ThemePicker};
 use leptos::prelude::*;
 
 #[component]
@@ -19,8 +20,11 @@ pub fn SettingsPage() -> impl IntoView {
             <section class="settings-block">
                 <div class="settings-block-head">
                     <h2>"Appearance"</h2>
-                    <p>"Pick a colour theme. It applies instantly and is remembered on this device."</p>
+                    <p>"Pick a design, then its colours. Both apply instantly and are remembered on this device."</p>
                 </div>
+                <h3 class="settings-choice">"Design"</h3>
+                <DesignPicker/>
+                <h3 class="settings-choice">"Colours"</h3>
                 <ThemePicker/>
             </section>
 

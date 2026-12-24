@@ -9,7 +9,13 @@
          stylesheet would be blocked, which is what happened to the Google
          Fonts link that used to sit here. -->
     <link data-trunk rel="copy-dir" href="fonts">
+    <!-- styles.css is the shared base, in a cascade layer. The design sheets
+         come after it, outside any layer, so a design's rule always wins. -->
     <link data-trunk rel="css" href="styles.css">
+    <link data-trunk rel="css" href="designs/star-fort.css">
+    <link data-trunk rel="css" href="designs/strip-board.css">
+    <link data-trunk rel="css" href="designs/front-panel.css">
+    <link data-trunk rel="css" href="designs/plain-letter.css">
 </head>
 <body>
     <div id="app">Loading...</div>

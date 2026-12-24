@@ -36,6 +36,10 @@
   src: url("fonts/martian-mono-latin-wdth-normal.woff2") format("woff2");
 }
 
+/* Everything below is in a layer. A design sheet under designs/ is not, so its
+   rules win over these whatever the selectors are. */
+@layer base {
+
 /* ============================================================
    Themes. Each one is drawn from a real material, and sets its ground, its
    text and its own mix of the state scale. The order of the scale never
@@ -5494,6 +5498,85 @@ html:has(.scheduler-page) {
   display: block;
 }
 
+/* --- The designs, five to a row, each with its own drawing --- */
+
+.settings-choice {
+  padding: var(--space-4) var(--gutter) var(--space-3);
+}
+
+.design-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--seam);
+}
+
+.design-plate {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  background-color: var(--bg-plate);
+  color: var(--text);
+  text-align: left;
+}
+
+.design-plate:hover {
+  background-color: var(--bg-raised);
+}
+
+.design-plate.is-active {
+  box-shadow: inset 0 0 0 5px var(--accent);
+}
+
+.design-plate:focus-visible {
+  outline-offset: -9px;
+}
+
+.design-mini {
+  display: block;
+  width: 100%;
+  padding: 5px 5px 0;
+}
+
+.design-mini svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+}
+
+.design-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.design-name {
+  font-size: var(--size-h3);
+  font-weight: 700;
+}
+
+.design-chosen {
+  display: none;
+  padding: 1px var(--space-2);
+  background-color: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--size-small);
+  font-weight: 600;
+}
+
+.is-active .design-chosen {
+  display: block;
+}
+
+.design-summary {
+  flex-basis: 100%;
+  color: var(--text-soft);
+}
+
 /* --- About --- */
 
 .settings-about-block {
@@ -5564,4 +5647,6 @@ html:has(.scheduler-page) {
   .settings-about {
     padding-left: var(--gutter);
   }
+}
+
 }

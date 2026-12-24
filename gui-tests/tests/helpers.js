@@ -102,7 +102,7 @@ async function takeScreenshot(page, name) {
  * is how a theme gets added to the picker and checked by only one of them.
  */
 const THEMES = [
-  { value: 'default', name: 'Tempered', dataTheme: null },
+  { value: 'default', name: 'Original', dataTheme: null },
   { value: 'fortress', name: 'Cyanotype', dataTheme: 'fortress' },
   { value: 'sentinel', name: 'Olive Drab', dataTheme: 'sentinel' },
   { value: 'command', name: 'Greenbar', dataTheme: 'command' },

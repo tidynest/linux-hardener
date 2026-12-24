@@ -8,6 +8,7 @@
 
 use super::ThemeToggle;
 use super::icons::IconMark;
+use crate::designs;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
@@ -29,6 +30,7 @@ const FLEET: &[(&str, &str)] = &[
 pub fn Masthead() -> impl IntoView {
     view! {
         <header class="masthead">
+            {designs::masthead_part()}
             <span class="wordmark">
                 <IconMark class="wordmark-mark"/>
                 "Linux Hardener"

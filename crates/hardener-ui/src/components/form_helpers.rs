@@ -28,3 +28,27 @@ pub fn checkbox_checked(event: &web_sys::Event) -> bool {
         .map(|el| el.checked())
         .unwrap_or(false)
 }
+
+/// Where a key moves the choice in a radiogroup: The arrows step and wrap,
+/// Home and End jump. `None` for every other key.
+pub fn radio_step(key: &str, current: usize, count: usize) -> Option<usize> {
+    match key {
+        "ArrowRight" | "ArrowDown" => Some((current + 1) % count),
+        "ArrowLeft" | "ArrowUp" => Some(current.checked_sub(1).unwrap_or(count - 1)),
+        "Home" => Some(0),
+        "End" => Some(count - 1),
+        _ => None,
+    }
+}
+
+/// Focuses an element by its id. A radiogroup does this after it moves the
+/// choice, so that it does not race with the `aria-checked` re-render.
+pub fn focus_by_id(id: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+    {
+        let _ = el.focus();
+    }
+}

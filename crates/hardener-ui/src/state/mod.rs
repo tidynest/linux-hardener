@@ -2,6 +2,7 @@ use crate::types::{
     ApplyResult, ComplianceReport, ConfigSummary, Finding, NotificationUiConfig, ScanResult,
     SchedulerUiConfig, Severity,
 };
+use crate::utils::design::Design;
 use hardener_types::remote::{RemoteConnectionInfo, RemoteHostProfile};
 use hardener_types::{UncheckedTally, ValidationReport};
 use leptos::prelude::*;
@@ -82,6 +83,9 @@ pub struct AppState {
     /// page grid; a lone `Effect` in `App` applies it to `<html>` and persists
     /// it.
     pub theme: RwSignal<String>,
+    /// The design in use. Settings writes it, and the same kind of `Effect` in
+    /// `App` applies and persists it.
+    pub design: RwSignal<Design>,
     /// `completed_at` of the most recent persisted scan session, `None` when
     /// history is empty. History-backed, where `scan_results` is
     /// session-backed, so the two can disagree on a fresh launch and both be
@@ -117,6 +121,7 @@ impl Default for AppState {
             config_summary: RwSignal::new(None),
             deep_scan_running: RwSignal::new(false),
             theme: RwSignal::new("default".to_string()),
+            design: RwSignal::new(Design::default()),
             last_scan_completed_at: RwSignal::new(None),
         }
     }

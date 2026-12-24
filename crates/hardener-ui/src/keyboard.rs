@@ -9,6 +9,7 @@ use leptos_router::hooks::use_navigate;
 use wasm_bindgen::prelude::*;
 use web_sys::KeyboardEvent;
 
+use crate::scan::run_scan;
 use crate::state::AppState;
 use crate::utils::theme::THEMES;
 
@@ -50,7 +51,7 @@ pub fn use_global_keyboard(app_state: AppState) {
             // Ctrl+Shift+S: Trigger scan from anywhere
             "S" if ctrl && shift && !alt => {
                 ev.prevent_default();
-                trigger_global_scan(app_state);
+                run_scan(app_state);
             }
 
             // Alt+T: Cycle theme
@@ -157,42 +158,6 @@ fn handle_escape(app_state: AppState, is_fullscreen: RwSignal<bool>) {
 
     // 5. Remaining Escape targets (host form) are handled by
     //    component-level listeners since they use local signals.
-}
-
-/// Trigger a scan from the global shortcut, equivalent to Dashboard "Run Scan".
-/// Does nothing while a scan of either kind runs, as that button is disabled.
-fn trigger_global_scan(app_state: AppState) {
-    use crate::tauri_bindings;
-
-    if !app_state.begin_scan() {
-        return;
-    }
-    leptos::task::spawn_local(async move {
-        match tauri_bindings::invoke_scan(vec![], None).await {
-            Ok(results) => {
-                app_state.scan_results.set(results);
-                // Auto-generate compliance reports (consistent with Dashboard)
-                let frameworks = hardener_types::ComplianceFramework::ALL
-                    .iter()
-                    .map(|f| f.id().to_string())
-                    .collect();
-                match tauri_bindings::invoke_generate_report(frameworks).await {
-                    Ok(reports) => app_state.compliance_reports.set(reports),
-                    Err(e) => {
-                        web_sys::console::warn_1(
-                            &format!("Compliance report generation failed: {e}").into(),
-                        );
-                    }
-                }
-            }
-            Err(e) => {
-                app_state
-                    .error_message
-                    .set(Some(format!("Scan failed: {e}")));
-            }
-        }
-        app_state.is_scanning.set(false);
-    });
 }
 
 /// Cycle to the next theme by advancing the shared signal; the apply/persist

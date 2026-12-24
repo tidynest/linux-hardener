@@ -6,10 +6,10 @@
 //! writes the shared `AppState.theme` signal; the apply/persist `Effect` in
 //! `App` does the rest. The keyboard model mirrors `segmented_control.rs`.
 
+use super::form_helpers::{focus_by_id, radio_step};
 use crate::state::AppState;
 use crate::utils::theme::THEMES;
 use leptos::prelude::*;
-use wasm_bindgen::JsCast;
 
 /// The state each of the nine small plates shows, chosen so that every theme
 /// displays its whole scale. The classes are the dashboard's own.
@@ -25,18 +25,6 @@ const MINI_AREAS: [&str; 9] = [
     "area-unscanned",
 ];
 
-/// Focuses a plate by its known element id, avoiding a race with the
-/// aria-checked re-render (same trick as `SegmentedControl`).
-fn focus_swatch(id: &str) {
-    if let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(&format!("theme-swatch-{id}")))
-        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = el.focus();
-    }
-}
-
 /// Grid of theme plates. Reads and writes `AppState.theme`.
 #[component]
 pub fn ThemePicker() -> impl IntoView {
@@ -45,23 +33,15 @@ pub fn ThemePicker() -> impl IntoView {
     // Arrow/Home/End move focus AND selection (Space/Enter are native button
     // clicks, so only directional movement needs a handler).
     let on_keydown = move |ev: web_sys::KeyboardEvent| {
-        let count = THEMES.len();
         let current = THEMES
             .iter()
             .position(|(id, _)| *id == app_state.theme.get_untracked())
             .unwrap_or(0);
-        let next = match ev.key().as_str() {
-            "ArrowRight" | "ArrowDown" => Some((current + 1) % count),
-            "ArrowLeft" | "ArrowUp" => Some(current.checked_sub(1).unwrap_or(count - 1)),
-            "Home" => Some(0),
-            "End" => Some(count - 1),
-            _ => None,
-        };
-        if let Some(idx) = next {
+        if let Some(idx) = radio_step(&ev.key(), current, THEMES.len()) {
             ev.prevent_default();
             let (id, _) = THEMES[idx];
             app_state.theme.set(id.to_string());
-            focus_swatch(id);
+            focus_by_id(&format!("theme-swatch-{id}"));
         }
     };
 

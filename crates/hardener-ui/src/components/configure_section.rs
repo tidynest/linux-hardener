@@ -11,6 +11,7 @@ use crate::components::{
     ConfigFileCard, IconCheck, IconInfo, IconMinus, IconWrench, IconX, SegmentedControl,
     calculate_all_scores,
 };
+use crate::designs::{self, AreaChoice, ConfigureView};
 use crate::pages::hardening_page::HardeningSection;
 use crate::state::AppState;
 use crate::tauri_bindings::{
@@ -658,6 +659,49 @@ pub fn ConfigureSection() -> impl IntoView {
         });
     });
 
+    // One area on or off, from its row or from a design's own drawing. A
+    // dry-run in flight has captured the selection it is checking, so a change
+    // now would put the two out of step. The stylesheet blocks the pointer
+    // then, and this covers the keyboard.
+    let toggle_area = Callback::new(move |id: &'static str| {
+        if app_state.is_previewing.get_untracked() {
+            return;
+        }
+        plugin_states.with_value(|states| {
+            if let Some((_, signal)) = states.iter().find(|(area, _)| area == id) {
+                signal.update(|on| *on = !*on);
+            }
+        });
+        selected_profile.set("custom".to_string());
+    });
+    let choose_profile = Callback::new({
+        let update_profile = update_profile.clone();
+        move |id: String| {
+            if id == "custom" {
+                selected_profile.set(id);
+            } else {
+                update_profile(&id);
+            }
+        }
+    });
+    let slot_view = ConfigureView {
+        areas: StoredValue::new(plugin_states.with_value(|states| {
+            PLUGINS
+                .iter()
+                .zip(states)
+                .map(|(plugin, (_, on))| AreaChoice {
+                    id: plugin.id,
+                    name: plugin.name,
+                    on: *on,
+                })
+                .collect()
+        })),
+        profile: selected_profile,
+        toggle: toggle_area,
+        choose_profile,
+        locked: app_state.is_previewing,
+    };
+
     // Get enabled plugin IDs for apply
     let get_enabled_plugins = move || {
         plugin_states.with_value(|states| {
@@ -937,22 +981,14 @@ pub fn ConfigureSection() -> impl IntoView {
                     && app_state.apply_results.get().is_empty()
             }>
             <div class="configure-layout">
+                {designs::configure_part(slot_view)}
                 <div class="configure-main" class:is-disabled=move || app_state.is_previewing.get()>
                     <SegmentedControl
                         aria_label="Protection level"
                         segments=PROFILES
                         descriptions=PROFILE_DESCRIPTIONS
                         selected=selected_profile
-                        on_select=Callback::new({
-                            let update_profile = update_profile.clone();
-                            move |id: String| {
-                                if id == "custom" {
-                                    selected_profile.set("custom".to_string());
-                                } else {
-                                    update_profile(&id);
-                                }
-                            }
-                        })
+                        on_select=choose_profile
                         disabled=app_state.is_previewing
                     />
 
@@ -972,20 +1008,7 @@ pub fn ConfigureSection() -> impl IntoView {
                                 let summary = plugin.summary;
                                 let signal = *signal;
                                 let summary_id = format!("plugin-summary-{}", plugin.id);
-                                let toggle = move || {
-                                    // A dry-run in flight has already captured the
-                                    // selection it is checking; a mid-check toggle
-                                    // would silently desync the two, so no-op it.
-                                    // (Mouse clicks are also blocked by the
-                                    // .configure-main.is-disabled CSS below; this
-                                    // covers the keyboard Space path pointer-events
-                                    // cannot reach.)
-                                    if app_state.is_previewing.get_untracked() {
-                                        return;
-                                    }
-                                    signal.update(|v| *v = !*v);
-                                    selected_profile.set("custom".to_string());
-                                };
+                                let toggle = move || toggle_area.run(plugin.id);
 
                                 view! {
                                     <div

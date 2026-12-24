@@ -3,8 +3,8 @@
 //! Provides a tabbed interface for viewing findings and compliance reports.
 
 use crate::components::{ComplianceTab, FindingsTab, ScanHistoryTab, TabBar, TabDef, TabPanel};
+use crate::scan::run_scan;
 use crate::state::AppState;
-use crate::tauri_bindings::{invoke_generate_report, invoke_scan};
 use crate::utils::last_scanned_label;
 use leptos::prelude::*;
 
@@ -26,39 +26,7 @@ pub fn AnalysisPage() -> impl IntoView {
             .count()
     };
 
-    // Unified scan handler
-    let on_scan = move |_| {
-        app_state.is_scanning.set(true);
-
-        leptos::task::spawn_local(async move {
-            match invoke_scan(vec![], app_state.config_path.get_untracked()).await {
-                Ok(results) => {
-                    app_state.scan_results.set(results);
-
-                    // Auto-generate compliance reports for all frameworks (consistent with Dashboard)
-                    let frameworks = hardener_types::ComplianceFramework::ALL
-                        .iter()
-                        .map(|f| f.id().to_string())
-                        .collect();
-                    match invoke_generate_report(frameworks).await {
-                        Ok(reports) => app_state.compliance_reports.set(reports),
-                        Err(e) => {
-                            web_sys::console::warn_1(
-                                &format!("Compliance report generation failed: {e}").into(),
-                            );
-                        }
-                    }
-                }
-                Err(e) => {
-                    web_sys::console::error_1(&format!("Scan failed: {}", e).into());
-                    app_state
-                        .error_message
-                        .set(Some(format!("Scan failed: {}", e)));
-                }
-            }
-            app_state.is_scanning.set(false);
-        });
-    };
+    let on_scan = move |_| run_scan(app_state);
 
     // Build tab definitions with dynamic badge
     let tabs = move || {

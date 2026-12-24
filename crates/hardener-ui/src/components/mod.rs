@@ -6,6 +6,7 @@ mod compliance_tab;
 mod config_file_card;
 mod configure_section;
 mod confirm_delete;
+mod design_picker;
 mod exception_modal;
 mod findings_tab;
 mod fleet_outcome_row;
@@ -42,6 +43,7 @@ pub use configure_section::ConfigureSection;
 // helper so the nine areas are named the same on every screen that lists them.
 pub(crate) use configure_section::plugin_display_name;
 pub use confirm_delete::ConfirmDeleteButton;
+pub use design_picker::DesignPicker;
 pub use exception_modal::{ExceptionDraft, ExceptionModal};
 pub use findings_tab::FindingsTab;
 pub use fleet_outcome_row::FleetOutcomeRow;

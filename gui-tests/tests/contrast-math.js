@@ -100,12 +100,16 @@ function thresholdFor({ fontSize, fontWeight }) {
  * Ownership is a question about a rule; only the value it declares can answer
  * it.
  *
+ * `overridable` marks a rule of the base stylesheet seen under a design that
+ * has a sheet of its own. The design may replace one half of the pair, so what
+ * the rule declares no longer settles what renders and only the browser can say.
+ *
  * An unreadable alpha is declined rather than assumed: measuring text against
  * its ancestors while ignoring a fill we could not parse would report a colour
  * that never rendered.
  */
-function browserOwnsPairing({ declaresBackground, backgroundAlpha }) {
-  if (!declaresBackground) return true;
+function browserOwnsPairing({ declaresBackground, backgroundAlpha, overridable = false }) {
+  if (!declaresBackground || overridable) return true;
   return Number.isFinite(backgroundAlpha) && backgroundAlpha < 1;
 }
 
@@ -201,6 +205,11 @@ if (require.main === module) {
   // text colour and an opaque fill in the same block is fully weighed by
   // validate_contrast.py.
   const owns = browserOwnsPairing;
+  assert.strictEqual(
+    owns({ declaresBackground: true, backgroundAlpha: 1, overridable: true }),
+    true,
+    'an opaque pair a design may override is ours',
+  );
   assert.strictEqual(
     owns({ declaresBackground: false, backgroundAlpha: 0 }),
     true,

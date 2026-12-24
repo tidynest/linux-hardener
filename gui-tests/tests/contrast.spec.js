@@ -575,13 +575,20 @@ async function collectPairs(page, routeName, scope = null) {
     //
     // A grouping rule (@media, @keyframes) has no `.style`, so it contributes
     // only its children; a nested rule contributes itself and its children.
-    const flatten = (rules, out = []) => {
+    const flatten = (rules, inLayer = false, out = []) => {
       for (const rule of rules) {
-        if (rule.style) out.push(rule);
-        if (rule.cssRules) flatten(Array.from(rule.cssRules), out);
+        if (rule.style) out.push({ rule, inLayer });
+        if (rule.cssRules) {
+          flatten(Array.from(rule.cssRules), inLayer || rule instanceof CSSLayerBlockRule, out);
+        }
       }
       return out;
     };
+
+    // `styles.css` is one cascade layer and a design sheet is not, so a design
+    // can replace either half of a pair that a base rule declares whole. The
+    // static check weighs base rules in the base's own colours only.
+    const designOverBase = document.documentElement.dataset.design !== 'tempered-steel';
 
     const parse = (value) => {
       const m = /rgba?\(([^)]+)\)/.exec(value || '');
@@ -644,7 +651,8 @@ async function collectPairs(page, routeName, scope = null) {
 
     const out = [];
     const seen = new Set();
-    for (const rule of rules) {
+    for (const { rule, inLayer } of rules) {
+      const overridable = inLayer && designOverBase;
       const declaresColour = rule.style.getPropertyValue('color');
       const declaredBackground =
         rule.style.getPropertyValue('background-color') ||
@@ -686,6 +694,9 @@ async function collectPairs(page, routeName, scope = null) {
 
       for (const el of matched) {
         if (!el.getClientRects().length) continue;
+        // A disabled control is exempt from 1.4.3, and validate_contrast.py
+        // exempts it from the pairs this sweep takes over from it.
+        if (overridable && declaresBackground && el.closest(':disabled')) continue;
         // Text this element renders ITSELF. A wrapper whose colour is merely
         // inherited by children is not a text pairing, and counting it would
         // report one colour again from every ancestor that set it.
@@ -719,6 +730,7 @@ async function collectPairs(page, routeName, scope = null) {
           stack,
           declaresBackground,
           backgroundAlpha: declaredAlpha === undefined ? null : declaredAlpha,
+          overridable,
           fontSize: parseFloat(style.fontSize),
           fontWeight: parseInt(style.fontWeight, 10) || 400,
           sample: ownText.slice(0, 40),

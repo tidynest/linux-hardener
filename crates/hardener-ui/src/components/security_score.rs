@@ -34,12 +34,12 @@
 //! prints it: a low number reads "unassessed", not "failing". Pricing that
 //! uncertainty at 80 hid it instead.
 
+use crate::scan::{run_deep_scan, run_scan};
 use crate::state::{AppState, unchecked_tally};
-use crate::tauri_bindings::{invoke_deep_scan, invoke_generate_report, invoke_scan};
 use crate::types::ComplianceReport;
 use crate::utils::{
-    VERIFY_WITH_SUDO, VERIFY_WITH_SUDO_HINT, is_auth_cancelled, score_band, score_band_class,
-    score_band_label, unchecked_honesty_line,
+    VERIFY_WITH_SUDO, VERIFY_WITH_SUDO_HINT, score_band, score_band_class, score_band_label,
+    unchecked_honesty_line,
 };
 use leptos::prelude::*;
 
@@ -140,62 +140,9 @@ pub fn SecurityScore() -> impl IntoView {
     let score = move || calculate_all_scores(&app_state.compliance_reports.get()).0;
     let band = move || score_band(score());
 
-    // Primary (unprivileged) scan: the hero's one accent action.
-    let on_run_scan = move |_| {
-        app_state.is_scanning.set(true);
-        leptos::task::spawn_local(async move {
-            match invoke_scan(vec![], app_state.config_path.get_untracked()).await {
-                Ok(results) => {
-                    app_state.scan_results.set(results);
-                    let frameworks = hardener_types::ComplianceFramework::ALL
-                        .iter()
-                        .map(|f| f.id().to_string())
-                        .collect();
-                    match invoke_generate_report(frameworks).await {
-                        Ok(reports) => app_state.compliance_reports.set(reports),
-                        Err(e) => web_sys::console::warn_1(
-                            &format!("Compliance generation failed: {e}").into(),
-                        ),
-                    }
-                }
-                Err(e) => {
-                    web_sys::console::error_1(&format!("Scan failed: {e}").into());
-                    app_state
-                        .error_message
-                        .set(Some(format!("Scan failed: {e}")));
-                }
-            }
-            app_state.is_scanning.set(false);
-        });
-    };
-
-    // Privileged deep scan, offered from the honesty line. Cancelled pkexec
-    // is not an error.
+    let on_run_scan = move |_| run_scan(app_state);
     let deep_running = app_state.deep_scan_running;
-    let on_deep_scan = move |_| {
-        deep_running.set(true);
-        leptos::task::spawn_local(async move {
-            match invoke_deep_scan(vec![], app_state.config_path.get_untracked()).await {
-                Ok(results) => {
-                    app_state.scan_results.set(results);
-                    let frameworks = hardener_types::ComplianceFramework::ALL
-                        .iter()
-                        .map(|f| f.id().to_string())
-                        .collect();
-                    if let Ok(reports) = invoke_generate_report(frameworks).await {
-                        app_state.compliance_reports.set(reports);
-                    }
-                }
-                Err(e) if is_auth_cancelled(&e) => {}
-                Err(e) => {
-                    app_state
-                        .error_message
-                        .set(Some(format!("Deep scan failed: {e}")));
-                }
-            }
-            deep_running.set(false);
-        });
-    };
+    let on_deep_scan = move |_| run_deep_scan(app_state);
 
     let scan_label = move || {
         if app_state.is_scanning.get() {

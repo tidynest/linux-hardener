@@ -170,6 +170,35 @@ def parse_themes(css: str) -> dict[str, dict[str, str]]:
     return themes
 
 
+def parse_design(css: str, design: str, themes: dict) -> dict[str, dict[str, str]]:
+    """Every theme's token map as one design sheet leaves it.
+
+    A sheet sets tokens in three kinds of block, applied in this order: for the
+    whole design, for its own "Original" colours (`:not([data-theme])`), and
+    for the design together with one named theme.
+    """
+    on_design = f'[data-design="{design}"]'
+    layered = {name: dict(tokens) for name, tokens in themes.items()}
+    whole: dict[str, str] = {}
+    scoped: dict[str, dict[str, str]] = {}
+    for selector, body in RULE.findall(css):
+        tokens = dict(TOKEN_DECL.findall(body))
+        for part in " ".join(selector.split()).split(","):
+            part = part.strip().split("*/")[-1].strip()
+            if part == on_design:
+                whole.update(tokens)
+            elif part == f"{on_design}:not([data-theme])":
+                scoped.setdefault("default", {}).update(tokens)
+            elif match := re.fullmatch(
+                re.escape(on_design) + r'\[data-theme="([a-z-]+)"\]', part
+            ):
+                scoped.setdefault(match.group(1), {}).update(tokens)
+    return {
+        name: {**tokens, **whole, **scoped.get(name, {})}
+        for name, tokens in layered.items()
+    }
+
+
 def resolve(value: str, tokens: dict[str, str]) -> str | None:
     """A declaration's literal OPAQUE colour, or None if it is not one.
 
@@ -312,9 +341,27 @@ def measure(css: str, themes: dict) -> Iterator[Measurement]:
             )
 
 
-def check(css_path: Path) -> int:
+def sheets(css_path: Path) -> Iterator[tuple[Path, str, dict]]:
+    """The base stylesheet, then each design sheet, with the tokens in force.
+
+    A design sheet is weighed on its own rules only. A base rule under a design
+    is not, because the design may override half of the pair, and a static parse
+    would then report a pairing nobody sees. The browser half runs in every
+    design and covers those.
+    """
     css = css_path.read_text()
     themes = parse_themes(css)
+    yield css_path, css, themes
+    for path in sorted(css_path.parent.glob("designs/*.css")):
+        design_css = path.read_text()
+        yield path, design_css, parse_design(design_css, path.stem, themes)
+
+
+def check(css_path: Path) -> int:
+    return max(check_sheet(*sheet) for sheet in sheets(css_path))
+
+
+def check_sheet(css_path: Path, css: str, themes: dict) -> int:
     if not themes:
         print(f"{RED}No theme blocks found in {css_path}{NC}")
         return 1
@@ -376,13 +423,12 @@ def explain(css_path: Path, pattern: str) -> int:
     disagreement between the two checks. A rendered reading below the WORST is
     a disagreement, and worth investigating.
     """
-    css = css_path.read_text()
-    themes = parse_themes(css)
-    if not themes:
-        print(f"{RED}No theme blocks found in {css_path}{NC}")
-        return 1
-
-    hits = [m for m in measure(css, themes) if pattern.lower() in m.selector.lower()]
+    hits = [
+        m._replace(selector=f"{path.name}: {m.selector}")
+        for path, css, themes in sheets(css_path)
+        for m in measure(css, themes)
+        if pattern.lower() in m.selector.lower()
+    ]
     if not hits:
         print(f"{RED}No pair weighed by this file matches {pattern!r}.{NC}")
         print(

@@ -22,9 +22,11 @@ use leptos_router::{
 use wasm_bindgen::closure::Closure;
 
 mod components;
+mod designs;
 mod keyboard;
 mod navigation;
 mod pages;
+mod scan;
 pub mod state;
 mod tauri_bindings;
 mod types;
@@ -63,6 +65,16 @@ pub fn App() -> impl IntoView {
         let theme = app_state.theme.get();
         utils::theme::apply_theme(&theme);
         utils::theme::store_theme(&theme);
+    });
+
+    // Design: the same arrangement, with `<html data-design>`.
+    app_state
+        .design
+        .set(utils::design::get_stored_design().unwrap_or_default());
+    Effect::new(move |_| {
+        let design = app_state.design.get();
+        utils::design::apply_design(design);
+        utils::design::store_design(design);
     });
 
     // History-backed "last scanned" stamp: the single owner. Re-read whenever

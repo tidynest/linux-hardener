@@ -1,3 +1,4 @@
+pub mod design;
 pub mod theme;
 
 use crate::types::{ApplyOutcome as FleetApplyOutcome, RollbackOutcome as FleetRollbackOutcome};

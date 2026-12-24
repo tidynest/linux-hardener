@@ -7,9 +7,10 @@
 /// `data-theme` attribute value, except `"default"` which is the bare `:root`
 /// palette and carries no attribute. The name is the label shown in the
 /// quick-switch and the swatch grid. The ids are older than the names and stay
-/// as they are, because a saved preference stores the id.
+/// as they are, because a saved preference stores the id. "Original" is the
+/// colours a design was drawn in, so it looks different in every design.
 pub const THEMES: &[(&str, &str)] = &[
-    ("default", "Tempered"),
+    ("default", "Original"),
     ("fortress", "Cyanotype"),
     ("sentinel", "Olive Drab"),
     ("command", "Greenbar"),

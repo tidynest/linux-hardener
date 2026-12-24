@@ -9,10 +9,11 @@
 
 use super::icons::IconChevron;
 use super::{ExceptionDraft, ExceptionModal};
+use crate::designs::{self, FindingsView};
+use crate::scan::run_deep_scan;
 use crate::state::{AppState, unchecked_tally};
 use crate::tauri_bindings::{
-    invoke_add_policy_exception, invoke_deep_scan, invoke_generate_report, invoke_list_plugins,
-    invoke_remove_policy_exception,
+    invoke_add_policy_exception, invoke_list_plugins, invoke_remove_policy_exception,
 };
 use crate::types::{ExceptionOutcome, Finding, Severity};
 use crate::utils::{
@@ -107,31 +108,9 @@ pub fn FindingsTab() -> impl IntoView {
     // Which finding is expanded in place (by finding_id). None = all collapsed.
     let expanded = RwSignal::new(Option::<String>::None);
 
-    // The offer beside the unverified checks: privileged deep scan (mirrors the
-    // Dashboard hero).
+    // The offer beside the unverified checks, the same one the Dashboard makes.
     let deep_running = app_state.deep_scan_running;
-    let on_deep_scan = move |_| {
-        deep_running.set(true);
-        leptos::task::spawn_local(async move {
-            match invoke_deep_scan(vec![], app_state.config_path.get_untracked()).await {
-                Ok(results) => {
-                    app_state.scan_results.set(results);
-                    let frameworks = hardener_types::ComplianceFramework::ALL
-                        .iter()
-                        .map(|f| f.id().to_string())
-                        .collect();
-                    if let Ok(reports) = invoke_generate_report(frameworks).await {
-                        app_state.compliance_reports.set(reports);
-                    }
-                }
-                Err(e) if is_auth_cancelled(&e) => {}
-                Err(e) => app_state
-                    .error_message
-                    .set(Some(format!("Deep scan failed: {e}"))),
-            }
-            deep_running.set(false);
-        });
-    };
+    let on_deep_scan = move |_| run_deep_scan(app_state);
 
     // Raw unchecked counts for that line (undeduplicated, honest),
     // split by whether a privileged re-run would reach them.
@@ -176,6 +155,7 @@ pub fn FindingsTab() -> impl IntoView {
 
     view! {
         <div class="findings-tab">
+            {designs::findings_part(FindingsView { shown: filtered_findings, expanded })}
             <Show
                 when=has_findings
                 fallback=move || {
@@ -520,6 +500,7 @@ fn finding_row(
             </div>
             <Show when=move || is_open.get()>
                 <div class="finding-detail">
+                    {designs::finding_part(f.clone())}
                     <dl class="finding-values">
                         <div class=format!("finding-value {severity_class}")>
                             <dt>"Current"</dt>
