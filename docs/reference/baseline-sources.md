@@ -240,9 +240,9 @@ CIS Distribution Independent Linux numbering, whose text was not read here.
 Where a row says "under the RHEL 10 profile", the gap was read in
 ComplianceAsCode's encoding of CIS RHEL 10 v1.0.1. Its encoding of the older
 CIS RHEL 8 v2.0.0 asks the same under numbers of its own: 6.1.3 to 6.1.6 for
-the four account files, 1.6.1.5 for the SELinux mode and 4.1.2.1 for the audit
-log size. Only the last shares its number and its title with the tool's own
-identifier, so only the audit row says "under both profiles" for a CIS control.
+the four account files and 4.1.2.1 for the audit log size. Only the last shares
+its number and its title with the tool's own identifier, so only the audit row
+says "under both profiles" for a CIS control.
 
 ### The control asks for a stricter value
 
@@ -272,7 +272,6 @@ well as different lists.
 | `X11Forwarding` | CIS `5.2.6` | CIS `5.1.8` | Under the RHEL 10 profile, `DisableForwarding yes`, which also turns off agent, TCP and StreamLocal forwarding. The title under the default profile asks for X11 only | `X11Forwarding` only |
 | `/etc/passwd`, `/etc/group`, `/etc/shadow`, `/etc/gshadow` | CIS `6.1.2`, `6.1.4`, `6.1.3`, `6.1.5` | CIS `7.1.1`, `7.1.3`, `7.1.5`, `7.1.7` | Under the RHEL 10 profile, the owner and group as well as the mode, in ComplianceAsCode's CIS RHEL 10 v1.0.1 encoding: owner root and group root. The same rules give `/etc/shadow` the shadow group on Debian, Ubuntu and SUSE | The mode only. The owner and group in the code's table are never read |
 | `rules` | CIS `4.1.2.1` | CIS `6.3.2.1` | `max_log_file` set in `auditd.conf`, under both profiles. The tool's own title for 4.1.2.1 is "Ensure audit log storage size is configured", and ComplianceAsCode encodes CIS RHEL 10 6.3.2.1 and CIS RHEL 8 v2.0.0 4.1.2.1 with the same rule, at 8 MB and 6 MB | That some loaded rule contains each category's name. `auditd.conf` is never read, and the rule text is not compared; see [Audit rules](#audit-rules) |
-| `selinux-not-enforcing` | CIS `1.6.1.4` | CIS `1.3.1.5` | Under the RHEL 10 profile, `SELINUX=enforcing` in `/etc/selinux/config`, so the host boots enforcing, as ComplianceAsCode's `selinux_state` rule checks it for CIS RHEL 10 v1.0.1 | The running mode only, through `getenforce`. Apply runs `setenforce 1`, which a reboot undoes, so the control passes until the next boot |
 | `PASS_MAX_DAYS`, `PASS_MIN_DAYS`, `PASS_WARN_AGE` | CIS `5.4.1.1`, `5.4.1.2`, `5.4.1.3` | CIS `5.4.1.1`, `5.4.1.2`, `5.4.1.3` | Under the RHEL 10 profile, the same limits on every existing account in `/etc/shadow`, not only the defaults `login.defs` gives new accounts | `/etc/login.defs` only |
 | `PASS_MAX_DAYS`, `PASS_MIN_DAYS`, `PASS_WARN_AGE` | NIST `IA-5(1)(d)`, FedRAMP `IA-5(1)(d)` | unchanged, since the profile only translates STIG and CIS | In SP 800-53 Rev 5, IA-5(1)(d) is "Store passwords using an approved salted key derivation function", and no item of IA-5(1) covers password lifetime. The label comes from ComplianceAsCode's references for its ageing rules, which still cite IA-5(1)(d) | Password ageing in `login.defs`, which this item does not ask for. Since #191 the [password hashing](#password-hashing) check maps to the same control and does read how new passwords are stored, so the control now needs both to pass |
 | `minlen`, `dcredit`, `ucredit`, `lcredit` | PCI DSS `8.2.3` | unchanged, since the profile only translates STIG and CIS | In PCI DSS v4.0.1, 8.2.3 is "Additional requirement for service providers only: Service providers with remote access to customer premises use unique authentication factors for each customer premises". Password complexity is 8.3.6 | Password length and character classes |
@@ -293,10 +292,13 @@ uses v4.0 numbers, and `SECURITY.md` says the reports map to PCI-DSS v4.0, so a
 PCI DSS report prints these three as Passes against requirements that, in the
 current edition, are about something else.
 
-The SELinux check also maps the Oracle Linux 8 STIG rule `OL08-00-010170`,
-which is not listed because its text was not read. Its RHEL 8 counterpart,
-`RHEL-08-010170`, checks the running mode with `getenforce`, as the plugin
-does, and sets the boot setting only in its fix.
+SELinux had a row in this table until the scan began to read
+`/etc/selinux/config` as well as `getenforce`. On an SELinux host, CIS
+`1.6.1.4` now passes only when both say enforcing. The SELinux check also maps
+the Oracle Linux 8 STIG rule `OL08-00-010170`, whose text was not read. Its
+RHEL 8 counterpart, `RHEL-08-010170`, checks only the running mode with
+`getenforce` and sets the boot setting in its fix, so a host that enforces now
+and boots permissive passes that text and fails here.
 
 ### A value that switches the check off
 
@@ -814,22 +816,24 @@ the package-owned file itself.
 ## Mandatory access control
 
 The MAC plugin has one target and no table: **SELinux in enforcing mode**, where
-SELinux is present. Scan reads only the running mode, through `getenforce`.
-Apply switches it on with `setenforce 1`, which lasts until the next boot; the
-finding tells you to set `SELINUX=enforcing` in `/etc/selinux/config` to make it
-permanent. Apply never writes that file; it only checkpoints it, and rollback
-reads it back to decide which mode to restore. CIS RHEL 10 1.3.1.5,
-as ComplianceAsCode checks it, asks for that boot setting rather than the
-running mode, so a host that is enforcing only until its next reboot passes it;
-see [Where a Pass and the control disagree](#where-a-pass-and-the-control-disagree).
-On a host whose files are not correctly labelled, enforcing mode can stop
-services from starting, so check the audit log for denials after applying.
+SELinux is present. Scan reads the running mode, through `getenforce`, and the
+mode the host boots into, from `/etc/selinux/config`. A host that enforces now
+and does not boot enforcing gets a finding of its own,
+`selinux-config-not-enforcing`, and a file that is missing, unreadable or names
+no mode leaves that check unchecked. Apply switches the running mode on with
+`setenforce 1`, which lasts until the next boot. It never writes the file; it
+only checkpoints it, and rollback reads it back to decide which mode to restore.
+Setting `SELINUX=enforcing` there is your step, and until it is done the next
+scan reports it. CIS RHEL 10 1.3.1.5, as ComplianceAsCode checks it, asks for
+that boot setting. On a host whose files are not correctly labelled, enforcing
+mode can stop services from starting, so check the audit log for denials after
+applying.
 
 AppArmor is reported, not changed: profiles left in complain mode, no profiles
 loaded, or no MAC system at all each produce a finding with the steps to take by
-hand. Severities in the code are High for SELinux not enforcing and for
-AppArmor with no profiles, and Medium for profiles in complain mode and for no
-MAC system.
+hand. Severities in the code are High for SELinux not enforcing, now or at the
+next boot, and for AppArmor with no profiles, and Medium for profiles in
+complain mode and for no MAC system.
 
 ---
 

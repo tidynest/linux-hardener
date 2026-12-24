@@ -5,11 +5,15 @@
 use hardener_common::types::{FindingCategory, PluginId, Severity};
 use hardener_core::{
     ChangeType, CommandOutput, Context, ExceptionOutcome, FileMetadata, MockExecutor, PluginConfig,
-    PolicyException, SystemExecutor, plugin::HardeningPlugin,
+    PolicyException, SystemExecutor,
+    plugin::{HardeningPlugin, ScanResult},
 };
 use hardener_plugins::MacHardeningPlugin;
 use hardener_types::{ComplianceFramework, DeclineReason, StateSource, UncheckedBlocker};
 use std::sync::Arc;
+
+/// Where SELinux records the mode it boots into.
+const SELINUX_CONFIG: &str = "/etc/selinux/config";
 
 /// Creates a mock executor with SELinux in enforcing mode.
 fn selinux_enforcing_executor() -> MockExecutor {
@@ -38,6 +42,7 @@ fn selinux_enforcing_executor() -> MockExecutor {
                 exit_code: 0,
             },
         )
+        .with_file(SELINUX_CONFIG, "SELINUX=enforcing\n")
 }
 
 /// Creates a mock executor with SELinux in permissive mode.
@@ -65,6 +70,7 @@ fn selinux_permissive_executor() -> MockExecutor {
                 exit_code: 0,
             },
         )
+        .with_file(SELINUX_CONFIG, "SELINUX=permissive\n")
 }
 
 /// Creates a mock executor with SELinux disabled.
@@ -92,6 +98,7 @@ fn selinux_disabled_executor() -> MockExecutor {
                 exit_code: 0,
             },
         )
+        .with_file(SELINUX_CONFIG, "SELINUX=disabled\n")
 }
 
 /// Creates a mock executor with AppArmor fully configured.
@@ -460,7 +467,8 @@ async fn test_mac_scan_with_remote_executor() {
                 stderr: String::new(),
                 exit_code: 0,
             },
-        );
+        )
+        .with_file(SELINUX_CONFIG, "SELINUX=permissive\n");
 
     assert!(
         executor.is_remote(),
@@ -730,9 +738,8 @@ async fn an_apparmor_no_profiles_exception_that_has_expired_is_reported_as_decli
     }
 }
 
-/// Same guarantee, for the fourth `Finding`-construction site: no MAC system
-/// detected at all, keyed on "mac-present", the one key the other three
-/// sites cannot speak for.
+/// Same guarantee, for the `Finding` raised when no MAC system is detected at
+/// all, keyed on "mac-present", which no other finding here uses.
 #[tokio::test]
 async fn a_no_mac_system_exception_that_has_expired_is_reported_as_declined() {
     let executor = no_mac_executor();
@@ -1054,8 +1061,7 @@ async fn test_mac_apply_apparmor_advisory_is_not_counted_as_applied() {
 
 /// Creates a mock executor where AppArmor is installed but the current
 /// privilege level cannot read profile state: `aa-status --verbose` exits
-/// non-zero with a stderr naming a privilege failure, as it does on many
-/// hardened hosts for unprivileged callers.
+/// non-zero with the sentence the real tool prints for unprivileged callers.
 fn apparmor_permission_denied_executor() -> MockExecutor {
     MockExecutor::new()
         .with_file_metadata(
@@ -1076,8 +1082,8 @@ fn apparmor_permission_denied_executor() -> MockExecutor {
             &["--verbose"],
             CommandOutput {
                 stdout: String::new(),
-                stderr: "apparmor-status: Permission denied (are you root?)".to_string(),
-                exit_code: 1,
+                stderr: "You do not have enough privilege to read the profile set.\n".to_string(),
+                exit_code: 4,
             },
         )
 }
@@ -1111,6 +1117,11 @@ async fn test_mac_scan_apparmor_permission_denied_is_unchecked_not_silent() {
         .find(|u| u.unchecked_check_id == "apparmor-no-profiles")
         .expect("apparmor-no-profiles must be unchecked when aa-status is root-only");
     assert_eq!(unchecked.unchecked_category, FindingCategory::Kernel);
+    assert_eq!(
+        unchecked.unchecked_blocker,
+        UncheckedBlocker::Privilege,
+        "a privileged re-run would answer this, so the operator must be offered one"
+    );
     assert!(
         !unchecked.unchecked_compliance.is_empty(),
         "the unchecked entry must carry the same compliance mappings the finding would have"
@@ -1218,13 +1229,14 @@ async fn mac_scan_reports_undetectable_as_unchecked_not_absent() {
 /// fine.
 ///
 /// The enforcement-mode controls are declared in this plugin's `coverage()`,
-/// because `selinux-not-enforcing`, `apparmor-complain-mode` and
-/// `apparmor-no-profiles` all map to them. None of those ids can fire when
-/// there is no MAC system to be in the wrong mode, and `no-mac-system` maps
-/// only to the *installation* control. The generator passes a control that is
-/// assessed, unchecked by nothing, and carries no finding, so CIS 1.6.1.4
-/// reported `Pass` on a host that has no MAC system at all, three lines under
-/// the 1.6.1.1 that correctly failed for exactly that reason (#159).
+/// because `selinux-not-enforcing`, `selinux-config-not-enforcing`,
+/// `apparmor-complain-mode` and `apparmor-no-profiles` all map to them. None of
+/// those ids can fire when there is no MAC system to be in the wrong mode, and
+/// `no-mac-system` maps only to the *installation* control. The generator
+/// passes a control that is assessed, unchecked by nothing, and carries no
+/// finding, so CIS 1.6.1.4 reported `Pass` on a host that has no MAC system at
+/// all, three lines under the 1.6.1.1 that correctly failed for exactly that
+/// reason (#159).
 ///
 /// Recording the unreachable checks as unchecked is what routes them to manual
 /// review instead. `Environment` rather than `Privilege`: a MAC system that is
@@ -1272,6 +1284,132 @@ async fn mac_scan_reports_enforcement_unchecked_when_no_mac_system_exists() {
         "the entry must carry CIS 1.6.1.4, the control that was passing \
          vacuously"
     );
+}
+
+/// A command that ran and exited 1 with `stderr`.
+fn exits_one(stderr: &str) -> CommandOutput {
+    CommandOutput {
+        stdout: String::new(),
+        stderr: stderr.to_string(),
+        exit_code: 1,
+    }
+}
+
+/// Asserts that a scan of `executor` found nothing and reported the
+/// enforcement mode as the one check it could not make, with `blocker` and a
+/// reason containing `reason`.
+///
+/// A MAC system that is present and whose mode nobody could read used to leave
+/// findings and unchecked checks both empty, so the report passed the
+/// enforcement controls on a probe that had failed.
+async fn assert_enforcement_mode_unchecked(
+    executor: MockExecutor,
+    blocker: UncheckedBlocker,
+    reason: &str,
+) {
+    let ctx = Context::with_executor(Arc::new(executor));
+    let result = MacHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(
+        result.scan_findings.is_empty(),
+        "a mode nobody read is not a violation: {:?}",
+        result.scan_findings
+    );
+    assert_eq!(
+        result.scan_unchecked.len(),
+        1,
+        "{:?}",
+        result.scan_unchecked
+    );
+    let entry = &result.scan_unchecked[0];
+    assert_eq!(entry.unchecked_check_id, "mac-enforcement-mode");
+    assert_eq!(entry.unchecked_blocker, blocker);
+    assert!(
+        entry.unchecked_reason.contains(reason),
+        "the operator needs the cause, got: {}",
+        entry.unchecked_reason
+    );
+    assert!(
+        entry.unchecked_compliance.iter().any(|m| {
+            m.compliance_framework == ComplianceFramework::CIS
+                && m.compliance_control_id == "1.6.1.4"
+        }),
+        "the entry must carry CIS 1.6.1.4, or that control passes on a failed probe"
+    );
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_missing_getenforce_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/fs/selinux")
+            .with_command_spawn_failure("getenforce"),
+        UncheckedBlocker::Environment,
+        "No such file or directory",
+    )
+    .await;
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_failing_getenforce_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/fs/selinux")
+            .with_command("getenforce", &[], exits_one("getenforce() failed")),
+        UncheckedBlocker::Unknown,
+        "getenforce exited 1: getenforce() failed",
+    )
+    .await;
+}
+
+/// The refusal wording decides the blocker, so an unprivileged operator is
+/// offered the re-run that would help.
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_refused_getenforce_is_blocked_by_privilege() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/fs/selinux")
+            .with_command("getenforce", &[], exits_one("Permission denied")),
+        UncheckedBlocker::Privilege,
+        "Permission denied",
+    )
+    .await;
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn a_missing_aa_status_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/kernel/security/apparmor")
+            .with_command_spawn_failure("aa-status"),
+        UncheckedBlocker::Environment,
+        "No such file or directory",
+    )
+    .await;
+}
+
+// assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.
+#[tokio::test]
+async fn an_unrecognised_aa_status_failure_leaves_the_mode_unchecked() {
+    assert_enforcement_mode_unchecked(
+        MockExecutor::new()
+            .with_directory("/sys/kernel/security/apparmor")
+            .with_command(
+                "aa-status",
+                &["--verbose"],
+                exits_one("apparmor filesystem is not mounted."),
+            ),
+        UncheckedBlocker::Unknown,
+        "aa-status exited 1: apparmor filesystem is not mounted.",
+    )
+    .await;
 }
 
 /// The enforcement entry is reported whether or not the operator has excused
@@ -1473,11 +1611,12 @@ async fn every_mac_finding_names_the_exception_key_that_silences_it() {
     }
 }
 
-/// `getenforce`, `aa-status` and /sys/fs say what the kernel enforces now. A
-/// mode set in /etc/selinux/config for the next boot is not read by the scan,
-/// so no MAC verdict may claim it.
+/// `getenforce`, `aa-status` and /sys/fs say what the kernel enforces now, so a
+/// finding raised from them claims no more than that. The one finding about the
+/// next boot is `selinux-config-not-enforcing`, covered below. The plugin reads
+/// both states, so a clean scan is labelled with both.
 #[tokio::test]
-async fn every_mac_finding_is_about_the_running_state() {
+async fn every_mac_finding_from_a_live_probe_is_about_the_running_state() {
     let plugin = MacHardeningPlugin::new();
     for executor in [
         selinux_permissive_executor(),
@@ -1497,5 +1636,155 @@ async fn every_mac_finding_is_about_the_running_state() {
             );
         }
     }
-    assert_eq!(plugin.metadata().plugin_reads, StateSource::Running);
+    assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
+}
+
+/// Scans `executor` with nothing excused.
+async fn scan_mac(executor: MockExecutor) -> ScanResult {
+    MacHardeningPlugin::new()
+        .scan(
+            &Context::with_executor(Arc::new(executor)),
+            &PluginConfig::default(),
+        )
+        .await
+        .expect("mac scan should not error")
+}
+
+#[tokio::test]
+async fn an_enforcing_host_that_boots_enforcing_is_clean() {
+    let result = scan_mac(selinux_enforcing_executor()).await;
+
+    assert!(
+        result.scan_findings.is_empty(),
+        "{:?}",
+        result.scan_findings
+    );
+    assert!(
+        result.scan_unchecked.is_empty(),
+        "both modes were read, so nothing is left unchecked: {:?}",
+        result.scan_unchecked
+    );
+}
+
+/// `setenforce 1` on a host whose file says permissive holds until the next
+/// reboot, and the scan used to read only the half that looked right (#240).
+#[tokio::test]
+async fn an_enforcing_host_that_boots_into_another_mode_is_a_finding() {
+    for saved in ["permissive", "disabled"] {
+        let executor =
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, &format!("SELINUX={saved}\n"));
+        let result = scan_mac(executor).await;
+
+        assert_eq!(result.scan_findings.len(), 1, "saved mode {saved}");
+        let finding = &result.scan_findings[0];
+        assert_eq!(finding.finding_id, "selinux-config-not-enforcing");
+        assert_eq!(finding.finding_current_value, saved);
+        assert_eq!(finding.finding_severity, Severity::High);
+        assert_eq!(finding.finding_state_source, StateSource::Saved);
+        assert_eq!(
+            finding.finding_exception_key.as_deref(),
+            Some("selinux-enforcing")
+        );
+        assert_eq!(
+            finding.finding_remediation_steps,
+            ["Edit /etc/selinux/config and set SELINUX=enforcing"]
+        );
+        assert!(
+            finding.finding_compliance.iter().any(|m| {
+                m.compliance_framework == ComplianceFramework::CIS
+                    && m.compliance_control_id == "1.6.1.4"
+            }),
+            "the finding must fail the enforcement control"
+        );
+        assert!(result.scan_unchecked.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn an_exception_for_the_mode_covers_the_saved_mode_too() {
+    let executor = selinux_enforcing_executor().with_file(SELINUX_CONFIG, "SELINUX=permissive\n");
+    let result = MacHardeningPlugin::new()
+        .scan(
+            &Context::with_executor(Arc::new(executor)),
+            &mac_exception_config("selinux-enforcing"),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(result.scan_findings.len(), 1);
+    assert!(result.scan_findings[0].is_policy_excepted());
+}
+
+#[tokio::test]
+async fn a_permissive_host_that_boots_enforcing_needs_only_setenforce() {
+    let executor = selinux_permissive_executor().with_file(SELINUX_CONFIG, "SELINUX=enforcing\n");
+    let result = scan_mac(executor).await;
+
+    assert_eq!(result.scan_findings.len(), 1, "one deviation, one finding");
+    let finding = &result.scan_findings[0];
+    assert_eq!(finding.finding_id, "selinux-not-enforcing");
+    let steps = &finding.finding_remediation_steps;
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert!(steps[0].starts_with("Run: setenforce 1"), "{steps:?}");
+}
+
+/// A running mode that is right says nothing about the next boot, so a saved
+/// mode nobody could learn is a gap in the evidence and not a pass.
+#[tokio::test]
+async fn a_saved_mode_that_could_not_be_learned_is_unchecked() {
+    let cases = [
+        (
+            "unreadable",
+            selinux_enforcing_executor().with_read_permission_denied(SELINUX_CONFIG),
+            UncheckedBlocker::Privilege,
+            "could not determine the mode SELinux boots into",
+        ),
+        (
+            "only a commented directive",
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, "#SELINUX=enforcing\n"),
+            UncheckedBlocker::Unknown,
+            "no SELINUX= line in /etc/selinux/config names a mode",
+        ),
+        (
+            "a directive with no value",
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, "SELINUX=\n"),
+            UncheckedBlocker::Unknown,
+            "no SELINUX= line in /etc/selinux/config names a mode",
+        ),
+        (
+            "missing",
+            selinux_enforcing_executor().without_file(SELINUX_CONFIG),
+            UncheckedBlocker::Environment,
+            "/etc/selinux/config does not exist",
+        ),
+    ];
+
+    for (case, executor, blocker, reason) in cases {
+        let result = scan_mac(executor).await;
+
+        assert!(
+            result.scan_findings.is_empty(),
+            "{case}: {:?}",
+            result.scan_findings
+        );
+        assert_eq!(result.scan_unchecked.len(), 1, "{case}");
+        let entry = &result.scan_unchecked[0];
+        assert_eq!(
+            entry.unchecked_check_id, "selinux-config-not-enforcing",
+            "{case}"
+        );
+        assert_eq!(entry.unchecked_blocker, blocker, "{case}");
+        assert!(
+            entry.unchecked_reason.contains(reason),
+            "{case}: {}",
+            entry.unchecked_reason
+        );
+        assert!(
+            entry.unchecked_compliance.iter().any(|m| {
+                m.compliance_framework == ComplianceFramework::CIS
+                    && m.compliance_control_id == "1.6.1.4"
+            }),
+            "{case}: the entry must carry the control it leaves open"
+        );
+    }
 }

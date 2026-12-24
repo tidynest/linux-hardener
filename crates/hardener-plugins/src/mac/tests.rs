@@ -141,17 +141,29 @@ async fn a_host_with_no_selinux_config_reloads_apparmor() {
 
 #[test]
 fn the_mode_parse_skips_comments_and_takes_the_first_directive() {
-    // Pins the parse contract rather than the fix: SELinux itself takes the
-    // first SELINUX= line, and a commented one sets nothing.
+    // Pins the parse contract rather than the fix: The first SELINUX= line that
+    // names a mode wins, and a commented one sets nothing.
+    let argument = |content| selinux_config_mode(content).map(setenforce_argument);
     assert_eq!(
-        selinux_mode_argument("# SELINUX=disabled\nSELINUX=enforcing\nSELINUX=permissive\n"),
+        argument("# SELINUX=disabled\nSELINUX=enforcing\nSELINUX=permissive\n"),
         Some("1")
     );
-    assert_eq!(selinux_mode_argument("#SELINUX=enforcing\n"), None);
-    assert_eq!(selinux_mode_argument("  SELINUX=permissive  \n"), Some("0"));
+    assert_eq!(argument("#SELINUX=enforcing\n"), None);
+    assert_eq!(argument("  SELINUX=permissive  \n"), Some("0"));
     // Not enforcing, and setenforce cannot disable SELinux at runtime.
-    assert_eq!(selinux_mode_argument("SELINUX=disabled\n"), Some("0"));
-    assert_eq!(selinux_mode_argument("SELINUXTYPE=targeted\n"), None);
+    assert_eq!(argument("SELINUX=disabled\n"), Some("0"));
+    assert_eq!(argument("SELINUXTYPE=targeted\n"), None);
+    // The mode is the first word of the value, and an empty value names none.
+    assert_eq!(
+        selinux_config_mode("SELINUX=enforcing # note\n"),
+        Some("enforcing")
+    );
+    assert_eq!(selinux_config_mode("SELINUX=\n"), None);
+    assert_eq!(selinux_config_mode("SELINUX=   \n"), None);
+    assert_eq!(
+        selinux_config_mode("SELINUX=\nSELINUX=permissive\n"),
+        Some("permissive")
+    );
 }
 
 #[tokio::test]
@@ -346,7 +358,7 @@ fn selinux_enforcing_has_privacy_and_iso_mappings() {
 ///
 /// `MAC_ENFORCEMENT_FINDING_TYPES` is maintained by hand as a subset of
 /// `MAC_FINDING_TYPES`, and it decides which controls the `Absent` arm reports
-/// unchecked. A fourth enforcement id added to the wider table alone would map
+/// unchecked. A new enforcement id added to the wider table alone would map
 /// a control that `coverage()` declares assessed and that nothing then records
 /// as unevaluable, which is exactly the construction that made CIS 1.6.1.4 pass
 /// on a host with no MAC system (#159). Nothing else in this file would notice:
@@ -644,5 +656,36 @@ async fn a_failed_spawn_reports_the_reason_and_not_only_the_command() {
         message.contains("No such file or directory"),
         "the message names the command but drops the reason it failed, which is \
          the half an operator needs: {message}"
+    );
+}
+
+/// The remedy names only the steps the host still needs.
+///
+/// A disabled host with a correct file is its own case: `setenforce` refuses to
+/// run there, so offering it would be a step that cannot work.
+#[test]
+fn the_selinux_remedy_names_only_the_steps_that_are_left() {
+    let saved_enforcing = selinux_remediation("Permissive", true);
+    assert_eq!(saved_enforcing.len(), 1);
+    assert!(saved_enforcing[0].starts_with("Run: setenforce 1"));
+
+    let disabled = selinux_remediation("Disabled", true);
+    assert_eq!(disabled.len(), 1);
+    assert!(disabled[0].starts_with("Reboot"));
+
+    assert_eq!(
+        selinux_remediation("Permissive", false),
+        [
+            "Run: setenforce 1",
+            "Edit /etc/selinux/config and set SELINUX=enforcing"
+        ]
+    );
+    // setenforce fails on a disabled host, so no step may offer it.
+    assert_eq!(
+        selinux_remediation("Disabled", false),
+        [
+            "Edit /etc/selinux/config and set SELINUX=enforcing",
+            "Reboot: setenforce cannot enable SELinux while it is disabled"
+        ]
     );
 }
