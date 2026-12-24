@@ -1,5 +1,5 @@
 // =============================================================================
-// DASHBOARD TESTS (T-DASH-01..11) - Linux Hardener GUI Tests
+// DASHBOARD TESTS (T-DASH-01..13) - Linux Hardener GUI Tests
 // =============================================================================
 //
 // The redesign renamed the heading, replaced the numeric score panel with a
@@ -83,6 +83,14 @@ test.describe('Dashboard', () => {
       .getByRole('link', { name: 'Hardening' })
       .click();
     await expect(page).toHaveURL(/\/hardening/);
+  });
+
+  // T-DASH-13: The last two pages have number shortcuts of their own
+  test('T-DASH-13: Ctrl+6 and Ctrl+7 open Fleet Apply and Settings', async ({ page }) => {
+    await page.keyboard.press('Control+6');
+    await expect(page).toHaveURL(/\/fleet-apply$/);
+    await page.keyboard.press('Control+7');
+    await expect(page).toHaveURL(/\/settings$/);
   });
 
   // T-DASH-07: Initial activity shows empty state

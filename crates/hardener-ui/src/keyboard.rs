@@ -47,28 +47,6 @@ pub fn use_global_keyboard(app_state: AppState) {
                 handle_escape(app_state, is_fullscreen);
             }
 
-            // Ctrl+1..5: Page navigation
-            "1" if ctrl && !shift && !alt => {
-                ev.prevent_default();
-                navigate("/", Default::default());
-            }
-            "2" if ctrl && !shift && !alt => {
-                ev.prevent_default();
-                navigate("/analysis", Default::default());
-            }
-            "3" if ctrl && !shift && !alt => {
-                ev.prevent_default();
-                navigate("/hardening", Default::default());
-            }
-            "4" if ctrl && !shift && !alt => {
-                ev.prevent_default();
-                navigate("/fleet", Default::default());
-            }
-            "5" if ctrl && !shift && !alt => {
-                ev.prevent_default();
-                navigate("/scheduler", Default::default());
-            }
-
             // Ctrl+Shift+S: Trigger scan from anywhere
             "S" if ctrl && shift && !alt => {
                 ev.prevent_default();
@@ -83,7 +61,17 @@ pub fn use_global_keyboard(app_state: AppState) {
                 cycle_theme(app_state);
             }
 
-            _ => {}
+            // Ctrl+1..7: Page navigation
+            key => {
+                if ctrl
+                    && !shift
+                    && !alt
+                    && let Some(route) = page_shortcut(key)
+                {
+                    ev.prevent_default();
+                    navigate(route, Default::default());
+                }
+            }
         }
     });
 
@@ -96,6 +84,20 @@ pub fn use_global_keyboard(app_state: AppState) {
     // Leak the closure so it lives as long as the app
     // (Leptos doesn't currently provide a cleanup hook for global listeners)
     handler.forget();
+}
+
+/// The route that Ctrl plus `key` jumps to, if `key` is a page shortcut.
+fn page_shortcut(key: &str) -> Option<&'static str> {
+    match key {
+        "1" => Some("/"),
+        "2" => Some("/analysis"),
+        "3" => Some("/hardening"),
+        "4" => Some("/fleet"),
+        "5" => Some("/scheduler"),
+        "6" => Some("/fleet-apply"),
+        "7" => Some("/settings"),
+        _ => None,
+    }
 }
 
 /// Returns true if the currently focused element is a text input, textarea, or select.
@@ -203,3 +205,6 @@ fn cycle_theme(app_state: AppState) {
     let next = THEMES[(idx + 1) % THEMES.len()].0;
     app_state.theme.set(next.to_string());
 }
+
+#[cfg(test)]
+mod tests;

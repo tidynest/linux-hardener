@@ -196,9 +196,9 @@ Seven pages in total, reached from the grouped left sidebar: Dashboard,
 Analysis and Hardening (grouped Local); Hosts (the merged read-only
 multi-host scan posture and remote scanning), Fleet Apply (apply and roll
 back across hosts) and Scheduler (grouped Fleet); plus Settings (theme
-picker and About), pinned below the groups. `Ctrl+1` to `Ctrl+5` jump to
-Dashboard, Analysis, Hardening, Hosts and Scheduler; Fleet Apply and Settings
-have no dedicated shortcut yet. `Ctrl+Shift+S` starts a scan from anywhere,
-`Alt+T` cycles themes, `F11` toggles fullscreen, `Escape` closes panels. The
-old single-host `/remote` route still resolves and redirects to Hosts, so an
+picker and About), pinned below the groups. `Ctrl+1` to `Ctrl+7` jump to
+Dashboard, Analysis, Hardening, Hosts, Scheduler, Fleet Apply and Settings.
+`Ctrl+Shift+S` starts a scan from anywhere, `Alt+T` cycles themes, `F11`
+toggles fullscreen, `Escape` closes panels. The old single-host `/remote` route
+still resolves and redirects to Hosts, so an
 existing bookmark keeps working.

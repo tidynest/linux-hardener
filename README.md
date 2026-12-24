@@ -355,7 +355,7 @@ including a light theme and a WCAG AAA high-contrast theme.
 
 | Shortcut | Action |
 |---|---|
-| Ctrl+1 to Ctrl+5 | Dashboard, Analysis, Hardening, Hosts, Scheduler |
+| Ctrl+1 to Ctrl+7 | Dashboard, Analysis, Hardening, Hosts, Scheduler, Fleet Apply, Settings |
 | Ctrl+Shift+S | Run a scan from any page |
 | Alt+T | Cycle themes |
 | Escape | Close detail panels, exit fullscreen |
@@ -363,8 +363,8 @@ including a light theme and a WCAG AAA high-contrast theme.
 | Arrow keys | Move within tab bars and segmented controls |
 | Enter or Space | Open a finding |
 
-Fleet Apply and Settings have no shortcut yet. The interface is built against
-WAI-ARIA: tab semantics, a skip link, live regions and managed focus.
+The interface is built against WAI-ARIA: tab semantics, a skip link, live regions
+and managed focus.
 
 The frontend also builds as a browser application through Trunk, which renders
 every page but cannot scan, apply or report, since those need the Tauri backend.
