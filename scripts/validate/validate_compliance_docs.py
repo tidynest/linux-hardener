@@ -7,14 +7,13 @@ Why not control counts? Post-rework the per-framework control catalogues are
 split between curated files (`cis.rs`, `iso27001.rs`) and plugin-declared
 coverage that is aggregated at runtime, so a static per-control count is no
 longer meaningful here. This validator therefore checks the framework *list*:
-every enum variant must appear in each documented framework table, and no table
-may list a framework the code does not define.
+every enum variant must appear in each documented framework table and prose list.
 
 Usage:
     ./scripts/validate/validate_compliance_docs.py
 
 Exit codes:
-    0: every enum framework is documented in each table (and vice versa)
+    0: every enum framework is named by each table and prose list
     1: drift between the enum and the docs
 
 Checks:
@@ -22,6 +21,7 @@ Checks:
     - docs/ROADMAP.md framework table
     - scripts/test/full-test-suite.sh `FRAMEWORKS`, the table the cross-distro
       matrix renders a report and a PDF for
+    - the prose lists in README.md, SECURITY.md and CONTRIBUTING.md
 
 The last of those was added on 2026-08-19, after that array was found naming
 seven of the ten: soc2, 800-171 and fedramp were rendered on no distribution and
@@ -48,7 +48,7 @@ NC = "\033[0m"  # No colour
 DOC_MARKERS = {
     "CIS": "CIS",
     "STIG": "STIG",
-    "NIST": "NIST",
+    "NIST": "800-53",  # bare "NIST" would be satisfied by 800-171
     "PCIDSS": "PCI",  # docs write "PCI-DSS"
     "HIPAA": "HIPAA",
     "GDPR": "GDPR",
@@ -57,6 +57,13 @@ DOC_MARKERS = {
     "NIST800171": "800-171",  # docs write "NIST SP 800-171"
     "FedRAMP": "FedRAMP",
 }
+
+# (file, pattern opening the one paragraph or list item that names the frameworks)
+PROSE_LISTS = [
+    ("README.md", r"Findings are mapped onto"),
+    ("SECURITY.md", r"\*\*Compliance Coverage\*\*"),
+    ("CONTRIBUTING.md", r"Map to relevant compliance frameworks"),
+]
 
 
 def find_project_root() -> Path:
@@ -165,6 +172,46 @@ def framework_table_cells(content: str) -> list[str]:
     return cells
 
 
+def prose_block(content: str, anchor: str) -> str | None:
+    """The paragraph or list item opened by `anchor`, on one line.
+
+    None unless the anchor matches exactly once: a list that moved or was
+    reworded must fail rather than pass unread. The block stops at a blank line
+    or the next list item, so a mention elsewhere in the file does not count.
+    """
+    matches = list(re.finditer(anchor, content))
+    if len(matches) != 1:
+        return None
+    rest = content[matches[0].start() :]
+    block = re.split(r"\n\s*\n|\n(?=\s*(?:\d+\.|[-*]) )", rest, maxsplit=1)[0]
+    # Joined so that a name wrapped over two lines, such as "SOC 2", still reads.
+    return " ".join(block.split())
+
+
+def check_prose_lists(root: Path, frameworks: list[str]) -> bool:
+    """Hold each prose list of frameworks to the enum. True on drift."""
+    has_errors = False
+    for rel, anchor in PROSE_LISTS:
+        print(f"{BLUE}Checking {rel} prose list...{NC}")
+        path = root / rel
+        block = prose_block(path.read_text(), anchor) if path.exists() else None
+        if block is None:
+            has_errors = True
+            print(f"  {RED}Anchor '{anchor}' not found exactly once{NC}\n")
+            continue
+
+        missing = [fw for fw in frameworks if DOC_MARKERS.get(fw, fw) not in block]
+        if missing:
+            has_errors = True
+            print(f"  {RED}Frameworks missing from the list:{NC}")
+            for fw in missing:
+                print(f"    - {fw} (expected marker '{DOC_MARKERS.get(fw, fw)}')")
+        else:
+            print(f"  {GREEN}✓ All {len(frameworks)} frameworks listed{NC}")
+        print()
+    return has_errors
+
+
 def main():
     print(f"{BLUE}Validating compliance framework documentation...{NC}\n")
     root = find_project_root()
@@ -215,6 +262,7 @@ def main():
             print(f"  {GREEN}✓ All {len(frameworks)} frameworks documented{NC}")
         print()
 
+    has_errors |= check_prose_lists(root, frameworks)
     has_errors |= check_suite_table(root, frameworks)
 
     if has_errors:

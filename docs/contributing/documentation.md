@@ -559,7 +559,7 @@ Parses the CLI command definitions in `crates/hardener-cli/src/cli.rs` and cross
 ./scripts/validate/validate_compliance_docs.py
 ```
 
-Checks that every framework defined in the `ComplianceFramework` enum (`crates/hardener-types/src/lib.rs`) appears in each documented framework table (`docs/architecture/architecture.md` and `docs/ROADMAP.md`), and that no table lists a framework the code does not define. It validates the framework list rather than per-control counts, because post-rework catalogues are plugin-declared and aggregated at runtime (static per-control counts are no longer meaningful here). Grouped with the slower checks.
+Checks that every framework defined in the `ComplianceFramework` enum (`crates/hardener-types/src/lib.rs`) appears in each documented framework table (`docs/architecture/architecture.md` and `docs/ROADMAP.md`) and in the prose lists of `README.md`, `SECURITY.md` and `CONTRIBUTING.md`, each anchored on one paragraph or list item and failing when the anchor is not found. The `FRAMEWORKS` array in `scripts/test/full-test-suite.sh` must match the enum exactly. It validates the framework list rather than per-control counts, because post-rework catalogues are plugin-declared and aggregated at runtime (static per-control counts are no longer meaningful here). Grouped with the slower checks.
 
 ### Cross-document facts
 
