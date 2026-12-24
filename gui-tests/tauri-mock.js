@@ -1128,7 +1128,7 @@
         return remoteHosts;
 
       case 'save_remote_host': {
-        const profile = args;
+        const { profile } = args;
         const idx = remoteHosts.findIndex((h) => h.name === profile.name);
         if (idx >= 0) remoteHosts[idx] = profile;
         else remoteHosts.push(profile);
