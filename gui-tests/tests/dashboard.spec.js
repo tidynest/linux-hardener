@@ -68,8 +68,21 @@ test.describe('Dashboard', () => {
   // page that now links to /analysis.
   test('T-DASH-05: activity entry links to Analysis', async ({ page }) => {
     await runScan(page);
+    // The new page must take focus without scrolling. WebKitGTK, which the app
+    // runs on, otherwise scrolls the masthead away. Chromium does not, so the
+    // request is what can be checked here, not the scroll position.
+    await page.evaluate(() => {
+      window.mainFocus = [];
+      const focus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (options) {
+        if (this.id === 'main-content') window.mainFocus.push(options?.preventScroll);
+        return focus.call(this, options);
+      };
+    });
     await page.getByRole('link', { name: 'View' }).first().click();
     await expect(page).toHaveURL(/\/analysis/);
+    await expect(page.locator('#main-content')).toBeFocused();
+    expect(await page.evaluate(() => window.mainFocus)).toEqual([true]);
   });
 
   // T-DASH-06: Hardening is reachable from the masthead

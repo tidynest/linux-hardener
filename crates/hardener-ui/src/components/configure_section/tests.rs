@@ -193,11 +193,16 @@ fn failure_detail_and_manual_step_detail_are_empty_without_a_match() {
 
 #[test]
 fn a_review_lists_changes_then_problems_then_clean_areas() {
+    let issue = crate::types::ValidationIssue {
+        validation_issue_severity: crate::types::Severity::High,
+        validation_issue_message: "i".to_string(),
+        validation_issue_config_key: None,
+    };
     let decision = |changes: usize, issues: usize| PreviewDecision {
         plugin_id: "ssh-hardening".to_string(),
         verified_compliant: false,
         estimated_changes: vec!["c".to_string(); changes],
-        issues: vec!["i".to_string(); issues],
+        issues: vec![issue.clone(); issues],
         exceptions: vec![],
     };
     assert!(review_rank(&decision(1, 1)) < review_rank(&decision(0, 1)));
@@ -212,7 +217,10 @@ fn a_partial_result_is_red_only_when_nothing_was_applied() {
     };
     let applied = a_result(vec![ok_change()]);
     let skipped = a_result(vec![]);
-    assert_eq!(partial_tone(&[failed.clone()]), "outcome-failed");
+    assert_eq!(
+        partial_tone(std::slice::from_ref(&failed)),
+        "outcome-failed"
+    );
     assert_eq!(partial_tone(&[failed, applied]), "outcome-attention");
     assert_eq!(partial_tone(&[skipped]), "outcome-none");
 }
