@@ -1064,7 +1064,11 @@ fn the_pam_reader_stops_at_the_first_line_naming_the_key() {
         ("remember\nremember = 10\n", Some("")),
         ("remember =\nremember = 10\n", Some("")),
         ("remember # 2\nremember = 10\n", Some("")),
-        ("remember = 10 # was 2\n", Some("10")),
+        ("remember = 10 # was 2\n", Some("10 ")),
+        ("remember = 10\nremember = 2\n", Some("10")),
+        ("remember = 10 \t\n", Some("10 \t")),
+        ("remember = 10\r\n", Some("10\r")),
+        ("remember\r\n", Some("")),
         (
             "# remember = 2\n\nremembered = 3\nremember=10\n",
             Some("10"),
@@ -1227,6 +1231,21 @@ fn removing_a_login_defs_duplicate_does_not_spoil_the_entry_above_it() {
             "a second write changes nothing: {content:?}"
         );
     }
+}
+
+/// `pam_unix` takes a carriage return as part of the value, so the line written
+/// has none. The other lines keep theirs.
+#[test]
+fn the_written_login_defs_line_has_no_carriage_return() {
+    assert_eq!(
+        set_login_defs_directive(
+            "UMASK 022\r\nPASS_MAX_DAYS 99999\r\nUSERGROUPS_ENAB yes\r\n",
+            "PASS_MAX_DAYS",
+            "90",
+            true
+        ),
+        "UMASK 022\r\nPASS_MAX_DAYS 90\nUSERGROUPS_ENAB yes\r\n"
+    );
 }
 
 /// A line that was joined before the write is left as it is: The writer guards

@@ -1763,6 +1763,91 @@ fn a_sha_maximum_libeconf_does_not_see_is_judged_and_replaced() {
     }
 }
 
+/// Built without libeconf, `pam_unix` from Linux-PAM 1.6.0 on does not take such
+/// a line as a number and uses 5000 rounds. shadow and libeconf both drop the
+/// white space and see 100000.
+#[test]
+fn a_sha_maximum_with_white_space_after_it_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH);
+    let fips = || HostProbe {
+        fips: Tri::Yes,
+        ..capable()
+    };
+    for end in [" \n", "\t\n", "\r\n"] {
+        let h = hashing(
+            &format!(
+                "SHA_CRYPT_MAX_ROUNDS 100000{end}ENCRYPT_METHOD SHA512\n\
+                 SHA_CRYPT_MIN_ROUNDS 100000\n"
+            ),
+            stack(),
+            fips(),
+        );
+        let (_, _, reading) = h
+            .cost_on(&config, &h.login_defs)
+            .expect("a SHA cost applies");
+        assert_eq!(reading.lowest, Some(5000), "{end:?}");
+        let pam_value = pam_search_value(&h.login_defs, SHA_CRYPT_MAX_ROUNDS);
+        assert_eq!(
+            reader_values(&h.login_defs, SHA_CRYPT_MAX_ROUNDS, pam_value),
+            ["100000 followed by white space", "100000"],
+            "{end:?}"
+        );
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("SHA_CRYPT_MAX_ROUNDS", "100000".to_string())],
+            "{end:?}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(
+            projected,
+            "SHA_CRYPT_MAX_ROUNDS 100000\nENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 100000\n",
+            "{end:?}"
+        );
+        let again = hashing(&projected, stack(), fips());
+        assert!(again.plan_writes(&config).is_empty(), "{end:?}");
+    }
+}
+
+/// The first value is what `pam_unix` takes without libeconf.
+#[test]
+fn a_pam_unix_number_must_end_the_line_from_linux_pam_1_6_on() {
+    let unknown = HostProbe {
+        pam_reads_cost_factor: Tri::Unknown,
+        ..capable()
+    };
+    for (value, probe, expected) in [
+        ("8", capable(), Some(8)),
+        ("8 ", capable(), None),
+        ("8 ", unknown, None),
+        ("8 # note", capable(), None),
+        ("8 ", ubuntu_2404(), Some(8)),
+        ("2147483647", capable(), Some(2_147_483_647)),
+        ("2147483648", capable(), None),
+    ] {
+        let [plain, _] = pam_login_defs_numbers::<i64>(
+            &format!("YESCRYPT_COST_FACTOR {value}\n"),
+            YESCRYPT_COST_FACTOR,
+            &probe,
+        );
+        assert_eq!(plain, expected, "{value:?} with {probe:?}");
+    }
+}
+
+/// `pam_unix` matches a method by prefix, so white space after it is harmless
+/// and is not a second value.
+#[test]
+fn a_method_with_white_space_after_it_is_one_value() {
+    let h = hashing(
+        "ENCRYPT_METHOD YESCRYPT \r\n",
+        lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD),
+        capable(),
+    );
+    assert_eq!(h.method.weakest, Some(HashMethod::Yescrypt));
+    assert!(h.method.notes.is_empty(), "{:?}", h.method.notes);
+}
+
 /// Only a `pam_unix` without libeconf reads the lowercase line. Its 8 does not
 /// make the file right for the readers that get the default of 5, so the line is
 /// respelled for all of them.

@@ -394,17 +394,16 @@ pub fn login_defs_number(value: &str) -> Option<i64> {
 /// `pam_unix` gets the first value of [`login_defs_definitions`] there. Read
 /// from Linux-PAM 1.5.1, 1.5.3 and 1.7.1.
 ///
-/// The value is its first word, where libpam returns the rest of the line: The
-/// modules match a prefix or scan a number, so nothing after it counts.
+/// The value is the rest of the line up to a comment, as libpam returns it, with
+/// any white space at its end. That includes the carriage return of a CRLF line.
+/// What the end means is up to the module: `pam_pwhistory` ignores it, while
+/// `pam_unix` from Linux-PAM 1.6.0 on rejects a number with anything after it.
 pub fn parse_pam_search_key(content: &str, key: &str) -> Option<String> {
-    content.lines().find_map(|line| {
-        let live = before_comment(line).trim();
-        let (name, rest) = split_directive(live);
+    // Not `str::lines`, which would drop that carriage return.
+    content.split('\n').find_map(|line| {
+        let (name, rest) = split_directive(before_comment(line).trim_start());
         name.eq_ignore_ascii_case(key).then(|| {
             rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=')
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
                 .to_string()
         })
     })
@@ -764,6 +763,10 @@ fn lines_with_directive(
 /// also the line below a removed definition, which can be all that kept it away
 /// from the entry of another key. An empty line would end the entry as well,
 /// but it would not say why it is there.
+///
+/// The written line ends in a bare line feed even in a CRLF file, because
+/// `pam_unix` counts the carriage return as part of the value: See
+/// [`parse_pam_search_key`].
 pub fn set_login_defs_directive(
     content: &str,
     name: &str,
@@ -801,7 +804,12 @@ pub fn set_login_defs_directive(
         touched = line.trim() == written;
         let live = before_comment(&line).trim();
         above = (!live.is_empty()).then(|| split_directive(live).0.to_string());
-        out.push_str(&line);
+        if touched {
+            out.push_str(&written);
+            out.push('\n');
+        } else {
+            out.push_str(&line);
+        }
     }
     out
 }

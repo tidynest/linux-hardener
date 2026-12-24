@@ -1792,8 +1792,10 @@ async fn read_effective_threshold(
             // pam_pwhistory stops at the first line naming the key, where
             // pam_faillock lets a later one overwrite it. With no value on that
             // line it falls back to its default, as if the key were not set.
+            // It scans a number, so nothing after the first word counts.
             let value = if conf == PWHISTORY_CONF {
-                parse_pam_search_key(content, arg).filter(|v| !v.is_empty())
+                parse_pam_search_key(content, arg)
+                    .and_then(|v| v.split_whitespace().next().map(str::to_string))
             } else {
                 parse_last_config_value(content, arg, ConfigFormat::KeyValue, true)
             };

@@ -58,7 +58,6 @@ use hardener_core::{
 };
 use hardener_types::ExceptionOutcome;
 use std::path::Path;
-use std::str::FromStr;
 use tracing::{info, warn};
 
 /// The algorithm key, and the exception key that excuses its finding.
@@ -701,13 +700,46 @@ fn lowest_shadow_number(login_defs: &str, key: &str) -> Option<Option<i64>> {
 /// value, so each path is judged on its own.
 fn pam_login_defs_values(login_defs: &str, key: &str) -> [Option<String>; 2] {
     let [libeconf, _] = login_defs_definitions(login_defs, key);
-    [parse_pam_search_key(login_defs, key), libeconf]
+    [pam_search_value(login_defs, key), libeconf]
 }
 
-/// [`pam_login_defs_values`] as numbers, `None` for a value that is not one.
-/// `pam_unix` reads them with base 10, unlike shadow.
-fn pam_login_defs_numbers<N: FromStr>(login_defs: &str, key: &str) -> [Option<N>; 2] {
-    pam_login_defs_values(login_defs, key).map(|value| value?.parse().ok())
+/// `key` as a `pam_unix` without libeconf takes it. What follows a method does
+/// not count, because `pam_unix` matches a prefix, so that is its first word. A
+/// number comes with whatever follows it, which makes it invalid.
+fn pam_search_value(login_defs: &str, key: &str) -> Option<String> {
+    let value = parse_pam_search_key(login_defs, key)?;
+    Some(if key == ENCRYPT_METHOD {
+        value
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    } else {
+        value
+    })
+}
+
+/// [`pam_login_defs_values`] as numbers, `None` for a value `pam_unix` rejects
+/// before it falls back to its default. It reads them with base 10, unlike
+/// shadow, into a C `int`.
+///
+/// From Linux-PAM 1.6.0 on, a number with anything after it is rejected, a space
+/// or a carriage return included. The check was read from the installed 1.7.4.
+/// Only where the probe showed an older release does the first word count.
+fn pam_login_defs_numbers<N: TryFrom<i32>>(
+    login_defs: &str,
+    key: &str,
+    probe: &HostProbe,
+) -> [Option<N>; 2] {
+    pam_login_defs_values(login_defs, key).map(|value| {
+        let value = value?;
+        let text = if probe.pam_reads_cost_factor == Tri::No {
+            value.split_whitespace().next()?
+        } else {
+            value.as_str()
+        };
+        N::try_from(text.parse::<i32>().ok()?).ok()
+    })
 }
 
 /// Every distinct value `login.defs` gives its readers for `key`: `pam`, the
@@ -716,10 +748,11 @@ fn pam_login_defs_numbers<N: FromStr>(login_defs: &str, key: &str) -> [Option<N>
 fn reader_values(login_defs: &str, key: &str, pam: Option<String>) -> Vec<String> {
     let mut values = Vec::new();
     for value in pam.into_iter().chain(shadow_values(login_defs, key)) {
-        let shown = if value.is_empty() {
-            "no value".to_string()
-        } else {
-            value
+        let shown = match value.trim_end() {
+            "" => "no value".to_string(),
+            // Not visible otherwise, and it is why the line is replaced.
+            text if text.len() < value.len() => format!("{text} followed by white space"),
+            _ => value,
         };
         if !values.contains(&shown) {
             values.push(shown);
@@ -800,7 +833,7 @@ pub(super) fn read_method(
         )),
         _ => {}
     }
-    let pam_reads = parse_pam_search_key(login_defs, ENCRYPT_METHOD)
+    let pam_reads = pam_search_value(login_defs, ENCRYPT_METHOD)
         .filter(|_| stack_uses_login_defs_method(stack));
     let values = reader_values(login_defs, ENCRYPT_METHOD, pam_reads);
     if values.len() > 1 {
@@ -956,7 +989,7 @@ pub(super) fn read_yescrypt_cost(
         }
     };
     // An invalid factor is logged and ignored by pam_unix 1.6.0 and later.
-    let [one, other] = pam_login_defs_numbers::<i64>(login_defs, YESCRYPT_COST_FACTOR)
+    let [one, other] = pam_login_defs_numbers::<i64>(login_defs, YESCRYPT_COST_FACTOR, probe)
         .map(|factor| factor.map_or(YESCRYPT_COST_DEFAULT, clamp_new));
     let reads = probe.pam_reads_cost_factor;
     let from_factor = (
@@ -1044,6 +1077,7 @@ pub(super) fn read_sha_rounds(
         .zip(pam_login_defs_numbers::<i64>(
             login_defs,
             SHA_CRYPT_MAX_ROUNDS,
+            probe,
         ))
         .map(|(preset, max)| {
             let sha_preset = preset
@@ -1348,6 +1382,7 @@ impl Hashing {
             readings.extend(pam_login_defs_numbers::<u64>(
                 &self.login_defs,
                 YESCRYPT_COST_FACTOR,
+                &self.probe,
             ));
         }
         raised_cost(&readings, target, YESCRYPT_COST_MAX)
@@ -1436,6 +1471,7 @@ impl Hashing {
         max.extend(pam_login_defs_numbers::<u64>(
             &self.login_defs,
             SHA_CRYPT_MAX_ROUNDS,
+            &self.probe,
         ));
         for (key, readings) in [(SHA_CRYPT_MIN_ROUNDS, min), (SHA_CRYPT_MAX_ROUNDS, max)] {
             if let Some(rounds) = raised_cost(&readings, target, SHA_ROUNDS_MAX) {
@@ -2256,7 +2292,7 @@ pub(super) async fn validate(
     }
     let writes = h.plan_writes(config);
     for (key, value) in &writes {
-        let pam_value = parse_pam_search_key(&h.login_defs, key);
+        let pam_value = pam_search_value(&h.login_defs, key);
         let values = reader_values(&h.login_defs, key, pam_value);
         let current = if values.is_empty() {
             "not set".to_string()
