@@ -36,7 +36,7 @@ pub fn PostureStrip() -> impl IntoView {
     let band = move || score_band(score());
     let has_results = move || !app_state.scan_results.get().is_empty();
     let counts = move || live_counts(&app_state.scan_results.get());
-    let busy = move || app_state.is_scanning.get() || app_state.deep_scan_running.get();
+    let busy = move || app_state.scan_in_progress();
 
     view! {
         <section class="posture-strip" aria-label="Security posture" class:posture-busy=busy>

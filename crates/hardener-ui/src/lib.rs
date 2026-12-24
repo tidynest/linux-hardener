@@ -73,7 +73,7 @@ pub fn App() -> impl IntoView {
     // why the Dashboard's old per-page effect went stale after a privileged
     // run.
     Effect::new(move |_| {
-        if app_state.is_scanning.get() || app_state.deep_scan_running.get() {
+        if app_state.scan_in_progress() {
             return;
         }
         leptos::task::spawn_local(async move {
