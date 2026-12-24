@@ -184,7 +184,7 @@ const ROUTES = [
       // analysis suite also reads rather than assumes; a drive step that
       // toggles depends on the state it finds, one that asserts does not.
       const framework = page
-        .getByRole('group', { name: 'Compliance frameworks' })
+        .getByRole('group', { name: 'Frameworks to include' })
         .getByRole('button')
         .first();
       if ((await framework.getAttribute('aria-pressed')) !== 'true') {
