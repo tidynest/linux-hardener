@@ -294,11 +294,11 @@ current edition, are about something else.
 
 SELinux had a row in this table until the scan began to read
 `/etc/selinux/config` as well as `getenforce`. On an SELinux host, CIS
-`1.6.1.4` now passes only when both say enforcing. The SELinux check also maps the Oracle Linux 8 STIG
-rule `OL08-00-010170`, whose text was not read. Its RHEL 8 counterpart,
-`RHEL-08-010170`, checks only the running mode with `getenforce` and sets the
-boot setting in its fix, so a host that enforces now and boots permissive
-passes that text and fails here.
+`1.6.1.4` now passes only when both say enforcing. The SELinux check also maps
+the Oracle Linux 8 STIG rule `OL08-00-010170`, whose text was not read. Its
+RHEL 8 counterpart, `RHEL-08-010170`, checks only the running mode with
+`getenforce` and sets the boot setting in its fix, so a host that enforces now
+and boots permissive passes that text and fails here.
 
 ### A value that switches the check off
 

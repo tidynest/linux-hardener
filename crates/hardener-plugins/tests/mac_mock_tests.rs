@@ -738,9 +738,8 @@ async fn an_apparmor_no_profiles_exception_that_has_expired_is_reported_as_decli
     }
 }
 
-/// Same guarantee, for the fourth `Finding`-construction site: no MAC system
-/// detected at all, keyed on "mac-present", the one key the other three
-/// sites cannot speak for.
+/// Same guarantee, for the `Finding` raised when no MAC system is detected at
+/// all, keyed on "mac-present", which no other finding here uses.
 #[tokio::test]
 async fn a_no_mac_system_exception_that_has_expired_is_reported_as_declined() {
     let executor = no_mac_executor();
@@ -1226,13 +1225,14 @@ async fn mac_scan_reports_undetectable_as_unchecked_not_absent() {
 /// fine.
 ///
 /// The enforcement-mode controls are declared in this plugin's `coverage()`,
-/// because `selinux-not-enforcing`, `apparmor-complain-mode` and
-/// `apparmor-no-profiles` all map to them. None of those ids can fire when
-/// there is no MAC system to be in the wrong mode, and `no-mac-system` maps
-/// only to the *installation* control. The generator passes a control that is
-/// assessed, unchecked by nothing, and carries no finding, so CIS 1.6.1.4
-/// reported `Pass` on a host that has no MAC system at all, three lines under
-/// the 1.6.1.1 that correctly failed for exactly that reason (#159).
+/// because `selinux-not-enforcing`, `selinux-config-not-enforcing`,
+/// `apparmor-complain-mode` and `apparmor-no-profiles` all map to them. None of
+/// those ids can fire when there is no MAC system to be in the wrong mode, and
+/// `no-mac-system` maps only to the *installation* control. The generator
+/// passes a control that is assessed, unchecked by nothing, and carries no
+/// finding, so CIS 1.6.1.4 reported `Pass` on a host that has no MAC system at
+/// all, three lines under the 1.6.1.1 that correctly failed for exactly that
+/// reason (#159).
 ///
 /// Recording the unreachable checks as unchecked is what routes them to manual
 /// review instead. `Environment` rather than `Privilege`: a MAC system that is
