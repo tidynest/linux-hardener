@@ -1,10 +1,10 @@
 // =============================================================================
-// ANALYSIS TESTS - Findings (T-FIND-01..12) + Compliance (T-COMP-01..12)
+// ANALYSIS TESTS - Findings (T-FIND-01..17) + Compliance (T-COMP-01..12)
 // + Exceptions (T-EXC-01..05)
 // =============================================================================
 
 const { test, expect } = require('@playwright/test');
-const { loadApp, runScan } = require('./helpers');
+const { loadApp, runScan, commandCount } = require('./helpers');
 
 // ---------------------------------------------------------------------------
 // FINDINGS TAB
@@ -497,10 +497,7 @@ test.describe('Compliance', () => {
     await expect(headings).toHaveCount(1);
     await expect(headings).toHaveText('CIS Benchmark');
 
-    const generated = () => page.evaluate(
-      () => window.__mockCalls.filter((cmd) => cmd === 'generate_compliance_report').length,
-    );
-    const before = await generated();
+    const before = await commandCount(page, 'generate_compliance_report');
     await selectAllFrameworks(page);
     await expect(headings).toHaveCount(10);
 
@@ -508,7 +505,7 @@ test.describe('Compliance', () => {
     await expect(headings).toHaveCount(0);
     const emptyTitle = compliancePanel(page).locator('.empty-state-title');
     await expect(emptyTitle).toHaveText('No report for the selected frameworks');
-    expect(await generated()).toBe(before);
+    expect(await commandCount(page, 'generate_compliance_report')).toBe(before);
   });
 
   // T-COMP-12: A filter belongs to one report and outlives a chip press
@@ -571,4 +568,20 @@ test.describe('Compliance', () => {
 
     await sshRow.locator('.finding-row-head').click();
     await expect(sshRow.locator('.finding-source-note')).toContainText('reloaded or restarted');
+  });
+
+  // T-FIND-17: The scan history reloads itself when a scan ends
+  //
+  // Two readers share `get_scan_history`: the "last scanned" stamp in `App`
+  // and the Scan History tab. Each asks once on load and once after a scan, so
+  // the count goes 2, then 4. The stamp alone would reach only 3, and a tab
+  // that loaded twice on mount would start at 3.
+  test('T-FIND-17: a finished scan refreshes the scan history', async ({ page }) => {
+    await loadApp(page, '/analysis');
+    const historyCalls = () => commandCount(page, 'get_scan_history');
+    await expect.poll(historyCalls).toBe(2);
+    await expect(page.locator('.header-subtitle')).toHaveText(/^Last scanned \S/);
+
+    await runScan(page);
+    await expect.poll(historyCalls).toBe(4);
   });

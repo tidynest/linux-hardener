@@ -11,6 +11,15 @@ use crate::types::ScanSessionInfo;
 use crate::utils::{checkpoint_time, group_sessions_by_date};
 use leptos::prelude::*;
 
+/// Whether the list needs reading: once on mount, then each time a scan ends.
+/// `was_running` is `None` on the first run.
+fn history_is_stale(was_running: Option<bool>, is_running: bool) -> bool {
+    match was_running {
+        None => true,
+        Some(was_running) => was_running && !is_running,
+    }
+}
+
 /// Scan history tab. `active_tab` is the Analysis page's tab signal, switched
 /// to 0 (Findings) after a session is loaded.
 #[component]
@@ -32,7 +41,16 @@ pub fn ScanHistoryTab(active_tab: RwSignal<usize>) -> impl IntoView {
         });
     };
 
-    load_history();
+    // Follows the scan itself rather than `last_scan_completed_at`: that stamp
+    // is filled in shortly after launch, which would load the list twice, and it
+    // stays empty when the newest session failed.
+    Effect::new(move |was_running: Option<bool>| {
+        let is_running = app_state.scan_in_progress();
+        if history_is_stale(was_running, is_running) {
+            load_history();
+        }
+        is_running
+    });
 
     let load_session = move |session_id: String| {
         leptos::task::spawn_local(async move {
@@ -150,5 +168,24 @@ pub fn ScanHistoryTab(active_tab: RwSignal<usize>) -> impl IntoView {
                 </ol>
             </Show>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_loads_on_mount_and_when_a_scan_ends() {
+        assert!(history_is_stale(None, false), "mounted while idle");
+        assert!(history_is_stale(None, true), "mounted during a scan");
+        assert!(history_is_stale(Some(true), false), "the scan ended");
+    }
+
+    #[test]
+    fn history_is_not_reloaded_when_a_scan_starts_or_nothing_ran() {
+        assert!(!history_is_stale(Some(false), true));
+        assert!(!history_is_stale(Some(true), true));
+        assert!(!history_is_stale(Some(false), false));
     }
 }

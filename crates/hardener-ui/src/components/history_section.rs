@@ -62,8 +62,14 @@ pub fn HistorySection() -> impl IntoView {
         });
     };
 
-    // Load checkpoints on mount
-    load_checkpoints();
+    // Load checkpoints on mount and after every apply or retry, each of which
+    // saves one. "Done" empties the results, and that adds no checkpoint.
+    Effect::new(move |mounted: Option<()>| {
+        let has_results = app_state.apply_results.with(|r| !r.is_empty());
+        if mounted.is_none() || has_results {
+            load_checkpoints();
+        }
+    });
 
     // The checkpoint this session's most recent apply created, if any. Used to
     // mark one rail node "Latest"; falls back to "newest node" when absent

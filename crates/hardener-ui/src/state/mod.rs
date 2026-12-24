@@ -121,6 +121,16 @@ impl Default for AppState {
     }
 }
 
+impl AppState {
+    /// Whether a plain or a privileged scan of this machine is running. Tracked,
+    /// so an `Effect` or a view that calls it re-runs when either one starts or
+    /// ends. The two flags are separate because a deep scan never sets
+    /// `is_scanning`.
+    pub fn scan_in_progress(&self) -> bool {
+        self.is_scanning.get() || self.deep_scan_running.get()
+    }
+}
+
 /// Lifted form state for the Scheduler page: one owner for both the schedule
 /// and notification fields, so a single page-level Save writes the whole
 /// `SchedulerUiConfig` at once. The presentational sections read/write these

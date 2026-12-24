@@ -50,6 +50,16 @@ async function runScan(page) {
 }
 
 /**
+ * How many times the page has invoked one Tauri command since it loaded.
+ */
+async function commandCount(page, command) {
+  return page.evaluate(
+    (name) => (window.__mockCalls || []).filter((cmd) => cmd === name).length,
+    command,
+  );
+}
+
+/**
  * Switch to a named theme via the theme dropdown.
  */
 async function selectTheme(page, themeValue) {
@@ -128,6 +138,7 @@ module.exports = {
   waitForApp,
   loadApp,
   runScan,
+  commandCount,
   runApply,
   runRollback,
   selectTheme,
