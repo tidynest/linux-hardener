@@ -145,6 +145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changed nothing, so it calls for no login check afterwards. The audit, kernel,
   PAM and SSH plugins used to create a directory or prune old backups ahead of
   their checkpoint, and now do it after.
+- **A desktop error with a letter such as `å` in it loses no text.** One
+  before or inside a path could cut the wrong text or crash the command. A path
+  below the program's own directories also lost its middle, so
+  `/etc/linux-hardener/a/b` was shown as `[config]b`. It is now `[config]a/b`.
 - **The desktop refuses a webhook URL the daemon would skip**, such as one with
   a private address, both when saving and when testing.
 - **A fleet target you type in is refused when it is already a saved host.** The

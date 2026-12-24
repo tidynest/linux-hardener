@@ -700,6 +700,7 @@ written home.
 | `src/commands/notification_form_tests.rs` | Tests for `notification_test_config`, the settings a test send uses when the form has unsaved values, 7 tests. They pin what is kept from the saved config, and that saved `headers` stay behind when the typed URL has another origin | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/export_destination_tests.rs` | Tests for `export_destination`, where a compliance export is written and when the path is refused, 7 tests | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/format_timestamp_tests.rs` | Tests for `format_timestamp`, the Unix-seconds text the history and checkpoint commands return, 2 tests: a known second renders as UTC, and the last second of year 9999, which the time library cannot hold, gives `Invalid timestamp: N` with the number it was given | Test-only; `super` resolves to `crate::commands`, so the private function stays reachable |
+| `src/commands/sanitise_error_tests.rs` | Tests for `sanitise_error`, which cuts filesystem paths out of an error before the GUI shows it, 4 tests: Swedish letters before and inside a path, what a labelled directory keeps, and which paths get no label | Test-only; `super` resolves to `crate::commands`, so the private function stays reachable |
 | `src/commands/apply_args_tests.rs` | Tests for `apply_args`, the argv `run_apply` and `run_apply_dry_run` share, 5 tests. The two commands built the same vector twice and differed in `--dry-run`, so after the merge that one flag is all that stands between a preview and a real modification of the host, and `dry_run_adds_the_flag_and_a_real_apply_does_not` is the test that goes red when it is dropped | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/history_limit_tests.rs` | Tests for `scan_history_rows`, the row count `get_scan_history` asks the database for, 5 tests | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/scan_selection_tests.rs` | Tests for `scan_selection_refusal`, the refusal `run_scan` owes when the config disables every plugin the operator selected, 6 tests |
@@ -1029,8 +1030,8 @@ crate's declared test surface, and read the workspace run itself for what
 passed.
 
 The table covers the ten crates under `crates/` and sums to 2838. The eleventh
-workspace member, `src-tauri`, carries 202 more, which is why the tree total the
-evidence ledger records is 3040 and not this table's sum.
+workspace member, `src-tauri`, carries 206 more, which is why the tree total the
+evidence ledger records is 3044 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
