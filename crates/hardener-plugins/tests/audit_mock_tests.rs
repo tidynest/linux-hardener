@@ -4,6 +4,7 @@
 
 mod common;
 
+use anyhow::Context as _;
 use common::test_checkpoint_manager;
 use hardener_common::types::{PluginId, Severity};
 use hardener_core::{
@@ -1892,8 +1893,13 @@ impl SystemExecutor for HostThatReacts {
         self.inner.is_remote()
     }
 
+    /// Adds the context layer the local executor adds, which the mock's own
+    /// errors lack, so a test can tell whether a report keeps the cause.
     async fn read_file(&self, path: &Path) -> anyhow::Result<String> {
-        self.inner.read_file(path).await
+        self.inner
+            .read_file(path)
+            .await
+            .with_context(|| format!("Failed to read file {}", path.display()))
     }
 
     async fn read_file_optional(&self, path: &Path) -> anyhow::Result<Option<String>> {
@@ -2756,6 +2762,9 @@ async fn a_no_op_apply_still_prunes_the_backups_it_did_not_add() {
 
 /// The rules file the audit packages install next to this plugin's own.
 const DISTRO_RULES: &str = "/etc/audit/rules.d/audit.rules";
+
+/// A rules file `augenrules` passes over, because its name starts with a dot.
+const HIDDEN_RULES: &str = "/etc/audit/rules.d/.old.rules";
 
 /// A stand-in for what Fedora 44 and openSUSE Leap 16.0 ship there. The real
 /// file carries more comment lines and the same two active ones, read from
@@ -3791,4 +3800,262 @@ async fn each_audit_finding_names_the_state_it_read() {
     assert_eq!(source_of(&absent, "audit_not_installed"), StateSource::Both);
 
     assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
+}
+
+// =============================================================================
+// THE never,task RULE: EXPIRED EXCEPTIONS AND FILES THAT CANNOT BE READ (#204)
+// =============================================================================
+
+/// [`never_task_excepted`], past its expiry date.
+fn never_task_exception_expired() -> PluginConfig {
+    let mut config = never_task_excepted();
+    for exception in config.exceptions.values_mut() {
+        exception.expires = Some("2020-01-01".to_string());
+    }
+    config
+}
+
+async fn dry_run_of(
+    executor: MockExecutor,
+    config: &PluginConfig,
+) -> hardener_core::ValidationReport {
+    AuditHardeningPlugin::new()
+        .validate(&Context::with_executor(Arc::new(executor)), config)
+        .await
+        .expect("audit validate should not error")
+}
+
+/// `augenrules` loads no rule from a directory, whatever its name ends in.
+/// Read as a file, one failed every apply as "could not check".
+#[tokio::test]
+async fn audit_ignores_a_directory_named_like_a_rules_file() {
+    const NAMED_LIKE_RULES: &str = "/etc/audit/rules.d/old.rules";
+    let host = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_directory(NAMED_LIKE_RULES),
+    );
+
+    let applied = apply_again(&host, &PluginConfig::default()).await;
+    assert!(applied.apply_success, "{:?}", applied.apply_changes);
+
+    let report = dry_run_of(
+        fully_configured_audit_executor().with_directory(NAMED_LIKE_RULES),
+        &PluginConfig::default(),
+    )
+    .await;
+    assert!(
+        report.validation_report_issues.is_empty(),
+        "{:?}",
+        report.validation_report_issues
+    );
+}
+
+/// `augenrules` never loads a hidden file, so the rule in one exempts nothing.
+/// Editing it changed nothing on the host and still failed the run.
+#[tokio::test]
+async fn audit_apply_leaves_a_never_task_rule_in_a_hidden_file_alone() {
+    let host = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_file(HIDDEN_RULES, STOCK_NEVER_TASK),
+    );
+
+    let applied = apply_again(&host, &PluginConfig::default()).await;
+
+    assert!(applied.apply_success, "{:?}", applied.apply_changes);
+    assert_eq!(host_file(&host, HIDDEN_RULES).await, STOCK_NEVER_TASK);
+}
+
+/// The control for the directory test above: A path that cannot be read and
+/// whose kind cannot be asked either may be a rules file, so it is still
+/// reported.
+#[tokio::test]
+async fn audit_apply_reports_an_unreadable_path_whose_kind_is_unknown() {
+    let host = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_read_permission_denied(DISTRO_RULES)
+            .with_metadata_error(DISTRO_RULES),
+    );
+
+    let result = apply_again(&host, &PluginConfig::default()).await;
+
+    assert!(!result.apply_success);
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            !change.change_success && change.change_description.contains(DISTRO_RULES)
+        }),
+        "{:?}",
+        result.apply_changes
+    );
+}
+
+/// The local executor's error names the path and holds the cause one layer
+/// down. A failed change that printed the outer layer alone would name the
+/// path twice and never say why the read failed.
+#[tokio::test]
+async fn audit_apply_says_why_a_rules_file_could_not_be_read() {
+    let host = Arc::new(HostThatReacts {
+        inner: Arc::new(
+            audit_apply_executor()
+                .with_directory(RULES_DIR)
+                .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+                .with_read_permission_denied(DISTRO_RULES),
+        ),
+        react: |_, _, _| {},
+    });
+    let mut ctx = Context::with_executor(host);
+
+    let result = AuditHardeningPlugin::new()
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .expect("audit apply should not error");
+
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            change.change_description.contains(DISTRO_RULES)
+                && change
+                    .change_error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("Mock: permission denied"))
+        }),
+        "{:?}",
+        result.apply_changes
+    );
+}
+
+/// An unlistable directory hides every file in it, so the apply cannot say
+/// the host is free of the rule.
+#[tokio::test]
+async fn audit_apply_fails_when_the_rules_directory_cannot_be_listed() {
+    let host = Arc::new(
+        audit_apply_executor()
+            .with_directory(RULES_DIR)
+            .with_read_dir_permission_denied(RULES_DIR),
+    );
+
+    let result = apply_again(&host, &PluginConfig::default()).await;
+
+    assert!(!result.apply_success);
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            !change.change_success
+                && change.change_description
+                    == format!("Could not check {RULES_DIR} for a never,task rule")
+        }),
+        "{:?}",
+        result.apply_changes
+    );
+}
+
+/// Under the exception the dry run printed neither the rule it keeps nor a
+/// word about the file it could not read, which reads as a host without one.
+#[tokio::test]
+async fn audit_validate_says_when_an_excepted_rule_could_not_be_looked_for() {
+    let report = dry_run_of(
+        fully_configured_audit_executor()
+            .with_file(DISTRO_RULES, STOCK_NEVER_TASK)
+            .with_read_permission_denied(DISTRO_RULES),
+        &never_task_excepted(),
+    )
+    .await;
+
+    let [issue] = report.validation_report_issues.as_slice() else {
+        panic!("one issue wanted: {:?}", report.validation_report_issues);
+    };
+    assert_eq!(issue.validation_issue_severity, Severity::Medium);
+    assert!(
+        issue.validation_issue_message.contains(DISTRO_RULES)
+            && issue
+                .validation_issue_message
+                .contains("the exception keeps"),
+        "{}",
+        issue.validation_issue_message
+    );
+    assert!(!report.has_blocking_issue());
+}
+
+/// A valid exception for a rule that is on disk and in the kernel leaves the
+/// apply with nothing to load. A load would only put the same rule back.
+#[tokio::test]
+async fn audit_apply_does_not_reload_for_an_excepted_never_task_rule() {
+    let still_loaded = format!("-a never,task\n{LOADED_RULES}");
+    let host = hardened_host_whose_kernel_answers(listed(&still_loaded)).await;
+    let _ = (*host).clone().with_file(DISTRO_RULES, STOCK_NEVER_TASK);
+
+    let result = apply_again(&host, &never_task_excepted()).await;
+
+    assert!(result.apply_success, "{:?}", result.apply_changes);
+    assert_eq!(reload_count(&host), 0, "{:?}", result.apply_changes);
+}
+
+/// An expired exception accepts nothing, so the apply edits the rule as if
+/// none were written. The dry run has to say why, or the operator who wrote
+/// it sees an accepted rule about to go and no reason given.
+#[tokio::test]
+async fn an_expired_never_task_exception_is_treated_as_none_and_named() {
+    let config = never_task_exception_expired();
+
+    let report = validate_with_distro_rules(STOCK_NEVER_TASK, &config).await;
+    assert!(
+        report
+            .validation_report_estimated_changes
+            .contains(&format!("Comment out `-a task,never` at {DISTRO_RULES}:3")),
+        "{:?}",
+        report.validation_report_estimated_changes
+    );
+    assert!(
+        report.validation_report_issues.iter().any(|issue| {
+            issue
+                .validation_issue_message
+                .contains("expired 2020-01-01")
+                && issue.validation_issue_message.contains("auditd-never-task")
+        }),
+        "{:?}",
+        report.validation_report_issues
+    );
+
+    let (host, _) = apply_with_distro_rules(STOCK_NEVER_TASK, &config).await;
+    assert_eq!(
+        host_file(&host, DISTRO_RULES).await,
+        STOCK_NEVER_TASK_COMMENTED
+    );
+}
+
+/// With no rule on the host, a lapsed exception changes nothing and is not
+/// worth an issue on every dry run.
+#[tokio::test]
+async fn an_expired_never_task_exception_is_not_named_where_there_is_no_rule() {
+    let report = validate_with_distro_rules("-D\n", &never_task_exception_expired()).await;
+
+    assert!(
+        report.validation_report_issues.is_empty(),
+        "{:?}",
+        report.validation_report_issues
+    );
+}
+
+/// One file can hold the distribution's rule and one a person wrote. The
+/// first is commented out and the second stays, with the run failing over it.
+#[tokio::test]
+async fn audit_apply_edits_only_the_stock_rule_in_a_file_holding_both_kinds() {
+    let (host, result) = apply_with_distro_rules(
+        &format!("{STOCK_NEVER_TASK}{CUSTOMISED_NEVER_TASK}"),
+        &PluginConfig::default(),
+    )
+    .await;
+
+    assert_eq!(
+        host_file(&host, DISTRO_RULES).await,
+        format!("{STOCK_NEVER_TASK_COMMENTED}{CUSTOMISED_NEVER_TASK}")
+    );
+    assert!(!result.apply_success);
+    assert!(
+        result.apply_changes.iter().any(|change| {
+            !change.change_success && change.change_description.contains("audit.rules:4")
+        }),
+        "the rule left in place must be named: {:?}",
+        result.apply_changes
+    );
 }

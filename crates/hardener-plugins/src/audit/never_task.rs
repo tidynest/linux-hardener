@@ -7,9 +7,12 @@
 //! here, so the two commands cannot come to disagree about which line is
 //! which (#204).
 
-use super::{AUDIT_RULES_DIR, AUDIT_RULES_PATH, AUDITD_NEVER_TASK_EXCEPTION};
+use super::{AUDIT_RULES_PATH, AUDITD_NEVER_TASK_EXCEPTION, UnreadPath, read_rules_files};
 use hardener_common::types::{Severity, exception_preview_line};
-use hardener_core::{Change, ChangeType, PluginConfig, ValidationIssue, context::Context};
+use hardener_core::{
+    Change, ChangeType, ExceptionOutcome, PluginConfig, ValidationIssue, context::Context,
+};
+use hardener_types::exception_declined_line;
 use std::path::{Path, PathBuf};
 use tracing::info;
 
@@ -123,7 +126,7 @@ pub(super) struct NeverTaskSurvey {
     /// Every path that could not be read, with the reason. Kept apart from
     /// `files` because a file nobody could read is not a file without the
     /// rule.
-    pub unread: Vec<(PathBuf, String)>,
+    pub unread: Vec<UnreadPath>,
 }
 
 /// Why a run that removed the rule is still not finished, worded once for the
@@ -150,44 +153,27 @@ fn customised_advice() -> String {
     format!("remove the line, or declare the {AUDITD_NEVER_TASK_EXCEPTION} exception")
 }
 
-/// Reads every `*.rules` file directly under [`AUDIT_RULES_DIR`] except this
-/// plugin's own.
-///
-/// `augenrules` compiles exactly those files, so nothing else in the
-/// directory can load a rule: not a backup whose name ends in a timestamp and
-/// not a file in a subdirectory. This plugin's own file is left out because
+/// Surveys the files [`read_rules_files`] returns, except this plugin's own,
+/// which is left out because
 /// [`rendered_rules_file`](super::rendered_rules_file) never writes the rule.
 ///
-/// An absent directory lists as empty, which the executor contract promises,
-/// and is a host with nothing to read. A directory or file that could not be
-/// read is recorded in `unread`, because a file nobody looked at is not a file
-/// without the rule.
+/// A directory or file that could not be read is recorded in `unread`, because
+/// a file nobody looked at is not a file without the rule.
 pub(super) async fn survey_never_task_rules(ctx: &Context) -> NeverTaskSurvey {
-    let directory = Path::new(AUDIT_RULES_DIR);
     let mut survey = NeverTaskSurvey::default();
 
-    let mut paths = match ctx.executor().read_dir(directory).await {
-        Ok(paths) => paths,
-        Err(e) => {
-            survey.unread.push((directory.to_path_buf(), e.to_string()));
-            return survey;
-        }
-    };
-    paths.retain(|path| {
-        path.extension()
-            .is_some_and(|extension| extension == "rules")
-            && path != Path::new(AUDIT_RULES_PATH)
-    });
-    paths.sort();
-
-    for path in paths {
-        let content = match ctx.executor().read_file(&path).await {
-            Ok(content) => content,
-            Err(e) => {
-                survey.unread.push((path, e.to_string()));
+    for file in read_rules_files(ctx).await {
+        let (path, content) = match file {
+            Ok(file) => file,
+            Err(unread) if unread.path == Path::new(AUDIT_RULES_PATH) => continue,
+            Err(unread) => {
+                survey.unread.push(unread);
                 continue;
             }
         };
+        if path == Path::new(AUDIT_RULES_PATH) {
+            continue;
+        }
         let rules: Vec<NeverTaskRule> = content
             .lines()
             .enumerate()
@@ -237,10 +223,30 @@ pub(super) async fn estimate_never_task(
         });
     };
 
+    let exception = config.has_valid_exception(AUDITD_NEVER_TASK_EXCEPTION);
+    let kept: Vec<&str> = survey.rules().map(|(_, rule)| rule.text.as_str()).collect();
+
+    // Under an exception a rule that was found is reported below, and one that
+    // was not found may be in a file nobody could read.
+    if exception.is_none() || kept.is_empty() {
+        let consequence = match exception {
+            Some(_) => "the exception keeps any it holds",
+            None => "the apply comments out the stock rule where it finds one",
+        };
+        for UnreadPath { path, reason, .. } in &survey.unread {
+            issue(
+                Severity::Medium,
+                format!(
+                    "Could not read {} to check it for a never,task rule ({reason}); {consequence}",
+                    path.display()
+                ),
+            );
+        }
+    }
+
     // An operator who accepted the rule is told which rule the host keeps,
     // and nothing else here applies: no edit, and nothing left undone.
-    if let Some(exception) = config.has_valid_exception(AUDITD_NEVER_TASK_EXCEPTION) {
-        let kept: Vec<&str> = survey.rules().map(|(_, rule)| rule.text.as_str()).collect();
+    if let Some(exception) = exception {
         if !kept.is_empty() {
             exceptions.push(exception_preview_line(
                 AUDITD_NEVER_TASK_EXCEPTION,
@@ -251,13 +257,18 @@ pub(super) async fn estimate_never_task(
         return;
     }
 
-    for (path, reason) in &survey.unread {
+    // An exception that lapsed reads as none, and the operator who wrote it
+    // would otherwise see their accepted rule edited with no reason given.
+    // Medium, because what the apply does about the rule has its own issue.
+    if let ExceptionOutcome::Declined(declined) =
+        config.exception_outcome_for_presence(AUDITD_NEVER_TASK_EXCEPTION)
+        && (!kept.is_empty() || !survey.unread.is_empty())
+    {
         issue(
             Severity::Medium,
             format!(
-                "Could not read {} to check it for a never,task rule ({reason}); the apply \
-                 comments out the stock rule where it finds one",
-                path.display()
+                "{}, so {AUDITD_NEVER_TASK_EXCEPTION} no longer accepts a never,task rule",
+                exception_declined_line(&declined)
             ),
         );
     }
@@ -340,7 +351,7 @@ pub(super) async fn apply_never_task(
         return false;
     }
 
-    for (path, reason) in &survey.unread {
+    for UnreadPath { path, reason, .. } in &survey.unread {
         record(
             ChangeType::ConfigFile,
             format!("Could not check {} for a never,task rule", path.display()),

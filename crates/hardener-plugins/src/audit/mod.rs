@@ -526,6 +526,67 @@ fn is_never_task_rule(rule: &str) -> bool {
     never_task::classify_never_task_line(rule).is_some()
 }
 
+/// A path under [`AUDIT_RULES_DIR`] that could not be read.
+struct UnreadPath {
+    path: PathBuf,
+    /// The whole error chain, because the executor puts the path in the outer
+    /// layer and the cause under it.
+    reason: String,
+}
+
+/// The path and content of every `*.rules` file directly under
+/// [`AUDIT_RULES_DIR`], sorted by path, or why one could not be read.
+///
+/// `augenrules` compiles exactly those files, so nothing else in the
+/// directory can load a rule: Not a backup whose name ends in a timestamp and
+/// not a file in a subdirectory. It finds them with the shell glob `*.rules`,
+/// which passes over a name that starts with a dot, so a hidden file is left
+/// out as well. A directory whose own name ends in `.rules` holds no rule
+/// either, so it is skipped rather than returned as a file nobody could read.
+///
+/// An absent directory lists as empty, which the executor contract promises,
+/// and is a host with nothing to read. A directory the executor failed to list
+/// is returned as the one entry, with the reason, because files nobody could
+/// name are not files that are not there.
+async fn read_rules_files(
+    ctx: &Context,
+) -> Vec<std::result::Result<(PathBuf, String), UnreadPath>> {
+    let unread = |path, e| UnreadPath {
+        path,
+        reason: format!("{e:#}"),
+    };
+    let directory = Path::new(AUDIT_RULES_DIR);
+    let mut paths = match ctx.executor().read_dir(directory).await {
+        Ok(paths) => paths,
+        Err(e) => return vec![Err(unread(directory.to_path_buf(), e))],
+    };
+    paths.retain(|path| {
+        path.extension()
+            .is_some_and(|extension| extension == "rules")
+            && path
+                .file_name()
+                .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
+    });
+    paths.sort();
+
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let content = ctx.executor().read_file(&path).await;
+        // Asked only after a failed read, because reading a directory always
+        // fails. A path whose metadata cannot be read keeps its error.
+        if content.is_err()
+            && matches!(ctx.executor().file_metadata(&path).await, Ok(metadata) if metadata.is_dir)
+        {
+            continue;
+        }
+        files.push(match content {
+            Ok(content) => Ok((path, content)),
+            Err(e) => Err(unread(path, e)),
+        });
+    }
+    files
+}
+
 /// What the kernel's `loaded` rules lack that the files under
 /// [`AUDIT_RULES_DIR`] would load, worded for a report, or `None` where the
 /// two agree as far as this plugin can tell (#211).
