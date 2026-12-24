@@ -584,6 +584,28 @@ pub fn set_config_directive(
     case_sensitive: bool,
     duplicates: Duplicates,
 ) -> String {
+    lines_with_directive(
+        content,
+        directive_name,
+        value,
+        format,
+        case_sensitive,
+        duplicates,
+    )
+    .concat()
+}
+
+/// The lines of what [`set_config_directive`] returns, each with its
+/// terminator. A removed definition leaves an empty string in its place, so a
+/// caller can see which lines the removal brought together.
+fn lines_with_directive(
+    content: &str,
+    directive_name: &str,
+    value: &str,
+    format: ConfigFormat,
+    case_sensitive: bool,
+    duplicates: Duplicates,
+) -> Vec<String> {
     // Lines are split with their terminators attached rather than through
     // `str::lines`, which eats a `\r` sitting before a `\n`. Rebuilding
     // from stripped lines rewrote the ending of every line a CRLF file
@@ -704,11 +726,10 @@ pub fn set_config_directive(
     }
 
     // Only when the caller says a second definition cannot be meaningful.
-    // `extra` holds live lines after the one just rewritten, so removing them
-    // in reverse leaves the rewritten index valid.
+    // Emptying a line rather than taking it out keeps every index valid.
     if duplicates == Duplicates::Remove {
-        for index in extra.into_iter().rev() {
-            lines.remove(index);
+        for index in extra {
+            lines[index].clear();
         }
     }
 
@@ -719,34 +740,37 @@ pub fn set_config_directive(
     // which is how an sshd_config ended in
     // `MACs ...umac-128-etm@openssh.comMaxAuthTries` and sshd refused to start.
     //
-    // Concatenation rather than `join`, because every line already carries
-    // the terminator it arrived with or was given: a join would add a
+    // The callers concatenate rather than `join`, because every line already
+    // carries the terminator it arrived with or was given: a join would add a
     // second newline after each one. A blank line at the end of the input
     // survives as a bare `\n` chunk, so `"a\n\n"` round-trips unchanged.
-    // After the concat only one terminator can be missing - a final line
+    // Only one terminator can be missing here - a final line
     // rewritten in place whose original had none - and the writer's output
     // is always newline-terminated, because what a caller does with it is
     // write it to a file and something else will append to that file later.
-    let mut out = lines.concat();
-    if !out.ends_with('\n') {
-        out.push('\n');
+    if let Some(last) = lines.iter_mut().rfind(|line| !line.is_empty())
+        && !last.ends_with('\n')
+    {
+        last.push('\n');
     }
-    out
+    lines
 }
 
 /// Sets `name` to `value` in `login.defs` content and leaves one definition,
 /// which every reader of the file takes: See [`login_defs_definitions`].
 ///
-/// Where libeconf would join the line below to the one written, a comment goes
-/// between the two. An empty line would end the entry as well, but it would not
-/// say why it is there.
+/// Where the write would let libeconf join a line to the entry above it, a
+/// comment goes between the two. That is the line below the one written, and
+/// also the line below a removed definition, which can be all that kept it away
+/// from the entry of another key. An empty line would end the entry as well,
+/// but it would not say why it is there.
 pub fn set_login_defs_directive(
     content: &str,
     name: &str,
     value: &str,
     case_sensitive: bool,
 ) -> String {
-    let updated = set_config_directive(
+    let lines = lines_with_directive(
         content,
         name,
         value,
@@ -755,14 +779,29 @@ pub fn set_login_defs_directive(
         Duplicates::Remove,
     );
     let written = format!("{name} {value}");
-    let mut out = String::with_capacity(updated.len());
-    let mut below_written = false;
-    for line in updated.split_inclusive('\n') {
-        if below_written && joins_entry_above(line) {
-            out.push_str(&format!("# The line below is not part of {name}\n"));
+    let mut out = String::with_capacity(content.len() + written.len());
+    // The name of the entry the next line could be joined to, and whether this
+    // write is what put the two together.
+    let mut above: Option<String> = None;
+    let mut touched = false;
+    for line in lines {
+        if line.is_empty() {
+            touched = true;
+            continue;
         }
-        below_written = line.trim() == written;
-        out.push_str(line);
+        if let Some(entry) = &above
+            && joins_entry_above(&line)
+        {
+            if !touched {
+                out.push_str(&line);
+                continue;
+            }
+            out.push_str(&format!("# The line below is not part of {entry}\n"));
+        }
+        touched = line.trim() == written;
+        let live = before_comment(&line).trim();
+        above = (!live.is_empty()).then(|| split_directive(live).0.to_string());
+        out.push_str(&line);
     }
     out
 }

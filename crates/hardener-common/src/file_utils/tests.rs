@@ -1178,6 +1178,68 @@ fn writing_a_login_defs_entry_keeps_the_line_below_out_of_it() {
     }
 }
 
+/// A removed duplicate can be all that stood between another entry and a line
+/// with no space or tab, and that entry must keep its value.
+#[test]
+fn removing_a_login_defs_duplicate_does_not_spoil_the_entry_above_it() {
+    for (content, name, value, neighbour, kept, expected) in [
+        (
+            "PASS_MIN_DAYS 1\nPASS_MAX_DAYS 90\nPASS_MIN_DAYS 0\nUMASK=022\n",
+            "PASS_MIN_DAYS",
+            "1",
+            "PASS_MAX_DAYS",
+            "90",
+            "PASS_MIN_DAYS 1\nPASS_MAX_DAYS 90\n\
+             # The line below is not part of PASS_MAX_DAYS\nUMASK=022\n",
+        ),
+        // Nothing here ever writes UMASK, so nothing would repair it later.
+        (
+            "PASS_MAX_DAYS 90\nUMASK 027\nPASS_MAX_DAYS = 90\nPASS_MAX_DAYS 60\nMAIL_DIR=/x\n",
+            "PASS_MAX_DAYS",
+            "90",
+            "UMASK",
+            "027",
+            "PASS_MAX_DAYS 90\nUMASK 027\n\
+             # The line below is not part of UMASK\nMAIL_DIR=/x\n",
+        ),
+        // The line below the removed one is an entry of its own.
+        (
+            "PASS_MAX_DAYS 90\nUMASK 027\nPASS_MAX_DAYS 60\nMAIL_DIR /x\n",
+            "PASS_MAX_DAYS",
+            "90",
+            "UMASK",
+            "027",
+            "PASS_MAX_DAYS 90\nUMASK 027\nMAIL_DIR /x\n",
+        ),
+    ] {
+        let updated = set_login_defs_directive(content, name, value, true);
+        assert_eq!(updated, expected, "{content:?}");
+        assert_eq!(
+            login_defs_definitions(&updated, neighbour)
+                .each_ref()
+                .map(Option::as_deref),
+            [Some(kept), Some(kept)],
+            "{content:?}"
+        );
+        assert_eq!(
+            set_login_defs_directive(&updated, name, value, true),
+            updated,
+            "a second write changes nothing: {content:?}"
+        );
+    }
+}
+
+/// A line that was joined before the write is left as it is: The writer guards
+/// against what it causes and does not edit the entries of other keys.
+#[test]
+fn a_login_defs_line_joined_before_the_write_is_left_alone() {
+    let content = "PASS_MAX_DAYS 99999\nUMASK 027\nMAIL_DIR=/x\n";
+    assert_eq!(
+        set_login_defs_directive(content, "PASS_MAX_DAYS", "90", true),
+        "PASS_MAX_DAYS 90\nUMASK 027\nMAIL_DIR=/x\n"
+    );
+}
+
 /// shadow reads these numbers with `strtol` in base 0.
 #[test]
 fn a_login_defs_number_follows_c_and_not_decimal() {
