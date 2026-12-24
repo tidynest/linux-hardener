@@ -345,7 +345,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -728,7 +729,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -978,7 +980,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -1114,7 +1117,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -1206,7 +1210,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -1342,7 +1347,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -1499,7 +1505,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
@@ -1712,7 +1719,8 @@
                 "compliance_section": "Access Control"
               }
             ],
-            "finding_policy_exception": null
+            "finding_policy_exception": null,
+            "finding_state_source": "Running"
           }
         ]
       },
