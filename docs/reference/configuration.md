@@ -1188,7 +1188,7 @@ format = "slack"
 
 The saved remote-host inventory lives at
 `~/.config/linux-hardener/hosts.toml`. The CLI (`hardener batch`) and the
-desktop app's Hosts page (under the Fleet group in the sidebar) read and write
+desktop app's Hosts page read and write
 the same file. A missing file is an empty inventory.
 
 Each host is one `[[hosts]]` entry:

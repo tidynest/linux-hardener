@@ -74,6 +74,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The desktop app has a new design.** Every screen is laid out again around
+  the colours of tempered steel, which now carry the severity scale. The pages
+  sit in a row across the top, where the sidebar was. The dashboard opens with
+  the score at full size and one plate per hardening area, and an area whose
+  worst finding is high no longer shares the medium colour. The protection
+  level, the nine areas and the change count take the space the preview's small
+  text had. `DESIGN.md` records the direction.
+- **Seven new themes replace the old palettes.** Tempered, Cyanotype, Olive
+  Drab, Greenbar, Verdigris, Zinc and High Contrast. Greenbar and Zinc are
+  light. A saved choice stays on the same slot and takes its new palette.
+- **Findings list the areas without a result last.** The line above the
+  findings still counts them, and their notices are shorter. A finding opens on
+  its current value beside the recommended one.
+- **Each compliance report names its score band in words**, and a control
+  waiting for a manual review reads Manual, where it read MANUAL.
 - **A services finding says whether the unit is running, enabled, or both.**
   The title read "is running" for a unit that was only enabled. It now ends
   "is running", "is enabled" or "is running and enabled", and the
@@ -96,6 +111,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Score bars could stay empty in the desktop window.** Their width was set in
+  a `style` attribute, which the app's content security policy refuses. The
+  widths are now set in a way the policy allows.
+- **One applied change reads "1 change made".** It read "1 changes made".
 - **A PAM setting defined twice is judged by the line its reader obeys.** The
   scan took the first line everywhere, so a good value with a weak one below it
   passed where the reader keeps the last. shadow without libeconf, libpwquality

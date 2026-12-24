@@ -1,19 +1,20 @@
 //! Shared theme metadata plus the single apply/persist side effects. One
-//! source for the sidebar quick-switch (`ThemeToggle`) and the Settings page
+//! source for the masthead quick-switch (`ThemeToggle`) and the Settings page
 //! grid (`ThemePicker`); the helpers here are the only writers of the
 //! `<html data-theme>` attribute and the `theme` localStorage key.
 
 /// Every selectable theme as `(id, display name)`. The `id` is the
 /// `data-theme` attribute value, except `"default"` which is the bare `:root`
 /// palette and carries no attribute. The name is the label shown in the
-/// quick-switch and the swatch grid.
+/// quick-switch and the swatch grid. The ids are older than the names and stay
+/// as they are, because a saved preference stores the id.
 pub const THEMES: &[(&str, &str)] = &[
-    ("default", "Midnight Teal"),
-    ("fortress", "Fortress"),
-    ("sentinel", "Sentinel"),
-    ("command", "Command"),
-    ("guardian", "Guardian"),
-    ("daywatch", "Daywatch"),
+    ("default", "Tempered"),
+    ("fortress", "Cyanotype"),
+    ("sentinel", "Olive Drab"),
+    ("command", "Greenbar"),
+    ("guardian", "Verdigris"),
+    ("daywatch", "Zinc"),
     ("high-contrast", "High Contrast"),
 ];
 

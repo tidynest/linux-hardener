@@ -23,10 +23,8 @@ test.describe('Scheduler', () => {
 
   // T-SCHED-02: The enable toggle is present and togglable
   //
-  // The checkbox carries the state but cannot be clicked: the switch track
-  // drawn over it intercepts the pointer, which is how a real operator's click
-  // reaches it too. Clicking the label is what they actually do, and the label
-  // wraps the input, so it toggles.
+  // The switch is the checkbox itself, redrawn. The label wraps it, so a click
+  // on the words toggles it too, and that is the click made here.
   //
   // The assertion is that the state flipped rather than that it ended up
   // checked, which would hold without the click ever landing if the shipped
@@ -165,10 +163,7 @@ test.describe('Scheduler', () => {
   //
   // Then the positive half, so the gate cannot pass by never opening: the
   // toggle appears on its own, takes an edit, and keeps it while the schedule
-  // select proves the config is the loaded one. That select is reached
-  // positionally because its <label> is not associated with it; the Schedule
-  // block precedes Notifications, so it is the first `.form-select` on the
-  // page. Associating them is the better fix and belongs in the interface.
+  // select proves the config is the loaded one.
   test('T-SCHED-08: nothing is editable before the config lands', async ({ page }) => {
     await page.addInitScript(() => {
       window.__mockLatency = { get_scheduler_config: 3000 };
@@ -177,7 +172,7 @@ test.describe('Scheduler', () => {
 
     const toggle = page.getByRole('checkbox', { name: /Enable scheduled scanning/i });
     const save = page.getByRole('button', { name: 'Save', exact: true });
-    const schedule = page.locator('select.form-select').first();
+    const schedule = page.getByLabel('When to scan');
 
     // Absence of the controls comes first and the hint comes last, because
     // the order decides which assertion a regression reports. With the hint

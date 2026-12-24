@@ -209,11 +209,8 @@ const ROUTES = [
     },
   },
   {
-    // `.severity_low` renders as TEXT on exactly one route, and it is this one.
-    // `severity_class()` has two callers: `findings_tab.rs:221` puts it on
-    // `.finding-dot`, an empty 8px span with nothing to weigh, and
-    // `host_panel.rs:42` puts it on `.host-severity-label` around the words
-    // "Low (1)". Only the second is a text pairing, and no route here reached
+    // `.severity_low` renders as TEXT on exactly one route, and it is this one:
+    // The words "Low (1)" in `.host-severity-label`. No route here reached
     // it, so the daywatch fix of 2026-08-20 shipped on the static parse alone
     // while a `--grep T-CONTRAST` run passed carrying zero occurrences of
     // `severity_low` in its log.
@@ -444,12 +441,9 @@ const ROUTES = [
     // `rollback_mode=partial` because the DEFAULT fixture restores everything,
     // and this route found that out the expensive way. Its first run measured
     // fourteen `.restore-error` pairings, two per theme, and
-    // `--color-critical-bright` was in none of them: both default instances are
-    // overridden by a more specific rule, `.restore-warn .restore-error` in
-    // amber and `.rollback-divergence-unchecked .restore-error.divergence-detail`
-    // in muted grey. `rollback_modal.rs:271` and `:293` render the rule in its
-    // own colour and both are guarded by `err.map(...)`, so nothing draws it
-    // until a file or a reload actually fails.
+    // the rule's own colour was in none of them: More specific rules won both
+    // default instances. Nothing draws it in its own colour until a file or a
+    // reload actually fails.
     //
     // The run was green. `MUST_REACH` tests whether a SELECTOR was measured,
     // not which rule won the cascade for it, so `.restore-error` satisfied it
@@ -512,35 +506,21 @@ const ROUTES = [
 // the empty state it was in for the first two container runs, losing the
 // content this route contributes while every other assertion stayed green.
 //
-// The last two are the point of the whole widening: they are the only rules in
-// the stylesheet that put real text over a translucent fill, both were among
-// the eight cleared on 2026-08-19, and until their routes were added no run
-// had ever measured either against a real ancestor. Each needs a state the
-// default fixture does not produce, so each is exactly the kind of coverage
-// that disappears silently when a fixture or a flag changes.
+// Only rules this sweep weighs belong here. The redesign of 2026-12-24 put
+// `.severity_low`, `.fleet-stat` and `.fleet-glyph-ok` on opaque fills declared
+// in the same rule as their text, which makes them validate_contrast.py's, see
+// `browserOwnsPairing`. Their routes above still wait for each to be visible.
 const MUST_REACH = [
   '.timeline-verify-ok',
   '.timeline-verify-bad',
   '.finding-group-count',
   '.partial-row-badge-failed',
   '.status-error',
-  // Added 2026-08-20, after a run that passed while never measuring it. It is
-  // the rule the daywatch --color-info fix of that day turned on, and its only
-  // text pairing is `.host-severity-label` on the fleet route above; the other
-  // caller draws it on an empty dot. An absence here is not a failure anywhere
-  // else, which is the whole reason this list exists.
-  '.severity_low',
   // Added 2026-08-20 with the second host. It guards the db-01 half of the
-  // fleet route the way `.severity_low` guards the web-01 half: if the failing
+  // fleet route; the route itself waits for the web-01 half: if the failing
   // host ever stops failing, or the selection silently drops it, this rule
   // stops being measured and nothing else in the file would say so.
   '.host-row-failed',
-  // Added 2026-08-21 with the two fleet-apply routes. It cannot render unless
-  // an outcome row rendered, so it guards the whole page: the preview gate,
-  // the confirm modal and the fixture's two shapes all have to work for this
-  // selector to appear at all, and nothing else in this file would notice if
-  // one of them stopped.
-  '.fleet-stat',
   // The two modal rules, added 2026-08-21 with the routes that first opened a
   // dialog. Both are here rather than one standing for the pair, because they
   // fail independently: `.restore-error` needs the fixture to keep reporting
@@ -550,12 +530,6 @@ const MUST_REACH = [
   // reaching the rule the modal was opened for.
   '.restore-error',
   '.modal-error',
-  // Added 2026-08-21 with the rollback route. It is the only entry here that
-  // needs a MODE as well as a state: an apply can never draw it on this
-  // fixture, so if the route ever stops pressing Execute in rollback mode, or
-  // the mock's rollback handler grows the failing host its apply handler has,
-  // the rule silently goes back to being the reasoned-about one it was.
-  '.fleet-glyph-ok',
   // Added 2026-08-21 with the held-scan route. It is the most fragile entry
   // here: it renders only while an IPC call is still pending, so it stops
   // being measured the moment `?fleet_scan=hold` stops holding, and the route
@@ -856,28 +830,13 @@ test.describe('Contrast, computed cascade', () => {
         ).toBeTruthy();
       }
 
-      // The widening has its own vacuity guard, separate from MINIMUM_PAIRS,
-      // because the colour-only pairings alone clear that floor: a change that
-      // silently stopped collecting translucent fills would leave every
-      // assertion here green while covering exactly what it did before. Not a
-      // named selector, because the claim is "the widening reached something"
-      // rather than "it reached the one rule I thought of".
-      //
-      // Strictly between 0 and 1, not merely `declaresBackground`. A rule
-      // declaring `transparent` renders exactly as a colour-only rule does and
-      // was already reachable before the widening, and two of them are on
-      // these routes (`.tab-button`, `.btn-secondary`), so counting those
-      // would let the guard be satisfied by pairings the widening did not
-      // win. Only a partly translucent fill is a thing this file can measure
-      // and validate_contrast.py cannot.
+      // No guard asks for a partly translucent fill any more. The redesign
+      // draws text on opaque plates only, and measured 0 such pairings in all
+      // seven themes on 2026-12-24. One that comes back is still collected and
+      // weighed: `browserOwnsPairing` claims it, and contrast-math.js tests that.
       const translucent = pairs.filter(
         (pair) => pair.backgroundAlpha > 0 && pair.backgroundAlpha < 1,
       );
-      expect(
-        translucent.length,
-        `${theme.name}: no partly-translucent fill was measured, so the ` +
-          'widening past colour-only rules is covering nothing',
-      ).toBeGreaterThan(0);
 
       // An element with no opaque ancestor is backed by the canvas, which the
       // DOM walk cannot see. Recorded as unmeasurable and named in the report

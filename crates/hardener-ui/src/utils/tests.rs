@@ -389,7 +389,7 @@ fn apply_change_summary_reports_failures_and_skips() {
     ]);
     assert_eq!(
         apply_change_summary(&result),
-        "1 changes made, 2 failed, 1 skipped"
+        "1 change made, 2 failed, 1 skipped"
     );
 }
 

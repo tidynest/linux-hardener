@@ -49,12 +49,14 @@ pub fn HardeningPage() -> impl IntoView {
 
     view! {
         <article class="hardening-page">
-            <header class="hardening-header">
-                <h1>"System Hardening"</h1>
-                <p class="page-description">
-                    "Configure and apply security hardening to your system. "
-                    "Choose a security profile, customise plugin selection, then apply changes."
-                </p>
+            <header class="page-head">
+                <div>
+                    <h1>"System Hardening"</h1>
+                    <p>
+                        "Pick a protection level, adjust the areas, then preview. "
+                        "Nothing changes until you apply."
+                    </p>
+                </div>
             </header>
 
             <TabBar tabs=Signal::derive(tabs) active_tab=active_section aria_label="Hardening sections" />

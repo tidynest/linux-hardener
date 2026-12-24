@@ -10,7 +10,7 @@ use crate::tauri_bindings::{
     invoke_list_remote_hosts, invoke_remote_scan, listen_event,
 };
 use crate::types::{ComplianceProfile, FleetHostScan, FleetHostStatus, SeverityTallies};
-use crate::utils::{adhoc_canonical, adhoc_target_error, shown_user};
+use crate::utils::{adhoc_canonical, adhoc_target_error, framework_score_cells, shown_user};
 use hardener_types::remote::{
     FLEET_PROGRESS_EVENT, FleetProgress, RemoteConnectionInfo, RemoteConnectionStatus,
     RemoteHostProfile,
@@ -18,6 +18,20 @@ use hardener_types::remote::{
 use leptos::html;
 use leptos::prelude::*;
 use std::collections::{HashMap, HashSet};
+
+/// The severity columns of the table, in order: the name in the head and the
+/// class that paints a plate.
+pub const SEVERITY_COLUMNS: [(&str, &str); 4] = [
+    ("Critical", "severity_critical"),
+    ("High", "severity_high"),
+    ("Medium", "severity_medium"),
+    ("Low", "severity_low"),
+];
+
+/// A host's counts in the order of `SEVERITY_COLUMNS`.
+pub fn severity_counts(t: &SeverityTallies) -> [u32; 4] {
+    [t.critical, t.high, t.medium, t.low]
+}
 
 #[component]
 pub fn HostsPage() -> impl IntoView {
@@ -39,12 +53,14 @@ pub fn HostsPage() -> impl IntoView {
     let adhoc_draft = RwSignal::new(String::new());
     let adhoc_error = RwSignal::new(None::<String>);
     let adhoc_open = RwSignal::new(false);
+    let loaded = RwSignal::new(false);
 
     leptos::task::spawn_local(async move {
         match invoke_list_remote_hosts().await {
             Ok(list) => app.remote_hosts.set(list),
             Err(e) => error.set(Some(e)),
         }
+        loaded.set(true);
     });
 
     // --- selection helpers ---
@@ -260,41 +276,80 @@ pub fn HostsPage() -> impl IntoView {
         }
     };
 
+    // --- table columns ---
+    // Only the hosts on the page count. A renamed host leaves its last scan in
+    // the map under the old name.
+    let shown_scans = move || {
+        let shown: HashSet<String> = saved_names().into_iter().chain(adhoc.get()).collect();
+        let mut all = scans.get();
+        all.retain(|key, _| shown.contains(key));
+        all
+    };
+    // The sums over the hosts that answered. `None` below two of them: A sum
+    // over one host repeats its row, and a zero over none would read as a
+    // clean fleet.
+    let totals = Memo::new(move |_| {
+        let counts: Vec<_> = shown_scans()
+            .values()
+            .filter(|s| matches!(s.status, FleetHostStatus::Ok))
+            .map(|s| severity_counts(&s.tallies))
+            .collect();
+        (counts.len() > 1)
+            .then(|| std::array::from_fn::<u32, 4, _>(|i| counts.iter().map(|c| c[i]).sum()))
+    });
+    // One score column per framework that any host was scored on.
+    let frameworks = Memo::new(move |_| {
+        let all: Vec<_> = shown_scans()
+            .into_values()
+            .flat_map(|s| s.compliance)
+            .collect();
+        framework_score_cells(&all)
+            .into_iter()
+            .map(|(name, _, _)| name)
+            .collect::<Vec<_>>()
+    });
+    // Hosts a running scan has not answered for yet, in a bulk scan or in the
+    // connected session's own scan.
+    let pending_for = move |key: &str| {
+        let bulk = scanning.get()
+            && expected.with(|e| e.iter().any(|h| h == key))
+            && !progress.with(|p| p.contains_key(key));
+        let session = app.is_remote_scanning.get()
+            && app
+                .remote_connection
+                .with(|c| c.as_ref().is_some_and(|c| c.profile_name == key));
+        bulk || session
+    };
+
     view! {
         <div class="hosts-page">
-            <div class="hosts-header">
-                <h1>"Hosts"</h1>
-                <p class="hosts-subtitle">"Scan and manage the machines you reach over SSH."</p>
-            </div>
+            <header class="page-head">
+                <div>
+                    <h1>"Hosts"</h1>
+                    <p>"Scan and manage the machines you reach over SSH."</p>
+                </div>
+                <div class="hosts-actions">
+                    <button class="link-button" on:click=move |_| adhoc_open.update(|o| *o = !*o)>
+                        {move || if adhoc_open.get() { "Hide ad-hoc target" } else { "Add ad-hoc target" }}
+                    </button>
+                    <button class="btn btn-secondary btn-large" on:click=open_add>"Add Host"</button>
+                    <button
+                        class="btn btn-primary btn-large"
+                        on:click=scan_selected
+                        disabled=move || scanning.get() || selected.get().is_empty()
+                    >
+                        {move || if scanning.get() {
+                            "Scanning\u{2026}".to_string()
+                        } else {
+                            format!("Scan Selected ({})", selected.get().len())
+                        }}
+                    </button>
+                </div>
+            </header>
 
             <Show when=move || error.get().is_some()>
                 <div class="error-banner" role="alert">{move || error.get().unwrap_or_default()}</div>
             </Show>
-
-            // --- action bar ---
-            <div class="hosts-actions">
-                <button
-                    class="btn btn-primary"
-                    on:click=scan_selected
-                    disabled=move || scanning.get() || selected.get().is_empty()
-                >
-                    {move || if scanning.get() {
-                        "Scanning\u{2026}".to_string()
-                    } else {
-                        format!("Scan Selected ({})", selected.get().len())
-                    }}
-                </button>
-                <button class="btn btn-secondary" on:click=open_add>"Add Host"</button>
-                <button class="hosts-adhoc-toggle" on:click=move |_| adhoc_open.update(|o| *o = !*o)>
-                    {move || if adhoc_open.get() { "Hide ad-hoc target" } else { "Add ad-hoc target" }}
-                </button>
-                <span class="hosts-count">
-                    {move || {
-                        let count = app.remote_hosts.get().len() + adhoc.get().len();
-                        format!("{} host{}", count, if count == 1 { "" } else { "s" })
-                    }}
-                </span>
-            </div>
 
             <Show when=move || adhoc_open.get()>
                 <div class="hosts-adhoc-input">
@@ -309,15 +364,26 @@ pub fn HostsPage() -> impl IntoView {
                     <button class="btn btn-secondary" on:click=move |_| add_adhoc()
                         disabled=move || adhoc_draft.get().trim().is_empty()>"Add"</button>
                     <Show when=move || adhoc_error.get().is_some()>
-                        <span class="error-banner" role="alert">{move || adhoc_error.get().unwrap_or_default()}</span>
+                        <p class="field-error" role="alert">{move || adhoc_error.get().unwrap_or_default()}</p>
                     </Show>
                 </div>
             </Show>
 
             <Show when=move || scanning.get()>
-                <p class="hosts-progress" aria-live="polite">
-                    {move || format!("{} of {} finished", progress.get().len(), expected.get().len())}
-                </p>
+                <div class="hosts-progress">
+                    <p aria-live="polite">
+                        {move || format!("{} of {} finished", progress.get().len(), expected.get().len())}
+                    </p>
+                    <div class="hosts-progress-bar" aria-hidden="true">
+                        <div
+                            class="hosts-progress-fill"
+                            style:width=move || {
+                                let total = expected.get().len().max(1);
+                                format!("{}%", progress.get().len() * 100 / total)
+                            }
+                        ></div>
+                    </div>
+                </div>
             </Show>
 
             // --- inventory ---
@@ -325,10 +391,15 @@ pub fn HostsPage() -> impl IntoView {
                 let hosts = app.remote_hosts.get();
                 let adhoc_list = adhoc.get();
                 if hosts.is_empty() && adhoc_list.is_empty() {
+                    // An empty list means nothing before the saved one is read.
+                    if !loaded.get() {
+                        return view! {
+                            <p class="hosts-loading">"Loading hosts\u{2026}"</p>
+                        }.into_any();
+                    }
                     return view! {
                         <div class="hosts-empty empty-state">
                             <p class="empty-state-title">"No hosts yet"</p>
-                            <p class="empty-state-hint">"These are machines you reach over SSH."</p>
                             <ol class="hosts-empty-steps">
                                 <li>"Add a host with its SSH details."</li>
                                 <li>"Connect or scan it."</li>
@@ -338,10 +409,43 @@ pub fn HostsPage() -> impl IntoView {
                         </div>
                     }.into_any();
                 }
+                let total = hosts.len() + adhoc_list.len();
                 view! {
-                    <div class="hosts-list">
+                    <div
+                        class="hosts-list"
+                        class:hosts-list-few=total <= 4
+                        class:hosts-list-summed=move || totals.get().is_some()
+                        class:hosts-list-unscored=move || frameworks.get().is_empty()
+                        style=("--frameworks", move || frameworks.get().len().to_string())
+                    >
                         <div class="hosts-list-head">
-                            <button class="hosts-select-all" on:click=select_all>"Select all"</button>
+                            <div class="hosts-head-id">
+                                <span class="hosts-count">
+                                    <b>{total}</b>
+                                    {if total == 1 { " host" } else { " hosts" }}
+                                </span>
+                                <button class="link-button" on:click=select_all>"Select all"</button>
+                            </div>
+                            <div class="hosts-head-posture">
+                                {move || {
+                                    let sums = totals.get();
+                                    SEVERITY_COLUMNS.into_iter().enumerate().map(|(i, (name, class))| {
+                                        let sum = sums.map(|s| s[i]);
+                                        let fill = if sum.is_some_and(|n| n > 0) { class } else { "" };
+                                        view! {
+                                            <span class=format!("hosts-head-cell {fill}")>
+                                                {sum.map(|n| view! { <b>{n}</b>" " })}
+                                                {name}
+                                            </span>
+                                        }
+                                    }).collect_view()
+                                }}
+                                <span class="host-scores">
+                                    {move || frameworks.get().into_iter()
+                                        .map(|name| view! { <span class="host-score">{name}</span> })
+                                        .collect_view()}
+                                </span>
+                            </div>
                         </div>
                         {hosts.into_iter().map(|h| {
                             let key = h.name.clone();
@@ -351,15 +455,15 @@ pub fn HostsPage() -> impl IntoView {
                             );
                             row_view(
                                 key.clone(), h.name.clone(), detail, Some(h.clone()),
-                                scans, selected, expanded, progress, scanning.into(), conn_state_for,
+                                scans, selected, expanded, progress, scanning.into(), frameworks, conn_state_for, pending_for,
                                 toggle_select, toggle_expand, connect, disconnect, session_scan,
                                 open_edit, delete_host, remove_adhoc,
                             )
                         }).collect_view()}
                         {adhoc_list.into_iter().map(|t| {
                             row_view(
-                                t.clone(), t.clone(), t.clone(), None,
-                                scans, selected, expanded, progress, scanning.into(), conn_state_for,
+                                t.clone(), t.clone(), "Ad-hoc".to_string(), None,
+                                scans, selected, expanded, progress, scanning.into(), frameworks, conn_state_for, pending_for,
                                 toggle_select, toggle_expand, connect, disconnect, session_scan,
                                 open_edit, delete_host, remove_adhoc,
                             )
@@ -404,7 +508,9 @@ fn row_view(
     expanded: RwSignal<Option<String>>,
     progress: RwSignal<HashMap<String, bool>>,
     scanning: Signal<bool>,
+    frameworks: Memo<Vec<&'static str>>,
     conn_state_for: impl Fn(String) -> HostConnState + Copy + Send + Sync + 'static,
+    pending_for: impl Fn(&str) -> bool + Copy + Send + Sync + 'static,
     toggle_select: impl Fn(String) + Copy + Send + Sync + 'static,
     toggle_expand: impl Fn(String) + Copy + Send + Sync + 'static,
     connect: impl Fn(String) + Copy + Send + Sync + 'static,
@@ -424,6 +530,8 @@ fn row_view(
     let prog = Signal::derive(move || progress.get().get(&k).copied());
     let k = key.clone();
     let conn = Signal::derive(move || conn_state_for(k.clone()));
+    let k = key.clone();
+    let pending = Signal::derive(move || pending_for(&k));
 
     let profile_edit = profile.clone();
     view! {
@@ -437,6 +545,8 @@ fn row_view(
             expanded=exp
             progress=prog
             scanning=scanning
+            pending=pending
+            frameworks=frameworks
             conn=conn
             on_toggle_select={let k = key.clone(); Callback::new(move |_| toggle_select(k.clone()))}
             on_toggle_expand={let k = key.clone(); Callback::new(move |_| toggle_expand(k.clone()))}

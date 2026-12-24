@@ -1478,9 +1478,6 @@ compared without anyone remembering a number.
   which removed the one instance found.
 - **The browser half has no hover step.** It weighs what its routes render at
   rest, with the pointer parked at the viewport corner.
-- **The severity dots are outside both.** `severity_class()` lands on empty
-  spans, `finding-dot` and `host-finding-dot`, so a text-contrast check has no
-  text to weigh there, by construction.
 - **`MUST_REACH` asks whether a selector was measured, not which rule won the
   cascade for the element.** A route can satisfy it from an instance whose
   colour came from another rule, which happened once with `.restore-error`.

@@ -575,8 +575,8 @@ pub struct ScanRunner {
 |------|---------|-------------|
 | `index.html` | Entry HTML; a `copy-dir` link bundles `fonts/` into `dist/` (a remote font stylesheet would be blocked by the Tauri CSP) | `#app` mount point |
 | `fonts/` | Martian Mono and IBM Plex Sans, variable woff2, latin subset, OFL licences beside them; declared by the two `@font-face` rules at the top of `styles.css` | two `.woff2`, two licence texts |
-| `styles.css` | Base styles plus the 7-theme system (`[data-theme="..."]` overrides, incl. light Daywatch and WCAG AAA High Contrast); the ink frame (posture strip plus sidebar on `--bg-ink`), the score hero and the hardening area map | CSS Variables, utility classes (.truncate, .sr-only, .skip-link), tabs, sidebar, posture strip, score hero, area map, buttons, tables, forms |
-| `src/lib.rs` | Main App component and WASM entry point; defines seven routes (Dashboard, Analysis, Hardening, Hosts at `/fleet`, Fleet Apply, Scheduler, Settings) plus a `/remote` -> `/fleet` redirect, mounts the grouped `Sidebar`, and owns the sole theme apply/persist `Effect` | `App`, `#[wasm_bindgen(start)] main()` |
+| `styles.css` | The whole look: Font faces, one token block per theme (`[data-theme="..."]`), the scale of sizes and spaces, shared controls, then one section per screen. Direction in `DESIGN.md`, tokens in `docs/design/theming.md` | Colour tokens (`--bg-*`, `--text*`, `--fill-*`, `--state-*`, `--accent*`, `--head-*`), scale tokens |
+| `src/lib.rs` | Main App component and WASM entry point; defines seven routes (Dashboard, Analysis, Hardening, Hosts at `/fleet`, Fleet Apply, Scheduler, Settings) plus a `/remote` -> `/fleet` redirect, mounts the `Masthead`, and owns the sole theme apply/persist `Effect` | `App`, `#[wasm_bindgen(start)] main()` |
 | `src/types.rs` | Re-exports from hardener-types, and nothing else. It defined `CheckpointInfo`, `CheckpointList`, `ScanSessionInfo`, `CheckpointDetail` and `CheckpointFileInfo` by hand until #157; those five now come from `hardener-types/src/checkpoint.rs`, so no type in the UI is a copy of a backend one | `pub use hardener_types::*` (ApplyResult, Change, ChangeType, CheckpointDetail, CheckpointFileInfo, CheckpointInfo, CheckpointList, ComplianceFramework, ComplianceMapping, ComplianceReport, ComplianceSummary, ConfigSummary, ControlResult, ControlStatus, FileRestoreAction, FileRestoreResult, Finding, FindingCategory, FindingPolicyException, PluginId, PluginMetadata, RollbackResult, ScanResult, ScanSessionInfo, Severity, UncheckedCheck, ValidationIssue, ValidationReport, WrittenException), scheduler re-exports (SchedulerUiConfig, NotificationUiConfig, EmailUiConfig, WebhookUiConfig, TestNotificationResult) |
 | `src/state/mod.rs` | Reactive state | `AppState` (24 signals; `last_scan_completed_at` is the history-backed last-scan stamp one `Effect` in `App` owns; `scan_in_progress()` and `begin_scan()` keep a plain and a privileged scan from running at once), `unchecked_tally()`, `SchedulerForm` (the lifted Scheduler-page form bundle, imported by `pages/scheduler_page.rs` and `components/notification_section.rs`) |
 | `src/tauri_bindings.rs` | Tauri command bindings | `tauri_available`, `invoke_scan`, `invoke_deep_scan`, `invoke_apply`, `invoke_apply_dry_run`, `invoke_generate_report`, `invoke_export_report`, `invoke_get_latest_scan`, `invoke_get_checkpoints`, `invoke_create_checkpoint`, `invoke_delete_checkpoint`, `invoke_get_scan_history`, `invoke_get_scan_session`, `invoke_get_checkpoint_detail`, `invoke_rollback`, `invoke_list_remote_hosts`, `invoke_save_remote_host`, `invoke_delete_remote_host`, `invoke_connect_remote`, `invoke_disconnect_remote`, `invoke_remote_scan`, `invoke_fleet_scan`, `invoke_fleet_apply`, `invoke_fleet_rollback`, `invoke_get_host_history`, `invoke_list_plugins`, `invoke_get_scheduler_config`, `invoke_save_scheduler_config`, `invoke_test_notification`, `invoke_validate_config`, `invoke_pick_config_file`, `invoke_add_policy_exception`, `invoke_remove_policy_exception` (both called from the finding row's Accept/Remove control in `components/findings_tab.rs`) |
@@ -610,11 +610,11 @@ pub struct ScanRunner {
 | `src/components/recent_activity.rs` | Recent scan/apply activity summary | `RecentActivity` |
 | `src/components/posture_strip.rs` | Read-only statusline above `<main>` on every route: score and band, live critical and high counts, the last-scan stamp, a scanning segment. No button, heading or live region, for the test reasons in its module doc | `PostureStrip` |
 | `src/components/area_map.rs` | Dashboard area map: one tile per hardening area in Hardening page order, banded by the worst live severity, with not-scanned, disabled-by-config and scan-failed states that cannot pass for clean; pure half unit-tested on the host | `AreaMap`, `area_tiles()`, `live_counts()`, `AreaTile`, `AreaStatus`, `LiveCounts` |
-| `src/components/sidebar.rs` | Grouped left sidebar navigation with a collapsible icon rail; replaces the old flat top nav bar (groups Local and Fleet, plus a pinned Settings area) | `Sidebar` |
+| `src/components/masthead.rs` | The row across the top: Wordmark, the pages for this machine and for the fleet, the theme quick-switch and Settings | `Masthead` |
 | `src/components/tabs.rs` | Reusable tab bar and panel with WAI-ARIA | `TabBar`, `TabDef` (id, label, badge), `TabPanel` (id, index, active_tab) |
 | `src/components/findings_tab.rs` | Findings tab wrapper for Analysis page; each row's detail carries an Accept/Remove-exception control, keyed per plugin id + `finding_exception_key` so two plugins keying on the same word cannot collide | `FindingsTab` |
 | `src/components/exception_modal.rs` | The form that writes one finding's policy exception: required reason, optional approved-by/ticket/expires, rendered through the shared `Modal` | `ExceptionModal`, `ExceptionDraft` |
-| `src/components/compliance_tab.rs` | Compliance framework selection and reports with status feedback. The tab opens with every framework that has a report, through `opening_selection`, and with CIS alone while there is none. The chips choose which generated reports show, and the status counts filter the controls of their own report | `ComplianceTab` |
+| `src/components/compliance_tab.rs` | Compliance framework selection and reports with status feedback. The tab opens with every framework that has a report, through `opening_selection`, and with CIS alone while there is none. The chips choose which generated reports show, and the status counts filter the controls of their own report. Export and Generate sit beside the chips, and each report names its score band and draws its four counts as one bar | `ComplianceTab` |
 | `src/components/configure_section.rs` | Profile selection and plugin toggles | `ConfigureSection` |
 | `src/components/configure_section/tests.rs` | Unit tests for `src/components/configure_section.rs` | Test-only; `super` resolves to `crate::components::configure_section` |
 | `src/components/segmented_control.rs` | Reusable WAI-ARIA segmented control (roving-tabindex radiogroup); shared by the Fleet Apply mode toggle and the Hardening protection-level control | `SegmentedControl` |
@@ -622,13 +622,13 @@ pub struct ScanRunner {
 | `src/components/modal.rs` | Shared modal shell used by every dialog: Backdrop, Escape and backdrop-click dismissal, dialog ARIA, focus on mount, a Tab trap at the two ends of the dialog, and focus back to the opener on close. Swallows Escape so dismissing a dialog cannot also advance the global `keyboard.rs` priority chain and discard a pending apply review | `Modal` |
 | `src/components/rollback_modal.rs` | Rollback confirmation modal for the Hardening History timeline (confirm, restoring, and per-file result stages) | `RollbackModal` |
 | `src/components/card.rs` | Reusable card container component | `Card`, `HeadingLevel` |
-| `src/components/theme_toggle.rs` | Theme quick-switch `<select>` in the sidebar, bound to the shared `AppState.theme` signal (presentational only; the App `Effect` applies/persists it) | `ThemeToggle` |
-| `src/components/theme_picker.rs` | Settings page theme swatch grid: WAI-ARIA radiogroup of live-coloured preview cards, one per `THEMES` entry | `ThemePicker` |
-| `src/components/status_icons.rs` | Shared status/flag inline SVG icon set (applied/failed/manual/skipped plus the help affordance), declared through a `status_icon!` macro and re-exported from `components/mod.rs` | `IconCheck`, `IconInfo`, `IconX`, `IconWrench`, `IconMinus` |
-| `src/components/icons.rs` | Inline SVG icon set for the sidebar navigation, the brand mark and the findings-row disclosure, declared through a `nav_icon!` macro. The module is private; callers reach it as `super::icons::...` | `IconDashboard`, `IconAnalysis`, `IconHardening`, `IconFleet`, `IconFleetApply`, `IconScheduler`, `IconSettings`, `IconChevronCollapse`, `IconChevron`, `IconShieldMark` |
+| `src/components/theme_toggle.rs` | Theme quick-switch `<select>` in the masthead, bound to the shared `AppState.theme` signal (presentational only; the App `Effect` applies/persists it) | `ThemeToggle` |
+| `src/components/theme_picker.rs` | Settings page theme picker: WAI-ARIA radiogroup of plates, each a miniature of the dashboard in that theme's own tokens, one per `THEMES` entry | `ThemePicker` |
+| `src/components/status_icons.rs` | Shared status/flag inline SVG icon set (applied/failed/manual/skipped plus the issue mark), declared through a `status_icon!` macro and re-exported from `components/mod.rs` | `IconCheck`, `IconInfo`, `IconX`, `IconWrench`, `IconMinus` |
+| `src/components/icons.rs` | The brand mark, a Vickers hardness indent, and the disclosure chevron. The module is private; callers reach it as `super::icons::...` | `IconMark`, `IconChevron` |
 | `src/components/host_form.rs` | Add/edit remote host profile form. The page owns its saving flag, so the dialog cannot be dismissed while a save runs | `HostForm` |
-| `src/components/host_panel.rs` | Expanded per-host panel: connection strip, collapsible compliance detail, collapsible findings, and the per-host scan-history timeline; rendered when a `HostRow` is expanded | `HostPanel`, `HostConnState` |
-| `src/components/host_row.rs` | One Hosts-page inventory row (name, target, connection dot, severity tallies, framework score strip) that expands in place into a `HostPanel` | `HostRow` |
+| `src/components/host_panel.rs` | Expanded per-host panel: The connection and its actions in the head, collapsible compliance detail beside collapsible findings, and the scan history; rendered when a `HostRow` is expanded | `HostPanel`, `HostConnState` |
+| `src/components/host_row.rs` | One Hosts-page inventory row (name, target, connection, severity counts, framework scores) that expands in place into a `HostPanel` | `HostRow` |
 | `src/components/scan_history_tab.rs` | Scan history timeline for Analysis page; loads on mount and again when a scan ends | `ScanHistoryTab` |
 | `src/components/schedule_section.rs` | Cron schedule configuration form | `ScheduleSection` |
 | `src/components/notification_section.rs` | Email and webhook notification config | `NotificationSection` |
@@ -663,7 +663,7 @@ written home.
 | `themes/midnight-teal.css` | Deep teal dark theme |
 | `themes/high-contrast.css` | WCAG AAA maximum-contrast accessibility theme |
 
-**Note**: Active theme definitions are in `styles.css` using `[data-theme="..."]` selectors. Individual theme files serve as reference and documentation. The directory holds eight files where the application offers **seven** themes: `THEMES` in `src/utils/theme.rs` lists `default` (Midnight Teal), `fortress`, `sentinel`, `command`, `guardian`, `daywatch` and `high-contrast`. `github-dark.css` is a leftover reference palette and is not selectable.
+**Note**: These files describe the palettes from before the redesign of 2026-12-24 and match no theme the app offers now. The live definitions are the `[data-theme="..."]` blocks in `styles.css`, and `docs/design/theming.md` lists the seven names, ids and materials.
 
 ---
 
@@ -1028,9 +1028,9 @@ compares every row with the tree on each run. Treat them as the size of each
 crate's declared test surface, and read the workspace run itself for what
 passed.
 
-The table covers the ten crates under `crates/` and sums to 2838. The eleventh
+The table covers the ten crates under `crates/` and sums to 2842. The eleventh
 workspace member, `src-tauri`, carries 201 more, which is why the tree total the
-evidence ledger records is 3039 and not this table's sum.
+evidence ledger records is 3043 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
@@ -1043,7 +1043,7 @@ evidence ledger records is 3039 and not this table's sum.
 | hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `ssh/staleness.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1269 |
 | hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `context.rs`, `config_write.rs`, `executor/local.rs`, `executor/ssh.rs`, `executor/login_check.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 274 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 98 |
-| hardener-ui | `keyboard.rs`, `state/mod.rs`, `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, and seven of `components/`: `area_map.rs`, `compliance_tab.rs`, `configure_section.rs`, `modal.rs`, `scan_history_tab.rs`, `schedule_section.rs`, `security_score.rs` | - | 177 |
+| hardener-ui | `keyboard.rs`, `state/mod.rs`, `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, and eight of `components/`: `area_map.rs`, `compliance_tab.rs`, `configure_section.rs`, `fleet_outcome_row.rs`, `modal.rs`, `scan_history_tab.rs`, `schedule_section.rs`, `security_score.rs` | - | 181 |
 
 ### Executor and Mock Test Files
 

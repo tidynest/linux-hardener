@@ -72,7 +72,7 @@ pub fn HistorySection() -> impl IntoView {
     });
 
     // The checkpoint this session's most recent apply created, if any. Used to
-    // mark one rail node "Latest"; falls back to "newest node" when absent
+    // mark one entry "Latest"; falls back to the newest entry when absent
     // (e.g. after a restart), handled in the render below.
     let latest_applied_id = move || {
         app_state
@@ -188,7 +188,9 @@ pub fn HistorySection() -> impl IntoView {
                 <Show when=move || other_host_count.get() != 0>
                     <p class="checkpoint-source-note">
                         {move || format!(
-                            "{} checkpoint(s) here captured a different host and are not listed:                              a rollback on this machine cannot restore another machine's files.                              Roll them back from the Fleet view, or with ",
+                            "{} checkpoint(s) here captured a different host and are not listed: \
+                             a rollback on this machine cannot restore another machine's files. \
+                             Roll them back from the Fleet view, or with ",
                             other_host_count.get(),
                         )}
                         <code>"hardener batch rollback --host <name>"</code>
@@ -209,7 +211,7 @@ pub fn HistorySection() -> impl IntoView {
                         }
                     />
                     <button
-                        class="btn btn-primary btn-small"
+                        class="btn btn-primary"
                         on:click=handle_create
                         disabled=move || {
                             is_creating.get() || checkpoint_name.get().trim().is_empty()
@@ -220,7 +222,7 @@ pub fn HistorySection() -> impl IntoView {
                     </button>
                 </div>
                 <button
-                    class="btn btn-secondary btn-small"
+                    class="btn btn-secondary"
                     on:click=move |_| load_checkpoints()
                     disabled=move || is_loading.get()
                     aria-live="polite"
@@ -235,14 +237,12 @@ pub fn HistorySection() -> impl IntoView {
                     if is_loading.get() {
                         view! {
                             <div class="empty-state">
-                                <div class="empty-state-icon">"⏳"</div>
                                 <p class="empty-state-title">"Loading checkpoints..."</p>
                             </div>
                         }.into_any()
                     } else {
                         view! {
                             <div class="empty-state">
-                                <div class="empty-state-icon">"💾"</div>
                                 <p class="empty-state-title">"No checkpoints yet"</p>
                                 <p class="empty-state-hint">"Checkpoints are created automatically when you apply hardening."</p>
                             </div>
@@ -253,7 +253,7 @@ pub fn HistorySection() -> impl IntoView {
                 <ol class="timeline">
                     {move || {
                         let latest_id = latest_applied_id();
-                        // Newest node overall gets "Latest" when no session apply id matches.
+                        // The newest entry overall gets "Latest" when no session apply id matches.
                         let newest_id = checkpoints.get().first().map(|c| c.checkpoint_id.clone());
                         let mark_id = latest_id.or(newest_id);
                         group_checkpoints_by_date(&checkpoints.get()).into_iter().map(|(date, cps)| {
@@ -270,13 +270,8 @@ pub fn HistorySection() -> impl IntoView {
                                 let row_id = id.clone();
 
                                 view! {
-                                    <li class="timeline-node">
-                                        <span class=move || if is_latest {
-                                            "timeline-dot timeline-dot-latest"
-                                        } else {
-                                            "timeline-dot"
-                                        } aria-hidden="true"></span>
-                                        <div class="timeline-body">
+                                    <li class="timeline-node checkpoint">
+                                        <div class="checkpoint-what">
                                             <div class="timeline-head">
                                                 <span class="timeline-name">{name}</span>
                                                 {is_latest.then(|| view! {
@@ -286,103 +281,111 @@ pub fn HistorySection() -> impl IntoView {
                                             <div class="timeline-meta">
                                                 <span class="timeline-time">{time}</span>
                                                 <span class="timeline-user">{user}</span>
-                                                // The word carries the state and
-                                                // the colour only reinforces it,
-                                                // so this survives a monochrome
-                                                // or colour-blind read and needs
-                                                // no aria of its own.
-                                                //
-                                                // What is NOT settled here is
-                                                // whether "Unverified", heard
-                                                // alone at the end of a meta row
-                                                // ("14:02, root, Unverified"),
-                                                // says enough about WHAT was not
-                                                // verified. Adding an sr-only
-                                                // qualifier would fix that and
-                                                // would also make every row in a
-                                                // long list longer to hear. That
-                                                // trade needs someone who
-                                                // navigates one with a screen
-                                                // reader; it is not a thing to
-                                                // guess at, and guessing has
-                                                // been declined rather than
-                                                // deferred again.
-                                                <span class=move || if verified {
-                                                    "timeline-verify timeline-verify-ok"
-                                                } else {
-                                                    "timeline-verify timeline-verify-bad"
-                                                }>
-                                                    {if verified { "Verified" } else { "Unverified" }}
-                                                </span>
                                             </div>
-                                            <div class="timeline-actions">
-                                                <button
-                                                    class="btn btn-secondary btn-small"
-                                                    on:click=move |_| handle_detail(detail_id.clone())
-                                                >
-                                                    "Details"
-                                                </button>
-                                                <button
-                                                    class="btn btn-danger btn-small"
-                                                    on:click=move |_| rollback_target.set(Some(cp_for_modal.clone()))
-                                                >
-                                                    "Roll back"
-                                                </button>
-                                                <ConfirmDeleteButton
-                                                    item_key=delete_id.clone()
-                                                    pending=pending_delete
-                                                    on_confirm=Callback::new(move |id: String| handle_delete(id))
-                                                />
-                                            </div>
-                                            <Show when=move || {
-                                                expanded_detail.get()
-                                                    .as_ref()
-                                                    .is_some_and(|(id, _)| *id == row_id)
-                                            }>
-                                                {move || {
-                                                    let open = expanded_detail.get();
-                                                    let (_, outcome) = open.as_ref().expect("guarded by Show when=");
-                                                    let heading = checkpoint_detail_heading(outcome);
-                                                    // The file list exists only for a detail that
-                                                    // arrived. A failure gets the heading alone,
-                                                    // which is the whole report there is.
-                                                    let files = outcome.as_ref().ok().map(|d| d.files.clone());
-                                                    let copy_text = files.as_ref().map(|files| {
-                                                        let mut text = format!("Checkpoint: {} files\n", files.len());
-                                                        for f in files {
-                                                            text.push_str(&format!("  {} ({})\n", f.path, f.permissions));
-                                                        }
-                                                        text
-                                                    });
-                                                    view! {
-                                                        <div class="timeline-detail">
-                                                            <div class="detail-file-header">
-                                                                <p class="detail-file-count">{heading}</p>
-                                                                {copy_text.map(|text| view! {
-                                                                    <CopyButton text=Signal::derive(move || text.clone()) />
-                                                                })}
-                                                            </div>
-                                                            {files.map(|files| view! {
-                                                                <ul class="detail-file-list">
-                                                                    {files.iter().map(|f| {
-                                                                        let path = f.path.clone();
-                                                                        let perms = f.permissions.clone();
-                                                                        let has = f.has_content;
-                                                                        view! {
-                                                                            <li>
-                                                                                <code>{path}</code>
-                                                                                <span class="detail-file-perms">{perms}</span>
-                                                                                {if has { " (content saved)" } else { " (metadata only)" }}
-                                                                            </li>
-                                                                        }
-                                                                    }).collect::<Vec<_>>()}
-                                                                </ul>
+                                        </div>
+                                        // Drawn as a plate at the left of the row, so the
+                                        // state reads as one column down the list. It stays
+                                        // after the name here, which is the order it is
+                                        // heard in.
+                                        //
+                                        // The word carries the state and the colour only
+                                        // reinforces it, so this survives a monochrome or
+                                        // colour-blind read and needs no aria of its own.
+                                        //
+                                        // What is NOT settled here is whether "Unverified",
+                                        // heard alone after the meta row ("14:02, root,
+                                        // Unverified"), says enough about WHAT was not
+                                        // verified. Adding an sr-only qualifier would fix
+                                        // that and would also make every row in a long list
+                                        // longer to hear. That trade needs someone who
+                                        // navigates one with a screen reader; it is not a
+                                        // thing to guess at, and guessing has been declined
+                                        // rather than deferred again.
+                                        <span class=if verified {
+                                            "timeline-verify timeline-verify-ok"
+                                        } else {
+                                            "timeline-verify timeline-verify-bad"
+                                        }>
+                                            {if verified { "Verified" } else { "Unverified" }}
+                                        </span>
+                                        // "Roll back" is not a danger button: it opens a
+                                        // dialog and changes nothing. The dialog's own
+                                        // button is the one that does.
+                                        <div class="timeline-actions">
+                                            <button
+                                                class="btn btn-secondary btn-small"
+                                                on:click=move |_| handle_detail(detail_id.clone())
+                                            >
+                                                "Details"
+                                            </button>
+                                            <button
+                                                class="btn btn-secondary btn-small"
+                                                on:click=move |_| rollback_target.set(Some(cp_for_modal.clone()))
+                                            >
+                                                "Roll back"
+                                            </button>
+                                            <ConfirmDeleteButton
+                                                item_key=delete_id.clone()
+                                                pending=pending_delete
+                                                on_confirm=Callback::new(move |id: String| handle_delete(id))
+                                            />
+                                        </div>
+                                        <Show when=move || {
+                                            expanded_detail.get()
+                                                .as_ref()
+                                                .is_some_and(|(id, _)| *id == row_id)
+                                        }>
+                                            {move || {
+                                                let open = expanded_detail.get();
+                                                let (_, outcome) = open.as_ref().expect("guarded by Show when=");
+                                                let heading = checkpoint_detail_heading(outcome);
+                                                // The file table exists only for a detail that
+                                                // arrived. A failure gets the heading alone,
+                                                // which is the whole report there is.
+                                                let files = outcome.as_ref().ok().map(|d| d.files.clone());
+                                                let copy_text = files.as_ref().map(|files| {
+                                                    let mut text = format!("Checkpoint: {} files\n", files.len());
+                                                    for f in files {
+                                                        text.push_str(&format!("  {} ({})\n", f.path, f.permissions));
+                                                    }
+                                                    text
+                                                });
+                                                view! {
+                                                    <div class="timeline-detail">
+                                                        <div class="detail-file-header">
+                                                            <p class="detail-file-count">{heading}</p>
+                                                            {copy_text.map(|text| view! {
+                                                                <CopyButton text=Signal::derive(move || text.clone()) />
                                                             })}
                                                         </div>
-                                                    }
-                                                }}
-                                            </Show>
-                                        </div>
+                                                        // The path comes last because it is the only
+                                                        // column of unknown length.
+                                                        {files.map(|files| view! {
+                                                            <table class="detail-file-list">
+                                                                <thead>
+                                                                    <tr>
+                                                                        <th scope="col">"Mode"</th>
+                                                                        <th scope="col">"Saved"</th>
+                                                                        <th scope="col">"Path"</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    {files.into_iter().map(|f| view! {
+                                                                        <tr>
+                                                                            <td><code>{f.permissions}</code></td>
+                                                                            <td>
+                                                                                {if f.has_content { "Content" } else { "Metadata only" }}
+                                                                            </td>
+                                                                            <td><code>{f.path}</code></td>
+                                                                        </tr>
+                                                                    }).collect::<Vec<_>>()}
+                                                                </tbody>
+                                                            </table>
+                                                        })}
+                                                    </div>
+                                                }
+                                            }}
+                                        </Show>
                                     </li>
                                 }
                             }).collect::<Vec<_>>();

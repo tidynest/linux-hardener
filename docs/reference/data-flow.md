@@ -861,7 +861,7 @@ All GUI state lives in `AppState` (`hardener-ui/src/state/mod.rs`). Each field i
 | `config_summary` | `RwSignal<Option<ConfigSummary>>` | Validated config file summary |
 | `deep_scan_running` | `RwSignal<bool>` | Shared privileged deep-scan button state |
 | `last_scan_completed_at` | `RwSignal<Option<String>>` | History-backed stamp of the last completed scan; one `Effect` in `App` re-reads it whenever a scan or deep scan finishes, and the posture strip, Dashboard and Analysis subtitles all read it |
-| `theme` | `RwSignal<String>` | Active colour theme id (see `utils::theme::THEMES`); shared by the sidebar quick-switch and the Settings page grid, applied to `<html data-theme>` and persisted by a single `Effect` in `App` |
+| `theme` | `RwSignal<String>` | Active colour theme id (see `utils::theme::THEMES`); shared by the masthead quick-switch and the Settings page grid, applied to `<html data-theme>` and persisted by a single `Effect` in `App` |
 
 **Not in `AppState`, deliberately.** Two results that a reader might expect here
 are held locally by the component that owns them, because nothing else reads
@@ -1485,8 +1485,8 @@ two name the same hour only on a host whose time zone is UTC.
 │  hardener-ui/src/components/host_row.rs                      │
 │  ├─ One HostRow per selected host (saved or ad-hoc); shows   │
 │  │   "Not scanned yet" until a FleetHostScan arrives for it  │
-│  ├─ Severity tally badges (critical / high / medium / low)   │
-│  ├─ Framework score strip, one cell per compliance framework │
+│  ├─ Severity counts (critical / high / medium / low)         │
+│  ├─ Framework scores, one column per framework scored        │
 │  └─ Expand row → HostPanel, four sections: Compliance        │
 │     detail (per-framework score + pass/fail/manual/NA        │
 │     counts, each row badged with the identifier scheme that  │

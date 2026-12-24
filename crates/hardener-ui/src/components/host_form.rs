@@ -118,85 +118,82 @@ pub fn HostForm(
 
     view! {
         <div class="host-form">
-            <h3>{if is_edit { "Edit Host" } else { "Add Host" }}</h3>
+            <h2 class="modal-title">{if is_edit { "Edit Host" } else { "Add Host" }}</h2>
 
-            <div class="form-field">
-                <label for="host-name">"Display Name"</label>
-                <input
-                    id="host-name"
-                    type="text"
-                    class="input-text"
-                    placeholder="e.g. web-01"
-                    prop:value=move || name.get()
-                    on:input=move |ev| name.set(event_target_value(&ev))
-                />
-            </div>
-
-            <div class="form-field">
-                <label for="host-hostname">"Hostname / IP"</label>
-                <input
-                    id="host-hostname"
-                    type="text"
-                    class="input-text"
-                    placeholder="e.g. 192.168.1.10"
-                    prop:value=move || hostname.get()
-                    on:input=move |ev| hostname.set(event_target_value(&ev))
-                />
-            </div>
-
-            <div class="form-field">
-                <label for="host-user">"SSH User (optional)"</label>
-                <input
-                    id="host-user"
-                    type="text"
-                    class="input-text"
-                    placeholder="root"
-                    prop:value=move || user.get()
-                    on:input=move |ev| user.set(event_target_value(&ev))
-                />
-            </div>
-
-            <div class="form-field">
-                <label for="host-port">"Port"</label>
-                <input
-                    id="host-port"
-                    type="number"
-                    class="input-text"
-                    min="1"
-                    max="65535"
-                    prop:value=move || port.get().to_string()
-                    on:input=move |ev| {
-                        if let Ok(p) = event_target_value(&ev).parse::<u16>() {
-                            port.set(p);
-                        }
-                    }
-                />
-            </div>
-
-            <div class="form-field">
-                <label for="host-key-file">"Key File (optional)"</label>
-                <input
-                    id="host-key-file"
-                    type="text"
-                    class="input-text"
-                    placeholder="~/.ssh/id_ed25519"
-                    prop:value=move || key_file.get()
-                    on:input=move |ev| key_file.set(event_target_value(&ev))
-                />
-            </div>
-
-            <div class="form-field form-field-checkbox">
-                <label>
+            <div class="host-form-grid">
+                <div>
+                    <label class="field-label" for="host-name">"Display Name"</label>
                     <input
-                        type="checkbox"
-                        checked=move || host_key_checking.get()
-                        on:change=move |_| host_key_checking.update(|v| *v = !*v)
+                        id="host-name"
+                        type="text"
+                        placeholder="e.g. web-01"
+                        prop:value=move || name.get()
+                        on:input=move |ev| name.set(event_target_value(&ev))
                     />
-                    " Verify host key (recommended)"
-                </label>
+                </div>
+
+                <div>
+                    <label class="field-label" for="host-hostname">"Hostname / IP"</label>
+                    <input
+                        id="host-hostname"
+                        type="text"
+                        placeholder="e.g. 192.168.1.10"
+                        prop:value=move || hostname.get()
+                        on:input=move |ev| hostname.set(event_target_value(&ev))
+                    />
+                </div>
+
+                <div>
+                    <label class="field-label" for="host-user">"SSH User (optional)"</label>
+                    <input
+                        id="host-user"
+                        type="text"
+                        placeholder="root"
+                        prop:value=move || user.get()
+                        on:input=move |ev| user.set(event_target_value(&ev))
+                    />
+                </div>
+
+                <div>
+                    <label class="field-label" for="host-port">"Port"</label>
+                    <input
+                        id="host-port"
+                        type="number"
+                        min="1"
+                        max="65535"
+                        prop:value=move || port.get().to_string()
+                        on:input=move |ev| {
+                            if let Ok(p) = event_target_value(&ev).parse::<u16>() {
+                                port.set(p);
+                            }
+                        }
+                    />
+                </div>
+
+                <div class="host-form-wide">
+                    <label class="field-label" for="host-key-file">"Key File (optional)"</label>
+                    <input
+                        id="host-key-file"
+                        type="text"
+                        placeholder="~/.ssh/id_ed25519"
+                        prop:value=move || key_file.get()
+                        on:input=move |ev| key_file.set(event_target_value(&ev))
+                    />
+                </div>
+
+                <div class="host-form-wide host-form-check">
+                    <label>
+                        <input
+                            type="checkbox"
+                            checked=move || host_key_checking.get()
+                            on:change=move |_| host_key_checking.update(|v| *v = !*v)
+                        />
+                        "Verify host key (recommended)"
+                    </label>
+                </div>
             </div>
 
-            <div class="form-actions">
+            <div class="host-form-actions">
                 <button
                     class="btn btn-primary"
                     on:click=handle_submit

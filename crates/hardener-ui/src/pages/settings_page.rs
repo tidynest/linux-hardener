@@ -1,4 +1,4 @@
-//! Settings page: Appearance (theme swatch grid) + About. Presentational over
+//! Settings page: Appearance (theme plates) + About. Presentational over
 //! the shared `AppState.theme` signal (via `ThemePicker`); the About block is
 //! static compile-time build info. No Save - theme applies live on selection.
 
@@ -9,23 +9,23 @@ use leptos::prelude::*;
 pub fn SettingsPage() -> impl IntoView {
     view! {
         <div class="settings-page">
-            <div class="settings-header">
-                <h1 class="settings-title">"Settings"</h1>
-                <p class="settings-subtitle">
-                    "Choose how Hardener looks and see what you are running."
-                </p>
-            </div>
+            <header class="page-head">
+                <div>
+                    <h1>"Settings"</h1>
+                    <p>"Choose how Hardener looks and see what you are running."</p>
+                </div>
+            </header>
 
             <section class="settings-block">
-                <h2 class="settings-block-title">"Appearance"</h2>
-                <p class="settings-block-hint">
-                    "Pick a colour theme. It applies instantly and is remembered on this device."
-                </p>
+                <div class="settings-block-head">
+                    <h2>"Appearance"</h2>
+                    <p>"Pick a colour theme. It applies instantly and is remembered on this device."</p>
+                </div>
                 <ThemePicker/>
             </section>
 
-            <section class="settings-block">
-                <h2 class="settings-block-title">"About"</h2>
+            <section class="settings-block settings-about-block">
+                <h2>"About"</h2>
                 <dl class="settings-about">
                     <div class="settings-about-row">
                         <dt>"Application"</dt>

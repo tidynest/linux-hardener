@@ -44,9 +44,9 @@ pub fn ExceptionModal(
     #[prop(into)] on_dismiss: Callback<()>,
     /// A write failure, rendered inside this dialog rather than the global
     /// banner. The banner sits in normal document flow behind the modal
-    /// backdrop's `z-index: 50`, so an error placed there is half-dimmed, its
-    /// dismiss button unreachable, and a click meant for it lands on the
-    /// backdrop instead and discards the reason the operator just typed.
+    /// backdrop, so an error placed there is half-dimmed, its dismiss
+    /// button unreachable, and a click meant for it lands on the backdrop
+    /// instead and discards the reason the operator just typed.
     #[prop(into)]
     error: Signal<Option<String>>,
 ) -> impl IntoView {
@@ -80,18 +80,26 @@ pub fn ExceptionModal(
                 prop:value=move || reason.get()
                 on:input=move |ev| reason.set(event_target_value(&ev))
             />
-            <label class="field-label" for="exception-approved-by">"Approved By (optional)"</label>
-            <input id="exception-approved-by" class="field-input" type="text"
-                prop:value=move || approved_by.get()
-                on:input=move |ev| approved_by.set(event_target_value(&ev)) />
-            <label class="field-label" for="exception-ticket">"Ticket (optional)"</label>
-            <input id="exception-ticket" class="field-input" type="text"
-                prop:value=move || ticket.get()
-                on:input=move |ev| ticket.set(event_target_value(&ev)) />
-            <label class="field-label" for="exception-expires">"Expires (optional)"</label>
-            <input id="exception-expires" class="field-input" type="date" min=today
-                prop:value=move || expires.get()
-                on:input=move |ev| expires.set(event_target_value(&ev)) />
+            <div class="exception-optional">
+                <div>
+                    <label class="field-label" for="exception-approved-by">"Approved By (optional)"</label>
+                    <input id="exception-approved-by" class="field-input" type="text"
+                        prop:value=move || approved_by.get()
+                        on:input=move |ev| approved_by.set(event_target_value(&ev)) />
+                </div>
+                <div>
+                    <label class="field-label" for="exception-ticket">"Ticket (optional)"</label>
+                    <input id="exception-ticket" class="field-input" type="text"
+                        prop:value=move || ticket.get()
+                        on:input=move |ev| ticket.set(event_target_value(&ev)) />
+                </div>
+                <div>
+                    <label class="field-label" for="exception-expires">"Expires (optional)"</label>
+                    <input id="exception-expires" class="field-input" type="date" min=today
+                        prop:value=move || expires.get()
+                        on:input=move |ev| expires.set(event_target_value(&ev)) />
+                </div>
+            </div>
             <Show when=move || expiry_in_past.get()>
                 <p class="field-error" role="alert">"Expiry date is in the past."</p>
             </Show>

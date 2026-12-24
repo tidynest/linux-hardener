@@ -351,8 +351,8 @@ lives at `~/.config/linux-hardener/hosts.toml`.
    "Nothing to Apply" when the selection would change nothing.
 6. Roll back from **Hardening History** if needed.
 
-Seven pages, reached from the grouped left sidebar. Seven colour themes,
-including a light theme and a WCAG AAA high-contrast theme.
+Seven pages, reached from the row across the top. Seven colour themes, two of
+them light and one at WCAG AAA contrast for text.
 
 | Shortcut | Action |
 |---|---|

@@ -1,7 +1,8 @@
-//! Theme swatch grid: a WAI-ARIA radiogroup of live-coloured preview cards,
-//! one per `utils::theme::THEMES` entry. Each card sets its own `data-theme`,
-//! so its chips render in that theme's real palette (the theme CSS blocks
-//! match any `[data-theme]` element, not only `:root`). Selecting a card
+//! Theme picker: a WAI-ARIA radiogroup of plates, one per
+//! `utils::theme::THEMES` entry, each a miniature of the dashboard. A plate
+//! sets its own `data-theme`, so the miniature is drawn in that theme's real
+//! tokens (the theme CSS blocks match any `[data-theme]` element, not only
+//! `:root`) and cannot drift from what choosing it gives. Selecting a plate
 //! writes the shared `AppState.theme` signal; the apply/persist `Effect` in
 //! `App` does the rest. The keyboard model mirrors `segmented_control.rs`.
 
@@ -10,7 +11,21 @@ use crate::utils::theme::THEMES;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-/// Focuses a swatch card by its known element id, avoiding a race with the
+/// The state each of the nine small plates shows, chosen so that every theme
+/// displays its whole scale. The classes are the dashboard's own.
+const MINI_AREAS: [&str; 9] = [
+    "area-critical",
+    "area-critical",
+    "area-high",
+    "area-medium",
+    "area-good",
+    "area-unscanned",
+    "area-high",
+    "area-good",
+    "area-unscanned",
+];
+
+/// Focuses a plate by its known element id, avoiding a race with the
 /// aria-checked re-render (same trick as `SegmentedControl`).
 fn focus_swatch(id: &str) {
     if let Some(el) = web_sys::window()
@@ -22,7 +37,7 @@ fn focus_swatch(id: &str) {
     }
 }
 
-/// Grid of theme preview cards. Reads and writes `AppState.theme`.
+/// Grid of theme plates. Reads and writes `AppState.theme`.
 #[component]
 pub fn ThemePicker() -> impl IntoView {
     let app_state = expect_context::<AppState>();
@@ -76,15 +91,32 @@ pub fn ThemePicker() -> impl IntoView {
                             tabindex=move || if is_active() { "0" } else { "-1" }
                             on:click=move |_| app_state.theme.set(id.to_string())
                         >
-                            <span class="theme-swatch-chips" aria-hidden="true">
-                                <span class="theme-chip theme-chip-accent"></span>
-                                <span class="theme-chip theme-chip-good"></span>
-                                <span class="theme-chip theme-chip-warning"></span>
-                                <span class="theme-chip theme-chip-critical"></span>
+                            <span class="theme-mini" aria-hidden="true">
+                                <span class="theme-mini-head">
+                                    <i class="theme-mini-mark"></i>
+                                    <i class="theme-mini-page"></i>
+                                    <i></i>
+                                    <i></i>
+                                    <i></i>
+                                </span>
+                                <span class="theme-mini-hero">
+                                    <span class="theme-mini-score">"73"</span>
+                                    <i class="theme-mini-ruler"></i>
+                                </span>
+                                <span class="theme-mini-areas">
+                                    {MINI_AREAS
+                                        .iter()
+                                        .map(|area| view! { <i class=*area></i> })
+                                        .collect_view()}
+                                </span>
+                                <span class="theme-mini-text">
+                                    <i></i>
+                                    <i></i>
+                                </span>
                             </span>
-                            <span class="theme-swatch-name">{name}</span>
-                            <span class="theme-swatch-check" aria-hidden="true">
-                                {"\u{2713}"}
+                            <span class="theme-swatch-caption">
+                                <span class="theme-swatch-name">{name}</span>
+                                <span class="theme-swatch-chosen" aria-hidden="true">"In use"</span>
                             </span>
                         </button>
                     }

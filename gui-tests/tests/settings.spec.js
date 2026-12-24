@@ -26,8 +26,8 @@ const { loadApp } = require('./helpers');
 // Mirrors `THEMES` in crates/hardener-ui/src/utils/theme.rs. T-SET-02 is what
 // stops this copy drifting: it compares the rendered radios against the header
 // selector's own options rather than against this list.
-const FIRST = { id: 'default', name: 'Midnight Teal' };
-const SECOND = { id: 'fortress', name: 'Fortress' };
+const FIRST = { id: 'default', name: 'Tempered' };
+const SECOND = { id: 'fortress', name: 'Cyanotype' };
 const LAST = { id: 'high-contrast', name: 'High Contrast' };
 
 const swatch = (page, id) => page.locator(`#theme-swatch-${id}`);

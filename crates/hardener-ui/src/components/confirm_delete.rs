@@ -4,6 +4,8 @@ use leptos::prelude::*;
 
 /// A "Delete" button that expands to an inline "Delete? [Confirm] [Cancel]" prompt.
 ///
+/// Only the confirming button is red. The first one deletes nothing yet.
+///
 /// Uses a shared `pending` signal so only one item in a list shows confirmation at a time.
 #[component]
 pub fn ConfirmDeleteButton(
@@ -29,7 +31,7 @@ pub fn ConfirmDeleteButton(
                 let k = key_for_arm.clone();
                 view! {
                     <button
-                        class="btn btn-danger btn-small"
+                        class="btn btn-secondary btn-small"
                         on:click=move |_| pending.set(Some(k.clone()))
                     >
                         "Delete"

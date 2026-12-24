@@ -2,7 +2,6 @@
 //!
 //! Displays a summary of the last scan and apply operations.
 
-use super::icons::{IconAnalysis, IconHardening};
 use crate::components::{Card, HeadingLevel};
 use crate::state::AppState;
 use leptos::prelude::*;
@@ -65,7 +64,6 @@ pub fn RecentActivity() -> impl IntoView {
                 <ul class="activity-list">
                     <Show when=has_scan>
                         <li class="activity-item">
-                            <IconAnalysis class="activity-icon" />
                             <div class="activity-content">
                                 <span class="activity-title">"Security Scan"</span>
                                 <span class="activity-meta">
@@ -84,7 +82,6 @@ pub fn RecentActivity() -> impl IntoView {
                     </Show>
                     <Show when=has_apply>
                         <li class="activity-item">
-                            <IconHardening class="activity-icon" />
                             <div class="activity-content">
                                 <span class="activity-title">
                                     {move || if last_apply_success().unwrap_or(false) {

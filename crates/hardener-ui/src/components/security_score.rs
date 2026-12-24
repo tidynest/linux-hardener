@@ -137,9 +137,7 @@ pub fn SecurityScore() -> impl IntoView {
 
     let has_compliance_data = move || !app_state.compliance_reports.get().is_empty();
     let tally = move || unchecked_tally(&app_state.scan_results.get());
-    let scores = move || calculate_all_scores(&app_state.compliance_reports.get());
-    let score = move || scores().0;
-    let framework_scores = move || scores().1;
+    let score = move || calculate_all_scores(&app_state.compliance_reports.get()).0;
     let band = move || score_band(score());
 
     // Primary (unprivileged) scan: the hero's one accent action.
@@ -199,129 +197,147 @@ pub fn SecurityScore() -> impl IntoView {
         });
     };
 
-    view! {
-        <section class="score-hero">
-            <Show
-                when=has_compliance_data
-                fallback=move || view! {
-                    <div class="score-empty">
-                        <span class="score-label">"Security score"</span>
-                        // "No score yet" rather than "Not scanned yet": the
-                        // header subtitle above is history-backed and can name
-                        // a scan from a previous session while this hero,
-                        // which is session-backed, is empty. Both were true
-                        // and together they contradicted each other. The
-                        // score really is absent until a scan runs here.
-                        <p class="score-empty-title">"No score yet"</p>
-                        <p class="score-empty-hint">"Run a security scan to measure this host."</p>
-                        <button
-                            class="btn btn-primary"
-                            on:click=on_run_scan
-                            disabled=move || app_state.scan_in_progress()
-                            aria-live="polite"
-                        >
-                            {move || if app_state.is_scanning.get() { "Scanning..." } else { "Run Security Scan" }}
-                        </button>
-                    </div>
-                }
-            >
-                <div class=move || format!("score-hero-main {}", score_band_class(band()))>
-                    <div class="score-hero-head">
-                        <div class="score-figure">
-                            <span class="score-label">"Security score"</span>
-                            <div class="score-figure-row">
-                                <output class="score-number">
-                                    {score}<span class="score-max">"/100"</span>
-                                </output>
-                                <span class="score-pill">{move || score_band_label(band())}</span>
-                            </div>
-                        </div>
-                        <button
-                            class="btn btn-primary score-scan-btn"
-                            on:click=on_run_scan
-                            disabled=move || app_state.scan_in_progress()
-                            aria-live="polite"
-                        >
-                            {move || if app_state.is_scanning.get() { "Scanning..." } else { "Run Security Scan" }}
-                        </button>
-                    </div>
-                    <div class="score-bar">
-                        <div class="score-bar-fill" style=move || format!("width: {}%", score().clamp(0, 100))></div>
-                    </div>
-                    <Show when=move || tally().total != 0>
-                        <p class="score-honesty">
-                            {move || unchecked_honesty_line(tally())}
-                            <Show when=move || tally().privilege_would_help()>
-                                {VERIFY_WITH_SUDO_HINT}
-                                <button
-                                    class="link-button"
-                                    on:click=on_deep_scan
-                                    disabled=move || app_state.scan_in_progress()
-                                >
-                                    {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
-                                </button>
-                            </Show>
-                        </p>
-                    </Show>
-                </div>
+    let scan_label = move || {
+        if app_state.is_scanning.get() {
+            "Scanning..."
+        } else {
+            "Run Security Scan"
+        }
+    };
 
-                <details class="compliance-disclosure">
-                    <summary>"Compliance by framework"</summary>
-                    <ul class="compliance-list">
-                        {move || framework_scores().into_iter().map(|fs| {
-                            // No band colour for an unmeasured framework: the
-                            // bands say how the host is doing, and nobody
-                            // looked. Painting it critical would say it failed.
-                            let cls = match fs.score {
-                                Some(score) => score_band_class(score_band(score.round() as i32)),
-                                None => "compliance-unscored",
-                            };
-                            let (score_text, detail) = match fs.score {
-                                Some(score) => (
-                                    format!("{score:.0}%"),
-                                    format!("{}/{}", fs.passing, fs.total),
-                                ),
-                                None => (
-                                    "Not scored".to_string(),
-                                    "no applicable controls".to_string(),
-                                ),
-                            };
-                            let score_title = fs.score.is_none().then_some(
-                                "Every control of this framework was declared not applicable, so nothing was measured. It is left out of the overall score rather than counted as failing."
-                            );
-                            view! {
-                                <li class=format!("compliance-item {}", cls)>
-                                    <span class="compliance-name">{fs.name}</span>
-                                    <span class="compliance-score" title=score_title>
-                                        {score_text}
-                                    </span>
-                                    <span class="compliance-detail">{detail}</span>
-                                    // Without this an unassessed control is
-                                    // indistinguishable from a failing one, and
-                                    // the score counts both against the host.
-                                    <Show when=move || fs.manual_review != 0>
-                                        <span class="compliance-manual" title="Controls this build has no check for. Counted as unmet, not as failed.">
-                                            {format!("{} unassessed", fs.manual_review)}
-                                        </span>
-                                    </Show>
-                                    // The opposite direction to the count above:
-                                    // an exclusion left the denominator and so
-                                    // raised this score. A number that rose
-                                    // because a human said so must not render
-                                    // identically to one that rose because the
-                                    // host improved.
-                                    <Show when=move || fs.excluded != 0>
-                                        <span class="compliance-excluded" title="Controls declared not applicable in configuration. These leave the score's denominator.">
-                                            {format!("{} excluded by policy", fs.excluded)}
-                                        </span>
-                                    </Show>
-                                </li>
-                            }
-                        }).collect::<Vec<_>>()}
-                    </ul>
-                </details>
+    view! {
+        <section class="score-hero" aria-label="Security score">
+            <div class="score-reading">
+                <Show
+                    when=has_compliance_data
+                    fallback=|| view! {
+                        <p class="score-empty-title">"No score yet"</p>
+                        <p class="score-empty-hint">
+                            "A scan reads this machine's settings and changes nothing."
+                        </p>
+                    }
+                >
+                    <output class="score-number">
+                        {score}<span class="score-max">"/100"</span>
+                    </output>
+                    <p class="score-pill">{move || score_band_label(band())}</p>
+                </Show>
+            </div>
+            <button
+                class="btn btn-large score-scan-btn"
+                on:click=on_run_scan
+                disabled=move || app_state.scan_in_progress()
+                aria-live="polite"
+            >
+                {scan_label}
+            </button>
+            <Show when=has_compliance_data>
+                <ScoreScale score=Signal::derive(score)/>
+            </Show>
+            <Show when=move || has_compliance_data() && tally().total != 0>
+                <p class="score-honesty">
+                    {move || unchecked_honesty_line(tally())}
+                    <Show when=move || tally().privilege_would_help()>
+                        {VERIFY_WITH_SUDO_HINT}
+                        <button
+                            class="link-button"
+                            on:click=on_deep_scan
+                            disabled=move || app_state.scan_in_progress()
+                        >
+                            {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
+                        </button>
+                    </Show>
+                </p>
             </Show>
         </section>
+    }
+}
+
+/// The score on a ruler from 0 to 100, with the two band limits marked, so a
+/// reader sees how far the machine is from the next band. Decorative: The
+/// number and the band word beside it already say both things.
+///
+/// The width goes through `style:width`, which sets the property. A `style`
+/// attribute string is refused by the app's `style-src 'self'` policy, and the
+/// bar then renders empty in the desktop window only.
+#[component]
+fn ScoreScale(#[prop(into)] score: Signal<i32>) -> impl IntoView {
+    view! {
+        <div class="score-scale" aria-hidden="true">
+            <div class="score-bar">
+                <div
+                    class="score-bar-fill"
+                    style:width=move || format!("{}%", score.get().clamp(0, 100))
+                ></div>
+            </div>
+            <span class="score-limit score-limit-0">"Critical"</span>
+            <span class="score-limit score-limit-40">"40 Needs attention"</span>
+            <span class="score-limit score-limit-70">"70 Good"</span>
+        </div>
+    }
+}
+
+/// The score of every framework the scan was read against. Renders nothing
+/// before the first report.
+#[component]
+pub fn FrameworkScores() -> impl IntoView {
+    let app_state = expect_context::<AppState>();
+    let rows = move || calculate_all_scores(&app_state.compliance_reports.get()).1;
+
+    view! {
+        <Show when=move || !app_state.compliance_reports.get().is_empty()>
+            <section class="framework-scores" aria-labelledby="framework-scores-title">
+                <h2 id="framework-scores-title">"Compliance by framework"</h2>
+                <ul class="compliance-list">
+                    {move || rows().into_iter().map(framework_row).collect::<Vec<_>>()}
+                </ul>
+            </section>
+        </Show>
+    }
+}
+
+fn framework_row(fs: FrameworkScore) -> impl IntoView {
+    let band = match fs.score {
+        Some(score) => score_band_class(score_band(score.round() as i32)),
+        None => "compliance-unscored",
+    };
+    let (score_text, detail) = match fs.score {
+        Some(score) => (
+            format!("{score:.0}%"),
+            format!("{} of {}", fs.passing, fs.total),
+        ),
+        None => (
+            "Not scored".to_string(),
+            "no applicable controls".to_string(),
+        ),
+    };
+    let score_title = fs.score.is_none().then_some(
+        "Every control of this framework was declared not applicable, so nothing was measured. It is left out of the overall score rather than counted as failing.",
+    );
+    view! {
+        <li class=format!("compliance-item {band}")>
+            <span class="compliance-name">{fs.name}</span>
+            <span class="compliance-bar" aria-hidden="true">
+                <span
+                    class="compliance-bar-fill"
+                    style:width=format!("{:.0}%", fs.score.unwrap_or(0.0).clamp(0.0, 100.0))
+                ></span>
+            </span>
+            <span class="compliance-score" title=score_title>{score_text}</span>
+            <span class="compliance-detail">{detail}</span>
+            <span class="compliance-notes">
+                {(fs.manual_review != 0).then(|| view! {
+                    <span class="compliance-manual" title="Controls this build has no check for. Counted as unmet, not as failed.">
+                        {format!("{} unassessed", fs.manual_review)}
+                    </span>
+                })}
+                {(fs.excluded != 0).then(|| view! {
+                    <span class="compliance-excluded" title="Controls declared not applicable in configuration. These leave the score's denominator.">
+                        {format!("{} excluded by policy", fs.excluded)}
+                    </span>
+                })}
+            </span>
+        </li>
     }
 }
 

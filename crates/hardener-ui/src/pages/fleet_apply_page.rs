@@ -22,7 +22,7 @@ fn selection_key(
 }
 
 use crate::components::{
-    AdhocHostInput, Card, FleetOutcomeRow, Modal, SegmentedControl, plugin_display_name,
+    AdhocHostInput, FleetOutcomeRow, Modal, SegmentedControl, plugin_display_name,
 };
 use crate::tauri_bindings::{
     invoke_fleet_apply, invoke_fleet_rollback, invoke_list_plugins, invoke_list_remote_hosts,
@@ -38,6 +38,16 @@ type SelKey = (String, Vec<String>, Vec<String>, Vec<String>);
 
 /// The two Fleet Apply modes, in display order, for the segmented control.
 const MODE_SEGMENTS: &[(&str, &str)] = &[("apply", "Apply"), ("rollback", "Roll back")];
+
+/// What each mode does, in [`MODE_SEGMENTS`] order.
+const MODE_DESCRIPTIONS: &[&str] = &[
+    "Harden the areas you choose on every host",
+    "Restore the newest checkpoint of each area",
+];
+
+fn host_word(count: usize) -> &'static str {
+    if count == 1 { "host" } else { "hosts" }
+}
 
 /// Mutating fleet page: apply or roll back across saved hosts. Execute is gated
 /// behind a mandatory dry-run for the exact current selection + a confirm modal.
@@ -80,26 +90,24 @@ pub fn FleetApplyPage() -> impl IntoView {
     let can_execute = move || previewed_key.get().as_ref() == Some(&current_key()) && !busy.get();
     let invalidate = move || previewed_key.set(None);
 
-    // The armed selection, shown in the action bar - this IS the preview key
-    // made legible, so the user reads exactly what Execute will run.
-    let selection_summary = move || {
-        let n = sel_hosts.get().len() + adhoc.get().len();
-        let host_word = if n == 1 { "host" } else { "hosts" };
+    let host_count = move || sel_hosts.get().len() + adhoc.get().len();
+    // The areas are sent for a rollback too, though that mode hides the picker,
+    // so the ticket names a narrowed scope in both modes.
+    let selection_scope = move || {
+        let areas = match sel_plugins.get().len() {
+            0 => "all areas".to_string(),
+            1 => "1 area".to_string(),
+            n => format!("{n} areas"),
+        };
         if mode.get() == "apply" {
-            let p = sel_plugins.get().len();
-            let plugin_part = if p == 0 {
-                "all plugins".to_string()
-            } else {
-                format!("{p} plugins")
-            };
-            format!("{n} {host_word} \u{b7} {plugin_part} \u{b7} Apply")
+            format!("Apply {areas}")
         } else {
-            format!("{n} {host_word} \u{b7} Roll back")
+            format!("Roll back {areas}")
         }
     };
     // True once the current selection has a matching dry-run (Execute armed).
     let previewed = move || previewed_key.get().as_ref() == Some(&current_key());
-    let nothing_selected = move || sel_hosts.get().is_empty() && adhoc.get().is_empty();
+    let nothing_selected = move || host_count() == 0;
     let has_results = move || !results_apply.get().is_empty() || !results_rollback.get().is_empty();
 
     let toggle_host = move |name: String| {
@@ -174,262 +182,282 @@ pub fn FleetApplyPage() -> impl IntoView {
     };
 
     view! {
-        <div class="fleet-page">
-            <Card title="Fleet Apply".to_string()>
-                <Show when=move || error.get().is_some()>
-                    <div class="error-banner" role="alert">
-                        {move || error.get().unwrap_or_default()}
-                    </div>
-                </Show>
+        <div class="fleet-apply-page">
+            <header class="page-head">
+                <div>
+                    <h1>"Fleet Apply"</h1>
+                    <p>
+                        "Harden many hosts at once, or take them back. Nothing runs until you have previewed it."
+                    </p>
+                </div>
+            </header>
 
-                <SegmentedControl
-                    aria_label="Action"
-                    segments=MODE_SEGMENTS
-                    selected=mode
-                    on_select=Callback::new(move |m: String| set_mode(&m))
-                    disabled=busy
-                />
+            <Show when=move || error.get().is_some()>
+                <div class="error-banner" role="alert">
+                    {move || error.get().unwrap_or_default()}
+                </div>
+            </Show>
 
-                <fieldset class="fleet-host-select">
-                    <legend>"Hosts"</legend>
-                    {move || {
-                        let list = hosts.get();
-                        if list.is_empty() {
-                            return view! {
-                                <p class="empty-state">
-                                    "No saved hosts. Add hosts on the Hosts page first."
-                                </p>
-                            }
-                            .into_any();
-                        }
-                        list.into_iter()
-                            .map(|h| {
-                                let name = h.name.clone();
-                                let n2 = name.clone();
-                                let checked = move || sel_hosts.get().contains(&n2);
-                                let on_toggle = {
-                                    let name = name.clone();
-                                    move |_| toggle_host(name.clone())
-                                };
-                                view! {
-                                    <label class="fleet-host-option">
-                                        <input
-                                            type="checkbox"
-                                            prop:checked=checked
-                                            on:change=on_toggle
-                                        />
-                                        {format!("{} ({})", h.name, h.hostname)}
-                                    </label>
-                                }
-                            })
-                            .collect_view()
-                            .into_any()
-                    }}
-                </fieldset>
+            <div class="fleet-apply-layout">
+                <div class="fleet-apply-choices">
+                    <SegmentedControl
+                        aria_label="Action"
+                        segments=MODE_SEGMENTS
+                        descriptions=MODE_DESCRIPTIONS
+                        selected=mode
+                        on_select=Callback::new(move |m: String| set_mode(&m))
+                        disabled=busy
+                    />
 
-                <AdhocHostInput
-                    adhoc=adhoc
-                    saved=hosts
-                    on_change=Callback::new(move |_| invalidate())
-                />
-
-                <Show when=move || mode.get() == "apply">
-                    <fieldset class="fleet-plugin-select">
-                        <legend>"Plugins (none selected = all)"</legend>
+                    <fieldset class="pick-set">
+                        <legend>"Hosts"</legend>
                         {move || {
-                            // Sorted by the name shown, not by the id sent. The
-                            // ids arrive alphabetical, so labelling them without
-                            // re-sorting would have left the list looking
-                            // unordered the moment it stopped reading like ids.
-                            let mut listed: Vec<(String, &'static str)> = plugins
-                                .get()
+                            let list = hosts.get();
+                            if list.is_empty() {
+                                return view! {
+                                    <p class="pick-empty">
+                                        "No saved hosts. Add hosts on the Hosts page first."
+                                    </p>
+                                }
+                                .into_any();
+                            }
+                            let picks = list
                                 .into_iter()
-                                .map(|p| {
-                                    let id = p.plugin_id.to_string();
-                                    let name = plugin_display_name(&id);
-                                    (id, name)
-                                })
-                                .collect();
-                            listed.sort_by_key(|(_, name)| *name);
-                            listed
-                                .into_iter()
-                                .map(|(id, name)| {
-                                    let i2 = id.clone();
-                                    let checked = move || sel_plugins.get().contains(&i2);
-                                    let on_toggle = {
-                                        let id = id.clone();
-                                        move |_| toggle_plugin(id.clone())
-                                    };
+                                .map(|h| {
+                                    let name = h.name.clone();
+                                    let checked = move || sel_hosts.get().contains(&name);
+                                    let name = h.name.clone();
+                                    let on_toggle = move |_| toggle_host(name.clone());
                                     view! {
-                                        <label class="fleet-host-option">
+                                        <label class="pick">
                                             <input
                                                 type="checkbox"
                                                 prop:checked=checked
                                                 on:change=on_toggle
                                             />
-                                            {name}
+                                            <span class="pick-text">
+                                                <span class="pick-name">{h.name}</span>
+                                                " "
+                                                <span class="pick-detail">
+                                                    {format!("({})", h.hostname)}
+                                                </span>
+                                            </span>
                                         </label>
                                     }
                                 })
-                                .collect_view()
+                                .collect_view();
+                            view! { <div class="pick-grid">{picks}</div> }.into_any()
                         }}
                     </fieldset>
-                </Show>
 
-                <div class="fleet-apply-bar">
-                    <span class="fleet-apply-summary">{selection_summary}</span>
-                    <div class="fleet-apply-bar-actions">
-                        <Show
-                            when=previewed
-                            fallback=move || {
-                                view! {
-                                    // Keep the button focusable when nothing is
-                                    // selected (aria-disabled, not disabled) so a
-                                    // screen reader reaches the reason hint; the run
-                                    // handler no-ops on an empty selection. A real
-                                    // `disabled` only guards the in-flight state.
-                                    <Show when=nothing_selected>
-                                        <span class="fleet-apply-hint" id="fleet-preview-hint">
-                                            "Select at least one host to preview."
-                                        </span>
-                                    </Show>
-                                    <button
-                                        class="btn btn-primary"
-                                        on:click=move |_| run(false)
-                                        disabled=move || busy.get()
-                                        aria-disabled=move || {
-                                            (busy.get() || nothing_selected()).to_string()
-                                        }
-                                        aria-describedby="fleet-preview-hint"
-                                    >
-                                        {move || {
-                                            if busy.get() { "Working\u{2026}" } else { "Preview Changes" }
-                                        }}
-                                    </button>
-                                }
-                            }
-                        >
-                            <button
-                                class="btn btn-secondary"
-                                on:click=move |_| run(false)
-                                disabled=move || busy.get()
-                            >
-                                "Preview Again"
-                            </button>
-                            <button
-                                class="btn btn-danger"
-                                on:click=move |_| confirm_open.set(true)
-                                disabled=move || !can_execute()
-                            >
-                                "Execute\u{2026}"
-                            </button>
-                        </Show>
-                    </div>
+                    <AdhocHostInput
+                        adhoc=adhoc
+                        saved=hosts
+                        on_change=Callback::new(move |_| invalidate())
+                    />
+
+                    <Show when=move || mode.get() == "apply">
+                        <fieldset class="pick-set">
+                            <legend>"Areas"</legend>
+                            <p class="pick-hint">"Leave all unchecked to apply every area"</p>
+                            <div class="pick-grid pick-grid-areas">
+                                {move || {
+                                    // Sorted by the name shown, not by the id sent. The
+                                    // ids arrive alphabetical, so labelling them without
+                                    // re-sorting would have left the list looking
+                                    // unordered the moment it stopped reading like ids.
+                                    let mut listed: Vec<(String, &'static str)> = plugins
+                                        .get()
+                                        .into_iter()
+                                        .map(|p| {
+                                            let id = p.plugin_id.to_string();
+                                            let name = plugin_display_name(&id);
+                                            (id, name)
+                                        })
+                                        .collect();
+                                    listed.sort_by_key(|(_, name)| *name);
+                                    listed
+                                        .into_iter()
+                                        .map(|(id, name)| {
+                                            let i2 = id.clone();
+                                            let checked = move || sel_plugins.get().contains(&i2);
+                                            let on_toggle = move |_| toggle_plugin(id.clone());
+                                            view! {
+                                                <label class="pick">
+                                                    <input
+                                                        type="checkbox"
+                                                        prop:checked=checked
+                                                        on:change=on_toggle
+                                                    />
+                                                    <span class="pick-name">{name}</span>
+                                                </label>
+                                            }
+                                        })
+                                        .collect_view()
+                                }}
+                            </div>
+                        </fieldset>
+                    </Show>
                 </div>
 
-                // Review: the dry-run, per host, until a real Execute replaces it.
-                <Show when=move || previewed() && !has_results()>
-                    <div class="fleet-review">
+                // The run ticket: the armed selection beside the one button that
+                // may be pressed next. It is the preview key made legible, so the
+                // user reads exactly what Execute will run.
+                <div class="fleet-ticket">
+                    <div class="fleet-ticket-inner">
+                        <p class="fleet-ticket-reading">
+                            <strong>{host_count}</strong>
+                            {move || host_word(host_count())}
+                        </p>
+                        <p class="fleet-ticket-scope">{selection_scope}</p>
+                        <div class="fleet-ticket-actions">
+                            <Show
+                                when=previewed
+                                fallback=move || {
+                                    view! {
+                                        // Keep the button focusable when nothing is
+                                        // selected (aria-disabled, not disabled) so a
+                                        // screen reader reaches the reason hint; the run
+                                        // handler no-ops on an empty selection. A real
+                                        // `disabled` only guards the in-flight state.
+                                        <Show when=nothing_selected>
+                                            <p class="fleet-ticket-hint" id="fleet-preview-hint">
+                                                "Select at least one host to preview."
+                                            </p>
+                                        </Show>
+                                        <button
+                                            class="btn btn-primary btn-large"
+                                            on:click=move |_| run(false)
+                                            disabled=move || busy.get()
+                                            aria-disabled=move || {
+                                                (busy.get() || nothing_selected()).to_string()
+                                            }
+                                            aria-describedby="fleet-preview-hint"
+                                        >
+                                            {move || {
+                                                if busy.get() { "Working\u{2026}" } else { "Preview Changes" }
+                                            }}
+                                        </button>
+                                    }
+                                }
+                            >
+                                <button
+                                    class="btn btn-secondary"
+                                    on:click=move |_| run(false)
+                                    disabled=move || busy.get()
+                                >
+                                    "Preview Again"
+                                </button>
+                                <button
+                                    class="btn btn-danger btn-large"
+                                    on:click=move |_| confirm_open.set(true)
+                                    disabled=move || !can_execute()
+                                >
+                                    "Execute\u{2026}"
+                                </button>
+                            </Show>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            // Review: the dry-run, per host, until a real Execute replaces it.
+            <Show when=move || previewed() && !has_results()>
+                <section class="fleet-outcomes">
+                    <h2>"Preview"</h2>
+                    {move || {
+                        if mode.get() == "apply" {
+                            apply_rows(preview_apply.get())
+                        } else {
+                            rollback_rows(preview_rollback.get())
+                        }
+                    }}
+                </section>
+            </Show>
+
+            // Results: the executed outcome, per host.
+            <Show when=has_results>
+                <section class="fleet-outcomes">
+                    <h2>"Result"</h2>
+                    {move || {
+                        let a = results_apply.get();
+                        if a.is_empty() {
+                            rollback_rows(results_rollback.get())
+                        } else {
+                            apply_rows(a)
+                        }
+                    }}
+                </section>
+            </Show>
+
+            <Show when=move || confirm_open.get()>
+                <Modal
+                    class="fleet-confirm"
+                    on_dismiss=Callback::new(move |_| confirm_open.set(false))
+                    aria_labelledby="fleet-apply-modal-title"
+                >
+                    <h2 class="modal-title" id="fleet-apply-modal-title">
+                        {move || {
+                            let mode_label =
+                                if mode.get() == "apply" { "Apply" } else { "Roll back" };
+                            let n = host_count();
+                            format!("Execute {mode_label} on {n} {}?", host_word(n))
+                        }}
+                    </h2>
+                    <p class="fleet-confirm-stakes">
                         {move || {
                             if mode.get() == "apply" {
-                                preview_apply
-                                    .get()
-                                    .into_iter()
-                                    .map(|o| {
-                                        let v = fleet_apply_cells(&o);
-                                        view! { <FleetOutcomeRow name=o.name target=o.target view=v /> }
-                                    })
-                                    .collect_view()
-                                    .into_any()
+                                fleet_apply_aggregate(&preview_apply.get())
                             } else {
-                                preview_rollback
-                                    .get()
-                                    .into_iter()
-                                    .map(|o| {
-                                        let v = fleet_rollback_cells(&o);
-                                        view! { <FleetOutcomeRow name=o.name target=o.target view=v /> }
-                                    })
-                                    .collect_view()
-                                    .into_any()
+                                fleet_rollback_aggregate(&preview_rollback.get())
                             }
                         }}
-                    </div>
-                </Show>
-
-                // Results: the executed outcome, per host.
-                <Show when=has_results>
-                    <div class="fleet-results-list">
-                        {move || {
-                            let a = results_apply.get();
-                            if !a.is_empty() {
-                                a.into_iter()
-                                    .map(|o| {
-                                        let v = fleet_apply_cells(&o);
-                                        view! { <FleetOutcomeRow name=o.name target=o.target view=v /> }
-                                    })
-                                    .collect_view()
-                                    .into_any()
-                            } else {
-                                results_rollback
-                                    .get()
-                                    .into_iter()
-                                    .map(|o| {
-                                        let v = fleet_rollback_cells(&o);
-                                        view! { <FleetOutcomeRow name=o.name target=o.target view=v /> }
-                                    })
-                                    .collect_view()
-                                    .into_any()
-                            }
-                        }}
-                    </div>
-                </Show>
-
-                <Show when=move || confirm_open.get()>
-                    <Modal
-                        on_dismiss=Callback::new(move |_| confirm_open.set(false))
-                        aria_labelledby="fleet-apply-modal-title"
-                    >
-                        <h3 id="fleet-apply-modal-title">
+                    </p>
+                    <p class="fleet-confirm-note">
+                        "This mutates the selected hosts. Checkpoints are created automatically."
+                    </p>
+                    <div class="modal-actions">
+                        <button
+                            class="btn btn-secondary btn-large"
+                            on:click=move |_| confirm_open.set(false)
+                        >
+                            "Cancel"
+                        </button>
+                        <button class="btn btn-danger btn-large" on:click=move |_| run(true)>
                             {move || {
-                                let mode_label =
-                                    if mode.get() == "apply" { "Apply" } else { "Roll back" };
-                                let n = sel_hosts.get().len() + adhoc.get().len();
-                                let host_word = if n == 1 { "host" } else { "hosts" };
-                                format!("Execute {mode_label} on {n} {host_word}?")
+                                let n = host_count();
+                                format!("Yes, Execute on {n} {}", host_word(n))
                             }}
-                        </h3>
-                        <p>
-                            "This mutates the selected hosts. Checkpoints are created automatically."
-                        </p>
-                        <p class="fleet-apply-stakes">
-                            {move || {
-                                if mode.get() == "apply" {
-                                    fleet_apply_aggregate(&preview_apply.get())
-                                } else {
-                                    fleet_rollback_aggregate(&preview_rollback.get())
-                                }
-                            }}
-                        </p>
-                        <div class="fleet-actions">
-                            <button
-                                class="btn btn-secondary"
-                                on:click=move |_| confirm_open.set(false)
-                            >
-                                "Cancel"
-                            </button>
-                            <button class="btn btn-danger" on:click=move |_| run(true)>
-                                {move || {
-                                    let n = sel_hosts.get().len() + adhoc.get().len();
-                                    let host_word = if n == 1 { "host" } else { "hosts" };
-                                    format!("Yes, Execute on {n} {host_word}")
-                                }}
-                            </button>
-                        </div>
-                    </Modal>
-                </Show>
-            </Card>
+                        </button>
+                    </div>
+                </Modal>
+            </Show>
         </div>
     }
+}
+
+/// One row per host for an apply, previewed or executed.
+fn apply_rows(outcomes: Vec<ApplyOutcome>) -> AnyView {
+    outcomes
+        .into_iter()
+        .map(|o| {
+            let v = fleet_apply_cells(&o);
+            view! { <FleetOutcomeRow name=o.name target=o.target view=v /> }
+        })
+        .collect_view()
+        .into_any()
+}
+
+/// One row per host for a rollback, previewed or executed.
+fn rollback_rows(outcomes: Vec<RollbackOutcome>) -> AnyView {
+    outcomes
+        .into_iter()
+        .map(|o| {
+            let v = fleet_rollback_cells(&o);
+            view! { <FleetOutcomeRow name=o.name target=o.target view=v /> }
+        })
+        .collect_view()
+        .into_any()
 }
 
 #[cfg(test)]

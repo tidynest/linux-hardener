@@ -1,8 +1,8 @@
 //! Scan history tab for the Analysis page.
 //!
-//! A date-grouped vertical timeline reusing the Phase 2b checkpoint rail.
-//! Each node is one past scan session; Load pulls that session's results into
-//! the app state and switches to the Findings tab. Completed sessions read
+//! A date-grouped ledger, the same one the checkpoints use. Each node is
+//! one past scan session; Load pulls that session's results into the app state
+//! and switches to the Findings tab. Completed sessions read
 //! neutral; a failed session is red with Load disabled.
 
 use crate::state::AppState;
@@ -71,9 +71,16 @@ pub fn ScanHistoryTab(active_tab: RwSignal<usize>) -> impl IntoView {
 
     view! {
         <div class="scan-history-tab">
-            <div class="checkpoint-controls">
+            <div class="analysis-toolbar">
+                <p class="analysis-lead">
+                    {move || match sessions.with(Vec::len) {
+                        0 => String::new(),
+                        1 => "1 recent scan".to_string(),
+                        count => format!("{count} recent scans"),
+                    }}
+                </p>
                 <button
-                    class="btn btn-secondary btn-small"
+                    class="btn btn-secondary"
                     on:click=move |_| load_history()
                     disabled=move || is_loading.get()
                 >

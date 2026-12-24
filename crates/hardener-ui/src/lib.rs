@@ -30,7 +30,7 @@ mod tauri_bindings;
 mod types;
 mod utils;
 
-use components::{PostureStrip, Sidebar};
+use components::{Masthead, PostureStrip};
 use pages::{
     AnalysisPage, DashboardPage, FleetApplyPage, HardeningPage, HostsPage, SchedulerPage,
     SettingsPage,
@@ -44,7 +44,7 @@ pub use types::*;
 /// - Application state (AppState) available to all child components via context
 /// - Router with seven routes: Dashboard, Analysis, Hardening, Hosts, Fleet Apply,
 ///   Scheduler, Settings (plus a `/remote` redirect to Hosts for old links)
-/// - Grouped sidebar (Local / Fleet / Settings) for moving between pages
+/// - Masthead with the page links, over the posture strip
 /// - Automatic loading of persisted scan results on mount
 #[component]
 pub fn App() -> impl IntoView {
@@ -131,7 +131,7 @@ pub fn App() -> impl IntoView {
             <a href="#main-content" class="skip-link">"Skip to main content"</a>
 
             <div class="app-shell">
-                <Sidebar/>
+                <Masthead/>
 
                 <div class="app-content">
                     <PostureStrip/>
@@ -147,7 +147,7 @@ pub fn App() -> impl IntoView {
                                 aria-label="Dismiss error"
                                 on:click=move |_| app_state.error_message.set(None)
                             >
-                                "✕"
+                                "\u{d7}"
                             </button>
                         </div>
                     </Show>
@@ -155,10 +155,9 @@ pub fn App() -> impl IntoView {
                     <main id="main-content" class="app-main" tabindex="-1">
                         <Routes fallback=|| view! {
                             <article class="error-page">
-                                <div class="error-page-icon">"⚠"</div>
-                                <h1>"404 - Page Not Found"</h1>
-                                <p>"The requested page does not exist."</p>
-                                <a href="/">"← Return to Dashboard"</a>
+                                <h1>"Page not found"</h1>
+                                <p>"There is no page at this address."</p>
+                                <a class="btn btn-primary" href="/">"Go to Dashboard"</a>
                             </article>
                         }>
                             <Route path=StaticSegment("") view=DashboardPage/>

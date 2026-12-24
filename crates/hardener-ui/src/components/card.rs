@@ -11,18 +11,8 @@ pub enum HeadingLevel {
     H4,
 }
 
-/// Reusable card container component.
-///
-/// CSS classes used:
-/// - `card`            - Base styling (bg-secondary, border, `--border-radius`
-///   8px, `--space-lg` 16px padding, plus a hover border-colour transition)
-/// - `card-title`      - Title text styling (`--font-size-head` 18px, 600 weight)
-///
-/// A `CardVariant` enum used to sit here, emitting `card--compact` and
-/// `card--empty` for a nested and an empty-state look. Neither class has ever
-/// had a rule in `styles.css`, the only stylesheet, and no caller ever passed
-/// the prop, so both variants rendered exactly as the default. Deleted rather
-/// than styled: the look nobody asked for is cheaper to add back than to carry.
+/// A titled section. It draws nothing of its own: `card` and `card-title` are
+/// names for the screens that hold one, and the caller's `class` places it.
 #[component]
 pub fn Card(
     /// Optional title displayed in card header.

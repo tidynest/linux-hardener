@@ -1,15 +1,15 @@
 //! Configure section for the Hardening page.
 //!
-//! Selection state: protection-level segmented control, per-area plugin
-//! rows with inline help, an "Advanced (optional)" config-file disclosure,
-//! and a live "what will change" summary beside the Preview action. Apply
-//! and preview handling (the dry-run, the review panel, confirm/cancel)
-//! stay wired to the same `AppState` signals as before; this component only
-//! re-skins the selection UI in front of them.
+//! Selection state: the protection level as four plates, the nine areas as
+//! nine more, an "Advanced (optional)" config-file disclosure, and a column at
+//! the right that counts the selection and holds the Preview action. The
+//! review, applying, done and partial views replace it one after another, each
+//! driven by the shared `AppState` signals.
 
+use super::icons::IconChevron;
 use crate::components::{
-    Card, ConfigFileCard, HeadingLevel, IconCheck, IconInfo, IconMinus, IconWrench, IconX,
-    SegmentedControl, calculate_all_scores,
+    ConfigFileCard, IconCheck, IconInfo, IconMinus, IconWrench, IconX, SegmentedControl,
+    calculate_all_scores,
 };
 use crate::pages::hardening_page::HardeningSection;
 use crate::state::AppState;
@@ -20,7 +20,8 @@ use crate::types::ApplyResult;
 use crate::utils::{
     ApplyOutcome, PreviewDecision, annotate_preview, applied_settings_and_areas,
     apply_change_summary, apply_fully_successful, classify_apply_result, is_auth_cancelled,
-    is_manual_action, nothing_to_apply_line, partial_summary_sentence, score_delta_label,
+    is_manual_action, nothing_to_apply_line, partial_summary_sentence, score_band,
+    score_band_class, score_band_label, score_delta_label, severity_label,
 };
 use leptos::prelude::*;
 use std::cell::Cell;
@@ -30,8 +31,8 @@ use std::time::Duration;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 
-/// Plugin definition: ID, display name, and the plain-English one-liner
-/// shown when its `(i)` help affordance is opened.
+/// Plugin definition: ID, display name, and the plain-English one-liner its
+/// plate and its review row carry.
 struct PluginDef {
     id: &'static str,
     name: &'static str,
@@ -42,47 +43,47 @@ const PLUGINS: &[PluginDef] = &[
     PluginDef {
         id: "kernel",
         name: "Kernel Hardening",
-        summary: "tightens kernel memory and sysctl protections",
+        summary: "Tightens kernel memory and sysctl protections",
     },
     PluginDef {
         id: "ssh",
         name: "SSH Hardening",
-        summary: "enforces stricter SSH authentication and crypto",
+        summary: "Enforces stricter SSH authentication and crypto",
     },
     PluginDef {
         id: "firewall",
         name: "Firewall",
-        summary: "sets a default-deny inbound policy",
+        summary: "Sets a default-deny inbound policy",
     },
     PluginDef {
         id: "pam",
         name: "PAM Authentication",
-        summary: "strengthens password quality and lockout policy",
+        summary: "Strengthens password quality and lockout policy",
     },
     PluginDef {
         id: "service",
         name: "Service Minimisation",
-        summary: "disables unnecessary background services",
+        summary: "Disables unnecessary background services",
     },
     PluginDef {
         id: "audit",
         name: "Audit Rules",
-        summary: "records security-relevant events with auditd rules",
+        summary: "Records security-relevant events with auditd rules",
     },
     PluginDef {
         id: "permissions",
         name: "File Permissions",
-        summary: "corrects permissions on sensitive system files",
+        summary: "Corrects permissions on sensitive system files",
     },
     PluginDef {
         id: "mac",
         name: "MAC System",
-        summary: "enables mandatory access control (AppArmor or SELinux)",
+        summary: "Enables mandatory access control through AppArmor or SELinux",
     },
     PluginDef {
         id: "updates",
         name: "Patch Latency",
-        summary: "reports pending security updates and stale package lists, and changes nothing",
+        summary: "Reports pending security updates and stale package lists, and changes nothing",
     },
 ];
 
@@ -92,6 +93,15 @@ const PROFILES: &[(&str, &str)] = &[
     ("secure", "Secure"),
     ("high", "High"),
     ("custom", "Custom"),
+];
+
+/// What each level selects, in `PROFILES` order. `update_profile` decides the
+/// areas, so a change there has to be made here too.
+const PROFILE_DESCRIPTIONS: &[&str] = &[
+    "SSH and the firewall only",
+    "Adds the kernel, PAM and services",
+    "All nine areas",
+    "The areas you pick yourself",
 ];
 
 /// Maps a plugin id to its `PLUGINS` display name.
@@ -123,6 +133,17 @@ pub(crate) fn plugin_display_name(plugin_id: &str) -> &'static str {
         .unwrap_or("Unknown area")
 }
 
+/// The one-line description for a plugin id, matched as
+/// [`plugin_display_name`] matches it. Empty for an area this build does not
+/// know about.
+fn plugin_summary(plugin_id: &str) -> &'static str {
+    PLUGINS
+        .iter()
+        .find(|p| hardener_types::plugin_id_named_by(plugin_id, p.id))
+        .map(|p| p.summary)
+        .unwrap_or_default()
+}
+
 /// The nine areas in the order this screen lists them, as (short id,
 /// display name). The Dashboard area map iterates this so its tiles carry
 /// the same names in the same order as the rows here.
@@ -134,7 +155,8 @@ pub(crate) fn hardening_areas() -> impl Iterator<Item = (&'static str, &'static 
 ///
 /// SSH and the firewall are the only two areas that can affect how the user
 /// logs in or reaches the machine at all - the sole two lockout classes for
-/// now (brief Step 4). The label is neutral text, never a status colour.
+/// now (brief Step 4). The review draws the label on a plate in the high
+/// colour, because losing access is a real risk to the host.
 fn lockout_class(plugin_id: &str) -> Option<&'static str> {
     if plugin_id.starts_with("ssh") {
         Some("login")
@@ -207,6 +229,45 @@ fn skipped_status_text(result: &ApplyResult) -> String {
         .filter(|d| !d.is_empty())
         .map(|reason| format!("Skipped: {reason}"))
         .unwrap_or_else(|| "Skipped".to_string())
+}
+
+/// Where a review row sorts: Areas with changes, then areas that could not be
+/// estimated, then areas with nothing to do. The sort is stable, so each run
+/// keeps the backend's own order.
+fn review_rank(decision: &PreviewDecision) -> u8 {
+    match (
+        decision.estimated_changes.is_empty(),
+        decision.issues.is_empty(),
+    ) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    }
+}
+
+/// Where a partial row sorts: What needs the operator comes first.
+fn outcome_rank(outcome: ApplyOutcome) -> u8 {
+    match outcome {
+        ApplyOutcome::Failed => 0,
+        ApplyOutcome::ManualStep => 1,
+        ApplyOutcome::Applied => 2,
+        ApplyOutcome::Skipped => 3,
+    }
+}
+
+/// The state class of the partial view's head. Nothing is wrong with a run
+/// that only skipped, so it takes no state colour, and only a run that failed
+/// without applying anything is drawn as a failure throughout.
+fn partial_tone(results: &[ApplyResult]) -> &'static str {
+    let any = |wanted: ApplyOutcome| results.iter().any(|r| classify_apply_result(r) == wanted);
+    let applied = results.iter().any(|r| r.applied_change_count() > 0);
+    if any(ApplyOutcome::Failed) && !applied {
+        "outcome-failed"
+    } else if any(ApplyOutcome::Failed) || any(ApplyOutcome::ManualStep) {
+        "outcome-attention"
+    } else {
+        "outcome-none"
+    }
 }
 
 /// Number of steps in the score count-up animation, and the delay between
@@ -462,23 +523,10 @@ fn run_score_reveal(app_state: AppState, reveal: ScoreReveal) {
     });
 }
 
-/// The strip Task 2a.6's done view and 2a.7's partial view both render
-/// verbatim beneath their own status-specific content: the three shared
-/// actions (View in History / Done / Run Security Scan) and the
-/// score-reveal beat itself (Step 3 - no number shown until a real scan
-/// runs, then a count-up reveal via [`run_score_reveal`]). Factored into
-/// one place, per the 2a.7 brief, rather than each `Show` branch below
-/// carrying its own copy of this markup.
-///
-/// Takes `app_state`/`score_reveal`/`hardening_section` directly rather
-/// than pre-built closures, so it can construct all three action handlers
-/// itself - each depends on nothing else from either caller's scope. A
-/// bare `<div>` would break the `.done-panel`/`.partial-panel` flex gap
-/// this strip's pieces (`.done-actions`, `.score-reveal`, the `sr-only`
-/// live region) rely on from their parent, so the wrapper is `display:
-/// contents` in CSS - present in the DOM for this function's single
-/// `impl IntoView` return, invisible to layout.
-fn score_strip(
+/// The three actions the done view and the partial view share: View in
+/// History, Done, and Run Security Scan. Takes the signals rather than
+/// pre-built closures, so both callers get the same handlers.
+fn result_actions(
     app_state: AppState,
     score_reveal: ScoreReveal,
     hardening_section: Option<HardeningSection>,
@@ -497,79 +545,80 @@ fn score_strip(
     };
 
     view! {
-        <div class="score-strip">
-            <div class="done-actions">
-                <button type="button" class="btn btn-secondary" on:click=on_view_history>
-                    "View in History"
-                </button>
-                <button type="button" class="btn btn-secondary" on:click=on_done>
-                    "Done"
-                </button>
-                <button
-                    type="button"
-                    class="btn btn-primary"
-                    on:click=on_run_security_scan
-                    disabled=move || score_reveal.revealing.get() || app_state.scan_in_progress()
-                >
-                    "Run Security Scan"
-                </button>
-            </div>
-
-            // Step 3 - the score-reveal strip. Score honesty: before the
-            // first scan this renders nothing (the button above is the
-            // only affordance); while scanning it shows the "Scanning..."
-            // beat; once revealed it settles into the number (a NOTCH above
-            // body text, never a hero size), the delta copy, and the
-            // sweeping bar. The dedicated sr-only live region below carries
-            // the announcement on its own, once per reveal, independent of
-            // this markup.
-            <div class="score-reveal">
-                {move || {
-                    if score_reveal.revealing.get() {
-                        view! { <p class="score-reveal-status">"Scanning..."</p> }.into_any()
-                    } else if score_reveal.revealed.get().is_some() {
-                        let delta = score_reveal.delta_text.get();
-                        view! {
-                            <div class="score-reveal-content">
-                                <div
-                                    class="score-reveal-result"
-                                    class:score-reveal-flash=move || score_reveal.flash.get()
-                                >
-                                    <span class="score-reveal-value">{move || score_reveal.displayed.get()}</span>
-                                    <span class="score-reveal-max">"/100"</span>
-                                    {(!delta.is_empty()).then(|| view! {
-                                        <span class="score-reveal-delta">{delta.clone()}</span>
-                                    })}
-                                </div>
-                                <div class="score-reveal-bar" aria-hidden="true">
-                                    <div
-                                        class="score-reveal-bar-fill"
-                                        style=move || format!(
-                                            "width: {}%",
-                                            score_reveal.displayed.get().clamp(0, 100)
-                                        )
-                                    ></div>
-                                </div>
-                            </div>
-                        }.into_any()
-                    } else {
-                        view! { <div></div> }.into_any()
-                    }
-                }}
-            </div>
-            <p class="sr-only" aria-live="polite">
-                {move || {
-                    score_reveal.revealed.get().map(|score| {
-                        let delta = score_reveal.delta_text.get();
-                        if delta.is_empty() {
-                            format!("Security score {score}.")
-                        } else {
-                            format!("Security score {score}, {}.", delta.to_lowercase())
-                        }
-                    }).unwrap_or_default()
-                }}
-            </p>
+        <div class="done-actions">
+            <button type="button" class="btn btn-secondary" on:click=on_view_history>
+                "View in History"
+            </button>
+            <button type="button" class="btn btn-secondary" on:click=on_done>
+                "Done"
+            </button>
+            <button
+                type="button"
+                class="btn btn-primary"
+                on:click=on_run_security_scan
+                disabled=move || score_reveal.revealing.get() || app_state.scan_in_progress()
+            >
+                "Run Security Scan"
+            </button>
         </div>
+    }
+}
+
+/// The score-reveal beat (Step 3) of the done and partial views. Score
+/// honesty: before the first scan this renders nothing, since the button is
+/// the only affordance; while scanning it says so; once revealed it settles
+/// into the number, the delta copy and the sweeping bar, on a plate in the
+/// colour of the score's band. The sr-only live region carries the
+/// announcement on its own, once per reveal, independent of this markup.
+fn score_reveal_band(score_reveal: ScoreReveal) -> impl IntoView {
+    view! {
+        <div class="score-reveal">
+            {move || {
+                if score_reveal.revealing.get() {
+                    view! { <p class="score-reveal-status">"Scanning..."</p> }.into_any()
+                } else if let Some(score) = score_reveal.revealed.get() {
+                    let delta = score_reveal.delta_text.get();
+                    view! {
+                        <div
+                            class=format!("score-reveal-content {}", score_band_class(score_band(score)))
+                            class:score-reveal-flash=move || score_reveal.flash.get()
+                        >
+                            <p class="score-reveal-title">"Security score"</p>
+                            <p class="score-reveal-result">
+                                <span class="score-reveal-value">{move || score_reveal.displayed.get()}</span>
+                                <span class="score-reveal-max">"/100"</span>
+                                <span class="score-reveal-label">{score_band_label(score_band(score))}</span>
+                                {(!delta.is_empty()).then(|| view! {
+                                    <span class="score-reveal-delta">{delta.clone()}</span>
+                                })}
+                            </p>
+                            <div class="score-reveal-bar" aria-hidden="true">
+                                <div
+                                    class="score-reveal-bar-fill"
+                                    style:width=move || {
+                                        format!("{}%", score_reveal.displayed.get().clamp(0, 100))
+                                    }
+                                ></div>
+                            </div>
+                        </div>
+                    }.into_any()
+                } else {
+                    ().into_any()
+                }
+            }}
+        </div>
+        <p class="sr-only" aria-live="polite">
+            {move || {
+                score_reveal.revealed.get().map(|score| {
+                    let delta = score_reveal.delta_text.get();
+                    if delta.is_empty() {
+                        format!("Security score {score}.")
+                    } else {
+                        format!("Security score {score}, {}.", delta.to_lowercase())
+                    }
+                }).unwrap_or_default()
+            }}
+        </p>
     }
 }
 
@@ -627,20 +676,16 @@ pub fn ConfigureSection() -> impl IntoView {
     let enabled_count =
         move || plugin_states.with_value(|states| states.iter().filter(|(_, s)| s.get()).count());
 
-    // Display names of the enabled areas, in PLUGINS order - feeds both the
-    // calm checking view's skeleton rows and the applying view's active
-    // rows below. Derived from get_enabled_plugins(): a real reflection of
+    // Display names of the enabled areas, in PLUGINS order, for the applying
+    // view's plates below. Derived from get_enabled_plugins(): a real reflection of
     // the current selection, not fabricated per-item progress (there is
     // none to report for either view; see on_preview and on_confirm_apply).
-    let checking_areas = move || {
+    let selected_areas = move || {
         get_enabled_plugins()
             .into_iter()
             .filter_map(|id| PLUGINS.iter().find(|p| p.id == id).map(|p| p.name))
             .collect::<Vec<_>>()
     };
-
-    // Which plugin row's `(i)` help is open, if any - only one at a time.
-    let help_open = RwSignal::<Option<usize>>::new(None);
 
     // Set true only by Cancel while a dry-run is in flight (see
     // on_cancel_checking below); reset at the start of every fresh
@@ -805,7 +850,7 @@ pub fn ConfigureSection() -> impl IntoView {
     // Done view (Step 4) - the Hardening page's tab-section signal, read
     // via `use_context` (not `expect_context`) so this component still
     // works if it is ever mounted outside `HardeningPage`; "View in
-    // History" (built inside `score_strip`, shared by the done and partial
+    // History" (built inside `result_actions`, shared by the done and partial
     // views) no-ops gracefully when absent.
     let hardening_section = use_context::<HardeningSection>();
 
@@ -896,6 +941,7 @@ pub fn ConfigureSection() -> impl IntoView {
                     <SegmentedControl
                         aria_label="Protection level"
                         segments=PROFILES
+                        descriptions=PROFILE_DESCRIPTIONS
                         selected=selected_profile
                         on_select=Callback::new({
                             let update_profile = update_profile.clone();
@@ -925,7 +971,7 @@ pub fn ConfigureSection() -> impl IntoView {
                                 let name = plugin.name;
                                 let summary = plugin.summary;
                                 let signal = *signal;
-                                let is_help_open = move || help_open.get() == Some(i);
+                                let summary_id = format!("plugin-summary-{}", plugin.id);
                                 let toggle = move || {
                                     // A dry-run in flight has already captured the
                                     // selection it is checking; a mid-check toggle
@@ -947,6 +993,7 @@ pub fn ConfigureSection() -> impl IntoView {
                                         role="checkbox"
                                         aria-checked=move || signal.get().to_string()
                                         aria-label=name
+                                        aria-describedby=summary_id
                                         tabindex="0"
                                         on:click=move |_| toggle()
                                         on:keydown=move |ev: web_sys::KeyboardEvent| {
@@ -956,33 +1003,13 @@ pub fn ConfigureSection() -> impl IntoView {
                                             }
                                         }
                                     >
+                                        <span class="plugin-row-name">{name}</span>
                                         <span class="plugin-row-indicator" aria-hidden="true">
-                                            <Show
-                                                when=move || signal.get()
-                                                fallback=|| view! { <span class="plugin-row-indicator-empty"></span> }
-                                            >
+                                            <Show when=move || signal.get()>
                                                 <IconCheck class="plugin-row-check-icon".to_string() />
                                             </Show>
                                         </span>
-                                        <span class="plugin-row-name">{name}</span>
-                                        <button
-                                            type="button"
-                                            class="plugin-row-help"
-                                            aria-label=format!("About {}", name)
-                                            aria-expanded=move || is_help_open().to_string()
-                                            on:click=move |ev: web_sys::MouseEvent| {
-                                                ev.stop_propagation();
-                                                help_open.update(|cur| *cur = if *cur == Some(i) { None } else { Some(i) });
-                                            }
-                                            on:keydown=move |ev: web_sys::KeyboardEvent| {
-                                                ev.stop_propagation();
-                                            }
-                                        >
-                                            <IconInfo class="plugin-row-help-icon".to_string() />
-                                        </button>
-                                        <Show when=is_help_open>
-                                            <p class="plugin-row-detail">{summary}</p>
-                                        </Show>
+                                        <span class="plugin-row-detail" id=summary_id.clone()>{summary}</span>
                                     </div>
                                 }
                             }).collect::<Vec<_>>()
@@ -990,7 +1017,10 @@ pub fn ConfigureSection() -> impl IntoView {
                     </div>
 
                     <details class="advanced-disclosure">
-                        <summary class="advanced-disclosure-summary">"Advanced (optional)"</summary>
+                        <summary class="advanced-disclosure-summary">
+                            <IconChevron class="disclosure-chevron"/>
+                            "Advanced (optional)"
+                        </summary>
                         <div class="advanced-disclosure-body">
                             <p class="advanced-disclosure-hint">
                                 "Load your own .toml to override the profile. Most people leave this blank."
@@ -1001,88 +1031,75 @@ pub fn ConfigureSection() -> impl IntoView {
                 </div>
 
                 <div class="configure-aside">
-                    // The calm checking (dry-run) loading state. There is no
-                    // per-plugin progress event for the local dry-run (a single
-                    // invoke_apply_dry_run call resolves all at once), so this
-                    // deliberately makes no "N of M done" claim: the skeleton
-                    // rows are a cosmetic top-down reveal, not a completion
-                    // counter. Only the area count and the area names
-                    // themselves are real (the current selection).
-                    //
-                    // The preview elevates through the same pkexec channel as
-                    // the apply it previews, so the polkit prompt can appear
-                    // while this view is up; the reassurance says so, because
-                    // a password dialog with no warning reads as a change
-                    // starting rather than a read.
-                    <Show
-                        when=move || !app_state.is_previewing.get()
-                        fallback=move || {
-                            let areas = checking_areas();
-                            let count = areas.len();
-                            view! {
-                                <div class="checking-view" aria-live="polite">
-                                    <p class="checking-reassurance">"Nothing is changed yet. You may be asked for your password, which is used to read the settings the same way Apply will read them."</p>
-                                    <p class="checking-heading">
-                                        {format!("Checking {} area{}", count, if count == 1 { "" } else { "s" })}
-                                    </p>
-                                    <ul class="checking-skeleton-list">
-                                        {areas.into_iter().enumerate().map(|(i, name)| {
-                                            view! {
-                                                <li
-                                                    class="checking-skeleton-row"
-                                                    style=format!("animation-delay: {}ms", i * 70)
-                                                >
-                                                    <span class="checking-skeleton-indicator" aria-hidden="true"></span>
-                                                    <span class="checking-skeleton-name">{name}</span>
-                                                </li>
-                                            }
-                                        }).collect::<Vec<_>>()}
-                                    </ul>
-                                    <button
-                                        type="button"
-                                        class="btn btn-secondary checking-cancel"
-                                        on:click=on_cancel_checking
-                                    >
-                                        "Cancel"
-                                    </button>
-                                </div>
-                            }
-                        }
-                    >
-                        <div class="apply-summary" aria-live="polite">
-                            {move || {
-                                let n = enabled_count();
-                                if n == 0 {
-                                    view! {
-                                        <p class="apply-summary-text apply-summary-empty">"Select at least one area"</p>
-                                    }.into_any()
-                                } else {
-                                    // The names, not only the count: this column
-                                    // is the live "what will change" summary, and
-                                    // a count alone left it empty below the
-                                    // button. The names are the same selection
-                                    // the checking view lists a moment later.
-                                    view! {
-                                        <p class="apply-summary-text">
-                                            {format!("{} area{} selected", n, if n == 1 { "" } else { "s" })}
+                    <div class="configure-aside-inner">
+                        // The calm checking (dry-run) loading state. There is no
+                        // per-plugin progress event for the local dry-run (a single
+                        // invoke_apply_dry_run call resolves all at once), so this
+                        // deliberately makes no "N of M done" claim: the checks of
+                        // the selected plates blink in turn, and only the count
+                        // is stated.
+                        //
+                        // The preview elevates through the same pkexec channel as
+                        // the apply it previews, so the polkit prompt can appear
+                        // while this view is up; the reassurance says so, because
+                        // a password dialog with no warning reads as a change
+                        // starting rather than a read.
+                        <Show
+                            when=move || !app_state.is_previewing.get()
+                            fallback=move || {
+                                let count = enabled_count();
+                                view! {
+                                    <div class="checking-view" aria-live="polite">
+                                        <p class="aside-reading checking-heading">
+                                            <strong>{count}</strong>
+                                            {if count == 1 { " area" } else { " areas" }}
+                                            " being checked"
                                         </p>
-                                        <p class="apply-summary-areas">{checking_areas().join(", ")}</p>
-                                    }.into_any()
+                                        <p class="checking-reassurance">"Nothing is changed yet. You may be asked for your password, which is used to read the settings the same way Apply will read them."</p>
+                                        <button
+                                            type="button"
+                                            class="btn btn-secondary btn-large checking-cancel"
+                                            on:click=on_cancel_checking
+                                        >
+                                            "Cancel"
+                                        </button>
+                                    </div>
                                 }
-                            }}
-                            <p class="apply-summary-reassurance">
-                                "A checkpoint is saved before anything changes, so you can undo it all."
-                            </p>
-                        </div>
-
-                        <button
-                            class="btn btn-primary btn-large"
-                            on:click=on_preview
-                            disabled=move || app_state.is_applying.get() || enabled_count() == 0
+                            }
                         >
-                            "Preview Changes"
-                        </button>
-                    </Show>
+                            <div class="apply-summary" aria-live="polite">
+                                {move || {
+                                    let n = enabled_count();
+                                    if n == 0 {
+                                        view! {
+                                            <p class="aside-reading apply-summary-text apply-summary-empty">
+                                                <strong aria-hidden="true">"0"</strong>
+                                                " Select at least one area"
+                                            </p>
+                                        }.into_any()
+                                    } else {
+                                        view! {
+                                            <p class="aside-reading apply-summary-text">
+                                                <strong>{n}</strong>
+                                                {if n == 1 { " area selected" } else { " areas selected" }}
+                                            </p>
+                                        }.into_any()
+                                    }
+                                }}
+                                <p class="apply-summary-reassurance">
+                                    "A checkpoint is saved before anything changes, so you can undo it all."
+                                </p>
+                            </div>
+
+                            <button
+                                class="btn btn-primary btn-large"
+                                on:click=on_preview
+                                disabled=move || app_state.is_applying.get() || enabled_count() == 0
+                            >
+                                "Preview Changes"
+                            </button>
+                        </Show>
+                    </div>
                 </div>
             </div>
             </Show>
@@ -1091,10 +1108,14 @@ pub fn ConfigureSection() -> impl IntoView {
             // choose (2a.1) -> checking (2a.2) -> review (here) -> applying
             // -> done/partial.
             <Show when=move || app_state.show_preview.get()>
-                <Card title_level=HeadingLevel::H2 class="review-panel">
+                <section class="review-panel">
                     // Step 1 - the selection collapses to a summary header;
                     // [Edit] returns to it via the same handler as Cancel.
                     <div class="review-header">
+                        <p class="review-total">
+                            <strong>{move || total_changes.get()}</strong>
+                            {move || if total_changes.get() == 1 { " change" } else { " changes" }}
+                        </p>
                         <p class="review-summary">
                             {move || {
                                 let n = enabled_count();
@@ -1104,14 +1125,14 @@ pub fn ConfigureSection() -> impl IntoView {
                                     .map(|(_, label)| *label)
                                     .unwrap_or("Custom");
                                 format!(
-                                    "{} profile . {} area{}",
+                                    "{} profile, {} area{}",
                                     profile_label,
                                     n,
                                     if n == 1 { "" } else { "s" }
                                 )
                             }}
                         </p>
-                        <button type="button" class="btn btn-secondary btn-small" on:click=on_cancel_preview>
+                        <button type="button" class="btn btn-secondary" on:click=on_cancel_preview>
                             "Edit"
                         </button>
                     </div>
@@ -1119,74 +1140,116 @@ pub fn ConfigureSection() -> impl IntoView {
                     // Step 2 - changes grouped by area. A native
                     // <details>/<summary> per group with changes (the lazy
                     // correct choice for "expandable"); a verified_compliant
-                    // group is dimmed and shown, never hidden.
+                    // group is quieter and shown, never hidden.
                     <div class="review-groups">
                         {move || {
-                            let decisions = get_decisions();
+                            let mut decisions = get_decisions();
+                            decisions.sort_by_key(review_rank);
                             if decisions.is_empty() {
                                 view! { <p class="empty-state">"No changes to preview."</p> }.into_any()
                             } else {
                                 decisions.into_iter().map(|decision| {
                                     let name = plugin_display_name(&decision.plugin_id);
-                                    let pill = lockout_class(&decision.plugin_id);
+                                    let detail = plugin_summary(&decision.plugin_id);
                                     let count = decision.estimated_changes.len();
+                                    // Nothing to apply means nothing that can
+                                    // lock anyone out.
+                                    let lockout = lockout_class(&decision.plugin_id).filter(|_| count > 0);
                                     // An issue means the estimate is not a
                                     // clean bill of health: the plugin may
                                     // have produced no changes because it
                                     // could not read anything. Never let such
                                     // a group claim "Already compliant".
                                     let issues = decision.issues.clone();
+                                    let issue_count = issues.len();
+                                    let blocked = count == 0 && issue_count > 0;
+                                    let issues_label = if issue_count == 1 { "issue" } else { "issues" };
+                                    let nothing_found = count == 0
+                                        && issue_count == 0
+                                        && decision.exceptions.is_empty();
 
                                     if decision.verified_compliant && issues.is_empty() {
                                         view! {
                                             <div class="review-group review-group-compliant">
-                                                <IconMinus class="review-group-minus-icon".to_string() />
+                                                <span class="review-group-count">
+                                                    <IconCheck class="review-group-check-icon".to_string() />
+                                                </span>
                                                 <span class="review-group-name">{name}</span>
                                                 <span class="review-group-note">"Already compliant, skipped"</span>
                                             </div>
                                         }.into_any()
                                     } else {
                                         view! {
-                                            <details class="review-group review-group-details">
+                                            <details
+                                                class="review-group review-group-details"
+                                                class:review-group-blocked=blocked
+                                            >
                                                 <summary>
-                                                    <IconCheck class="review-group-check-icon".to_string() />
-                                                    <span class="review-group-name">{name}</span>
-                                                    {pill.map(|p| view! { <span class="lockout-pill">{p}</span> })}
                                                     <span class="review-group-count">
-                                                        {format!("{} change{}", count, if count == 1 { "" } else { "s" })}
+                                                        // A blocked area counts what
+                                                        // blocks it, so its state colour
+                                                        // carries the word for it.
+                                                        <strong>{if blocked { issue_count } else { count }}</strong>
+                                                        " "
+                                                        {if blocked {
+                                                            issues_label
+                                                        } else if count == 1 {
+                                                            "change"
+                                                        } else {
+                                                            "changes"
+                                                        }}
                                                     </span>
+                                                    <span class="review-group-name">{name}</span>
+                                                    <span class="review-group-note">{detail}</span>
+                                                    {(issue_count > 0 && !blocked).then(|| view! {
+                                                        <span class="review-group-issue-count">
+                                                            <IconInfo class="review-group-info-icon".to_string() />
+                                                            {format!("{issue_count} {issues_label}")}
+                                                        </span>
+                                                    })}
+                                                    {lockout.map(|class| view! {
+                                                        <span class="lockout-plate">
+                                                            {format!("Can affect {class}")}
+                                                        </span>
+                                                    })}
+                                                    <IconChevron class="disclosure-chevron"/>
                                                 </summary>
-                                                <ul class="review-group-issues">
-                                                    {issues.iter().map(|issue| {
-                                                        let label = issue.validation_issue_severity.to_string();
-                                                        let key = issue.validation_issue_config_key.clone();
-                                                        view! {
-                                                            <li class="review-group-issue">
-                                                                <span class="review-group-issue-severity">{label}</span>
-                                                                <span>{issue.validation_issue_message.clone()}</span>
-                                                                {key.map(|k| view! {
-                                                                    <span class="review-group-issue-key">{k}</span>
-                                                                })}
-                                                            </li>
-                                                        }
-                                                    }).collect::<Vec<_>>()}
-                                                </ul>
-                                                <ul class="review-group-changes">
-                                                    {decision.estimated_changes.iter().map(|change| {
-                                                        view! { <li>{change.clone()}</li> }
-                                                    }).collect::<Vec<_>>()}
-                                                </ul>
-                                                // A setting left alone because
-                                                // a policy exception documents
-                                                // it. Rendered below the
-                                                // pending changes, in its own
-                                                // list, so it can neither be
-                                                // mistaken for one nor vanish.
-                                                <ul class="review-group-exceptions">
-                                                    {decision.exceptions.iter().map(|exception| {
-                                                        view! { <li>{exception.clone()}</li> }
-                                                    }).collect::<Vec<_>>()}
-                                                </ul>
+                                                <div class="review-group-body">
+                                                    {nothing_found.then(|| view! {
+                                                        <p>"The preview found nothing to change here."</p>
+                                                    })}
+                                                    <ul class="review-group-issues">
+                                                        {issues.iter().map(|issue| {
+                                                            let label = severity_label(issue.validation_issue_severity);
+                                                            let key = issue.validation_issue_config_key.clone();
+                                                            view! {
+                                                                <li class="review-group-issue">
+                                                                    <span class="review-group-issue-severity">{label}</span>
+                                                                    <span>{issue.validation_issue_message.clone()}</span>
+                                                                    {key.map(|k| view! {
+                                                                        <span class="review-group-issue-key">{k}</span>
+                                                                    })}
+                                                                </li>
+                                                            }
+                                                        }).collect::<Vec<_>>()}
+                                                    </ul>
+                                                    <ul class="review-group-changes">
+                                                        {decision.estimated_changes.iter().map(|change| {
+                                                            view! { <li>{change.clone()}</li> }
+                                                        }).collect::<Vec<_>>()}
+                                                    </ul>
+                                                    // A setting left alone because
+                                                    // a policy exception documents
+                                                    // it. Rendered below the
+                                                    // pending changes, in its own
+                                                    // list, so it can neither be
+                                                    // mistaken for one nor vanish.
+                                                    <ul class="review-group-exceptions">
+                                                        {decision.exceptions.iter().map(|exception| {
+                                                            view! { <li>{exception.clone()}</li> }
+                                                        }).collect::<Vec<_>>()}
+                                                    </ul>
+                                                </div>
                                             </details>
                                         }.into_any()
                                     }
@@ -1195,29 +1258,12 @@ pub fn ConfigureSection() -> impl IntoView {
                         }}
                     </div>
 
-                    // Step 3 - the count-named confirm, in a calm accent box
-                    // (never red/warning) beside the checkpoint/password
-                    // reassurance. Step 4 - the single lockout tick lives in
-                    // the same box, shown only when the selection includes
-                    // an ssh/firewall area.
+                    // Step 3 - the count-named confirm, beside the
+                    // checkpoint/password reassurance. Step 4 - the single
+                    // lockout tick lives in the same box, shown only when the
+                    // selection includes an ssh/firewall area. It comes first,
+                    // because the hint under the buttons points up at it.
                     <div class="review-confirm-box">
-                        // With nothing staged the box would otherwise draw an
-                        // empty accent frame around the two buttons: the
-                        // reassurance was gated on has_changes but the box was
-                        // not. Say why there is nothing to confirm instead.
-                        <Show
-                            when=move || has_changes.get()
-                            fallback=move || view! {
-                                <p class="review-confirm-reassurance">
-                                    {move || nothing_to_apply_line(areas_with_issues.get())}
-                                </p>
-                            }
-                        >
-                            <p class="review-confirm-reassurance">
-                                "A checkpoint is saved first, and you will be asked for your password. You can undo everything from History."
-                            </p>
-                        </Show>
-
                         <Show when=move || has_lockout() && has_changes.get()>
                             <label class="review-lockout-tick">
                                 <input
@@ -1231,15 +1277,31 @@ pub fn ConfigureSection() -> impl IntoView {
                             </label>
                         </Show>
 
+                        // With nothing staged there is no checkpoint and no
+                        // password to announce. Say why there is nothing to
+                        // confirm instead.
+                        <Show
+                            when=move || has_changes.get()
+                            fallback=move || view! {
+                                <p class="review-confirm-reassurance">
+                                    {move || nothing_to_apply_line(areas_with_issues.get())}
+                                </p>
+                            }
+                        >
+                            <p class="review-confirm-reassurance">
+                                "A checkpoint is saved first, and you will be asked for your password. You can undo everything from History."
+                            </p>
+                        </Show>
+
                         <div class="review-confirm-actions">
                             <button
-                                class="btn btn-secondary"
+                                class="btn btn-secondary btn-large"
                                 on:click=on_cancel_preview
                             >
                                 "Cancel"
                             </button>
                             <button
-                                class="btn btn-primary"
+                                class="btn btn-primary btn-large"
                                 on:click=on_confirm_apply
                                 disabled=move || {
                                     app_state.is_applying.get()
@@ -1269,7 +1331,7 @@ pub fn ConfigureSection() -> impl IntoView {
                             <p class="review-lockout-hint">"Tick the box above to enable Apply."</p>
                         </Show>
                     </div>
-                </Card>
+                </section>
             </Show>
 
             // Applying step - the real apply is running. Flow: choose
@@ -1283,38 +1345,34 @@ pub fn ConfigureSection() -> impl IntoView {
             //
             // Same no-progress-stream reality as the checking view: local
             // apply is one invoke_apply call with no per-plugin signal, so
-            // this makes no "area X done" claim either - every row keeps
-            // one active, indeterminate indicator for the whole apply,
-            // never a green tick (that is the real applied status, only
-            // knowable once apply_results is read in the done/partial
-            // view). This is also the flow's one destructive "changing
-            // now" moment, so unlike the calm checking view: a checkpoint
-            // reassurance sits up top, the "keep this window open" note is
-            // muted (never amber - amber is reserved for the Manual step
-            // status), and there is no Cancel (apply has no safe mid-write
-            // abort to offer).
+            // this makes no "area X done" claim either - every plate keeps
+            // one active, indeterminate indicator for the whole apply, and
+            // no plate takes a state colour before apply_results is read in
+            // the done/partial view. There is no Cancel, because apply has
+            // no safe mid-write abort to offer.
             <Show when=move || app_state.is_applying.get()>
-                <Card title="Applying Changes" title_level=HeadingLevel::H2 class="applying-panel">
-                    <p class="applying-reassurance">
-                        "A checkpoint was saved first, so you can undo everything from History."
-                    </p>
-                    <ul class="checking-skeleton-list" aria-live="polite">
+                <section class="applying-panel">
+                    <div class="applying-head">
+                        <h2>"Applying Changes"</h2>
+                        <p class="applying-keep-open">"Keep this window open until this finishes."</p>
+                        <div class="applying-track" aria-hidden="true"><i></i></div>
+                        <p class="applying-reassurance">
+                            "A checkpoint was saved first, so you can undo everything from History."
+                        </p>
+                    </div>
+                    <ul class="applying-areas" aria-live="polite">
                         {move || {
-                            checking_areas().into_iter().enumerate().map(|(i, name)| {
+                            selected_areas().into_iter().map(|name| {
                                 view! {
-                                    <li
-                                        class="checking-skeleton-row"
-                                        style=format!("animation-delay: {}ms", i * 70)
-                                    >
+                                    <li class="applying-area">
                                         <span class="applying-area-indicator" aria-hidden="true"></span>
-                                        <span class="checking-skeleton-name">{name}</span>
+                                        {name}
                                     </li>
                                 }
                             }).collect::<Vec<_>>()
                         }}
                     </ul>
-                    <p class="applying-keep-open">"Keep this window open until this finishes."</p>
-                </Card>
+                </section>
             </Show>
 
             // Done view (Step 2) - the SUCCESS state, shown once the apply
@@ -1327,42 +1385,55 @@ pub fn ConfigureSection() -> impl IntoView {
             <Show when=move || {
                 !app_state.is_applying.get() && apply_fully_successful(&app_state.apply_results.get())
             }>
-                <Card title_level=HeadingLevel::H2 class="done-panel">
-                    <div class="done-heading">
-                        <IconCheck class="done-heading-icon".to_string() />
+                <section class="done-panel">
+                    <div class="outcome-head outcome-good">
                         <h2 class="done-heading-title">"System Hardened"</h2>
+                        <p class="done-summary-line">
+                            {move || {
+                                let (settings, areas) = applied_settings_and_areas(&app_state.apply_results.get());
+                                view! {
+                                    <strong>{settings}</strong>
+                                    {format!(
+                                        " setting{} applied across {} area{}",
+                                        if settings == 1 { "" } else { "s" },
+                                        areas,
+                                        if areas == 1 { "" } else { "s" },
+                                    )}
+                                }
+                            }}
+                        </p>
+                        <p class="done-checkpoint-reassurance">
+                            "A checkpoint was saved. You can undo everything from History."
+                        </p>
+                        {result_actions(app_state, score_reveal, hardening_section)}
                     </div>
-                    <p class="done-summary-line">
-                        {move || {
-                            let (settings, areas) = applied_settings_and_areas(&app_state.apply_results.get());
-                            format!(
-                                "{} setting{} applied across {} area{}",
-                                settings,
-                                if settings == 1 { "" } else { "s" },
-                                areas,
-                                if areas == 1 { "" } else { "s" },
-                            )
-                        }}
-                    </p>
+
+                    {score_reveal_band(score_reveal)}
 
                     <ul class="done-area-list">
                         {move || {
                             app_state.apply_results.get().into_iter().map(|result| {
                                 let name = plugin_display_name(result.apply_plugin_id.as_str());
-                                if result.applied_change_count() == 0 {
+                                let applied = result.applied_change_count();
+                                if applied == 0 {
                                     view! {
                                         <li class="done-area-row done-area-compliant">
-                                            <IconMinus class="done-area-minus-icon".to_string() />
                                             <span class="done-area-name">{name}</span>
-                                            <span class="done-area-note">"Already compliant, skipped"</span>
+                                            <IconMinus class="done-area-icon".to_string() />
+                                            <span class="done-area-summary">"Already compliant, skipped"</span>
                                         </li>
                                     }.into_any()
                                 } else {
+                                    // The phrase opens with the count, which
+                                    // the plate already shows as its figure.
                                     let summary = apply_change_summary(&result);
+                                    let summary = summary
+                                        .trim_start_matches(|c: char| c.is_ascii_digit())
+                                        .to_string();
                                     view! {
                                         <li class="done-area-row">
-                                            <IconCheck class="done-area-check-icon".to_string() />
                                             <span class="done-area-name">{name}</span>
+                                            <strong class="done-area-figure">{applied}</strong>
                                             <span class="done-area-summary">{summary}</span>
                                         </li>
                                     }.into_any()
@@ -1370,13 +1441,7 @@ pub fn ConfigureSection() -> impl IntoView {
                             }).collect::<Vec<_>>()
                         }}
                     </ul>
-
-                    <p class="done-checkpoint-reassurance">
-                        "A checkpoint was saved. You can undo everything from History."
-                    </p>
-
-                    {score_strip(app_state, score_reveal, hardening_section)}
-                </Card>
+                </section>
             </Show>
 
             // Partial/mixed view (Task 2a.7) - the honest sad path: shown
@@ -1391,30 +1456,47 @@ pub fn ConfigureSection() -> impl IntoView {
             // complement, so the two can never both be visible at once -
             // the seam 2a.6 left, now filled in.
             //
-            // Layout is the ACCEPTED one from the brief: a small header
-            // (a 28px neutral/amber-tinted circle beside a single summary
-            // sentence, no separate bold title line), then a clean
-            // single-column list with hairline row separators. The two
-            // REJECTED variants - a left-status-column layout, and a headed
-            // two-up grid - do not appear here.
+            // The head says how much of the plan landed. The rows follow in
+            // the order they need the operator: failed, manual step, applied,
+            // skipped.
             <Show when=move || {
                 !app_state.is_applying.get()
                     && !app_state.apply_results.get().is_empty()
                     && !apply_fully_successful(&app_state.apply_results.get())
             }>
-                <Card title_level=HeadingLevel::H2 class="partial-panel">
-                    <div class="partial-heading">
-                        <span class="partial-heading-icon" aria-hidden="true">
-                            <IconInfo class="partial-heading-icon-glyph".to_string() />
-                        </span>
+                <section class="partial-panel">
+                    <div class=move || format!(
+                        "outcome-head {}",
+                        partial_tone(&app_state.apply_results.get())
+                    )>
                         <p class="partial-heading-text">
-                            {move || partial_summary_sentence(&app_state.apply_results.get())}
+                            {move || {
+                                // The sentence opens "N of M settings applied."
+                                // N is the figure of the head, and what went
+                                // wrong stands on its own line below.
+                                let sentence = partial_summary_sentence(&app_state.apply_results.get());
+                                let (applied, rest) = sentence.split_once(' ').unwrap_or_default();
+                                let (total, clauses) = rest.split_once(". ").unwrap_or((rest, ""));
+                                view! {
+                                    <strong>{applied.to_string()}</strong>
+                                    {format!(" {}. ", total.trim_end_matches('.'))}
+                                    <span class="partial-heading-clauses">{clauses.to_string()}</span>
+                                }
+                            }}
                         </p>
+                        <p class="done-checkpoint-reassurance">
+                            "Only the applied changes can be rolled back."
+                        </p>
+                        {result_actions(app_state, score_reveal, hardening_section)}
                     </div>
+
+                    {score_reveal_band(score_reveal)}
 
                     <ul class="partial-area-list">
                         {move || {
-                            app_state.apply_results.get().into_iter().map(|result| {
+                            let mut results = app_state.apply_results.get();
+                            results.sort_by_key(|r| outcome_rank(classify_apply_result(r)));
+                            results.into_iter().map(|result| {
                                 let plugin_id = result.apply_plugin_id.as_str().to_string();
                                 let name = plugin_display_name(&plugin_id);
                                 let outcome = classify_apply_result(&result);
@@ -1423,7 +1505,9 @@ pub fn ConfigureSection() -> impl IntoView {
                                     ApplyOutcome::Applied => view! {
                                         <li class="partial-row">
                                             <div class="partial-row-main">
-                                                <IconCheck class="partial-row-icon partial-row-icon-applied".to_string() />
+                                                <span class="partial-row-icon partial-row-icon-applied">
+                                                    <IconCheck class="partial-row-glyph".to_string() />
+                                                </span>
                                                 <span class="partial-row-name">{name}</span>
                                                 <span class="partial-row-status">
                                                     {format!("{} applied", result.applied_change_count())}
@@ -1435,7 +1519,9 @@ pub fn ConfigureSection() -> impl IntoView {
                                     ApplyOutcome::Skipped => view! {
                                         <li class="partial-row">
                                             <div class="partial-row-main">
-                                                <IconMinus class="partial-row-icon partial-row-icon-skipped".to_string() />
+                                                <span class="partial-row-icon partial-row-icon-skipped">
+                                                    <IconMinus class="partial-row-glyph".to_string() />
+                                                </span>
                                                 <span class="partial-row-name">{name}</span>
                                                 <span class="partial-row-status">{skipped_status_text(&result)}</span>
                                             </div>
@@ -1453,7 +1539,9 @@ pub fn ConfigureSection() -> impl IntoView {
                                         view! {
                                             <li class="partial-row">
                                                 <div class="partial-row-main">
-                                                    <IconX class="partial-row-icon partial-row-icon-failed".to_string() />
+                                                    <span class="partial-row-icon partial-row-icon-failed">
+                                                        <IconX class="partial-row-glyph".to_string() />
+                                                    </span>
                                                     <span class="partial-row-name">{name}</span>
                                                     <span class="partial-row-badge partial-row-badge-failed">"Failed"</span>
                                                     <button
@@ -1492,7 +1580,9 @@ pub fn ConfigureSection() -> impl IntoView {
                                         view! {
                                             <li class="partial-row">
                                                 <div class="partial-row-main">
-                                                    <IconWrench class="partial-row-icon partial-row-icon-manual".to_string() />
+                                                    <span class="partial-row-icon partial-row-icon-manual">
+                                                        <IconWrench class="partial-row-glyph".to_string() />
+                                                    </span>
                                                     <span class="partial-row-name">{name}</span>
                                                     <span class="partial-row-badge partial-row-badge-manual">"Manual step"</span>
                                                     <button
@@ -1514,13 +1604,7 @@ pub fn ConfigureSection() -> impl IntoView {
                             }).collect::<Vec<_>>()
                         }}
                     </ul>
-
-                    <p class="done-checkpoint-reassurance">
-                        "Only the applied changes can be rolled back."
-                    </p>
-
-                    {score_strip(app_state, score_reveal, hardening_section)}
-                </Card>
+                </section>
             </Show>
         </div>
     }

@@ -128,37 +128,33 @@ pub fn SchedulerPage() -> impl IntoView {
 
     view! {
         <div class="scheduler-page">
-            <div class="scheduler-header">
-                <h1 class="scheduler-title">"Scheduler"</h1>
-                <p class="scheduler-subtitle">
-                    "Run scans automatically and send the results where you need them."
-                </p>
-            </div>
+            <header class="page-head">
+                <div>
+                    <h1>"Scheduler"</h1>
+                    <p>"Run scans automatically and send the results where you need them."</p>
+                </div>
+            </header>
 
             // Nothing editable exists until the config has landed. The header
             // above stays, so the page is never blank and the route still
             // identifies itself; what waits is only what the load owns.
-            //
-            // The hint reuses `.empty-state-hint` rather than introducing a
-            // colour: that pairing is already weighed by the contrast suite,
-            // and a new class here would be a fresh unmeasured one.
             <Show
                 when=move || hydrated.get()
                 fallback=|| {
                     view! {
-                        <p class="empty-state-hint" role="status" aria-live="polite">
+                        <p class="scheduler-loading" role="status" aria-live="polite">
                             "Loading configuration..."
                         </p>
                     }
                 }
             >
                 <section class="scheduler-block">
-                    <h2 class="scheduler-block-title">"Schedule"</h2>
+                    <h2>"Schedule"</h2>
                     <ScheduleSection form=form />
                 </section>
 
                 <section class="scheduler-block">
-                    <h2 class="scheduler-block-title">"Notifications"</h2>
+                    <h2>"Notifications"</h2>
                     <NotificationSection form=form />
                 </section>
             </Show>
@@ -187,7 +183,7 @@ pub fn SchedulerPage() -> impl IntoView {
                 // config, which is the same race as the one above and costs
                 // more: it reaches the file rather than the screen.
                 <button
-                    class="btn btn-primary"
+                    class="btn btn-primary btn-large"
                     on:click=handle_save
                     disabled=move || app_state.is_saving_scheduler.get() || !hydrated.get()
                 >

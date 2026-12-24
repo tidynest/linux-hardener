@@ -86,15 +86,15 @@ pub fn AnalysisPage() -> impl IntoView {
 
     view! {
         <article class="analysis-page">
-            <header class="analysis-header">
-                <div class="header-content">
+            <header class="page-head">
+                <div>
                     <h1>"Analysis"</h1>
                     <p class="header-subtitle">
                         {move || last_scanned_label(app_state.last_scan_completed_at.get().as_deref())}
                     </p>
                 </div>
                 <button
-                    class="btn btn-primary"
+                    class="btn btn-primary btn-large"
                     on:click=on_scan
                     disabled=move || app_state.scan_in_progress()
                     aria-live="polite"
@@ -105,17 +105,15 @@ pub fn AnalysisPage() -> impl IntoView {
 
             <TabBar tabs=Signal::derive(tabs) active_tab=active_tab aria_label="Analysis options" />
 
-            <div class="tab-content">
-                <TabPanel id="findings" index=0 active_tab=active_tab>
-                    <FindingsTab />
-                </TabPanel>
-                <TabPanel id="compliance" index=1 active_tab=active_tab>
-                    <ComplianceTab />
-                </TabPanel>
-                <TabPanel id="history" index=2 active_tab=active_tab>
-                    <ScanHistoryTab active_tab=active_tab />
-                </TabPanel>
-            </div>
+            <TabPanel id="findings" index=0 active_tab=active_tab>
+                <FindingsTab />
+            </TabPanel>
+            <TabPanel id="compliance" index=1 active_tab=active_tab>
+                <ComplianceTab />
+            </TabPanel>
+            <TabPanel id="history" index=2 active_tab=active_tab>
+                <ScanHistoryTab active_tab=active_tab />
+            </TabPanel>
         </article>
     }
 }

@@ -22,8 +22,8 @@ test.describe('Themes', () => {
     await expect(page.locator('#theme-select')).toBeVisible();
   });
 
-  // T-THEME-02: Midnight Teal is default
-  test('T-THEME-02: Midnight Teal is the default theme', async ({ page }) => {
+  // T-THEME-02: Tempered is default
+  test('T-THEME-02: Tempered is the default theme', async ({ page }) => {
     const html = page.locator('html');
     const dataTheme = await html.getAttribute('data-theme');
     // Default theme either has no data-theme or "midnight-teal"

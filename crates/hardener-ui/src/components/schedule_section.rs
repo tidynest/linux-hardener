@@ -5,6 +5,7 @@
 
 use crate::components::configure_section::plugin_display_name;
 use crate::components::form_helpers;
+use crate::components::icons::IconChevron;
 use crate::state::SchedulerForm;
 use crate::utils::SCHEDULE_PRESETS;
 use leptos::prelude::*;
@@ -54,7 +55,6 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
                     prop:checked=move || form.enabled.get()
                     on:change=move |ev| form.enabled.set(form_helpers::checkbox_checked(&ev))
                 />
-                <span class="toggle-switch-track" aria-hidden="true"></span>
                 <span class="toggle-switch-label">"Enable scheduled scanning"</span>
             </label>
 
@@ -76,9 +76,10 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
                 </p>
             </Show>
 
-            <div class="form-row">
-                <label class="form-label">"Schedule"</label>
+            <div class="form-row schedule-when">
+                <label class="form-label" for="schedule-preset">"When to scan"</label>
                 <select
+                    id="schedule-preset"
                     class="form-select"
                     prop:value=move || form.selected_preset.get()
                     on:change=move |ev| form.selected_preset.set(form_helpers::select_value(&ev))
@@ -98,9 +99,9 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
             </div>
 
             <div class="form-row">
-                <label class="form-label">"Plugins"</label>
-                <span class="form-hint">"Leave all unchecked to scan every plugin"</span>
-                <div class="plugin-checkboxes" role="group" aria-label="Scan plugins">
+                <span class="form-label">"Areas"</span>
+                <span class="form-hint">"Leave all unchecked to scan every area"</span>
+                <div class="pick-grid pick-grid-areas" role="group" aria-label="Scan plugins">
                     {PLUGIN_IDS
                         .iter()
                         .map(|id| {
@@ -108,7 +109,7 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
                             let id_check = id_owned.clone();
                             let id_toggle = id_owned.clone();
                             view! {
-                                <label class="checkbox-label">
+                                <label class="pick">
                                     <input
                                         type="checkbox"
                                         prop:checked=move || {
@@ -121,7 +122,9 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
                                     // `service-minimisation` where Hardening
                                     // reads "Service Minimisation" for the same
                                     // checkbox. Shared table, one set of names.
-                                    {plugin_display_name(&id_owned)}
+                                    <span class="pick-name">
+                                        {plugin_display_name(&id_owned)}
+                                    </span>
                                 </label>
                             }
                         })
@@ -130,8 +133,9 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
             </div>
 
             <div class="form-row">
-                <label class="form-label">"Minimum severity"</label>
+                <label class="form-label" for="schedule-severity">"Minimum severity"</label>
                 <select
+                    id="schedule-severity"
                     class="form-select"
                     prop:value=move || form.min_severity.get()
                     on:change=move |ev| form.min_severity.set(form_helpers::select_value(&ev))
@@ -151,18 +155,14 @@ pub fn ScheduleSection(form: SchedulerForm) -> impl IntoView {
                     aria-expanded=move || form.advanced_open.get().to_string()
                     on:click=move |_| form.advanced_open.update(|o| *o = !*o)
                 >
-                    <span
-                        class="scheduler-advanced-chev"
-                        class:open=move || form.advanced_open.get()
-                        aria-hidden="true"
-                    ></span>
+                    <IconChevron class="scheduler-advanced-chev"/>
                     "Advanced: Custom Schedule"
                 </button>
                 <Show when=move || form.advanced_open.get()>
                     <div class="form-row">
                         <input
                             type="text"
-                            class="form-input"
+                            class="form-input is-machine"
                             placeholder="0 0 2 * * *"
                             prop:value=move || form.custom_cron.get()
                             on:input=move |ev| form.custom_cron.set(form_helpers::input_value(&ev))

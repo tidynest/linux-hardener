@@ -78,7 +78,7 @@ pub struct AppState {
     /// buttons disable together during a single run.
     pub deep_scan_running: RwSignal<bool>,
     /// Active colour theme id (see `crate::utils::theme::THEMES`). The single
-    /// source of truth shared by the sidebar quick-switch and the Settings
+    /// source of truth shared by the masthead quick-switch and the Settings
     /// page grid; a lone `Effect` in `App` applies it to `<html>` and persists
     /// it.
     pub theme: RwSignal<String>,

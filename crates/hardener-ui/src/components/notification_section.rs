@@ -70,86 +70,94 @@ pub fn NotificationSection(form: SchedulerForm) -> impl IntoView {
                 </p>
             </Show>
 
-            <h3 class="subsection-title">"Email"</h3>
-            <label class="toggle-switch">
-                <input
-                    type="checkbox"
-                    class="toggle-switch-input"
-                    prop:checked=move || form.email_enabled.get()
-                    on:change=move |ev| form.email_enabled.set(form_helpers::checkbox_checked(&ev))
-                />
-                <span class="toggle-switch-track" aria-hidden="true"></span>
-                <span class="toggle-switch-label">"Enable email notifications"</span>
-            </label>
-            <Show when=move || form.email_enabled.get()>
-                <div class="form-row">
-                    <label class="form-label">"Recipients"</label>
-                    <input
-                        type="text"
-                        class="form-input"
-                        placeholder="admin@example.com, ops@example.com"
-                        prop:value=move || form.email_recipients.get()
-                        on:input=move |ev| form.email_recipients.set(form_helpers::input_value(&ev))
-                    />
-                    <span class="form-hint">"Comma-separated email addresses"</span>
+            <div class="notification-channels">
+                <div class="notification-channel">
+                    <h3>"Email"</h3>
+                    <label class="toggle-switch">
+                        <input
+                            type="checkbox"
+                            class="toggle-switch-input"
+                            prop:checked=move || form.email_enabled.get()
+                            on:change=move |ev| form.email_enabled.set(form_helpers::checkbox_checked(&ev))
+                        />
+                        <span class="toggle-switch-label">"Enable email notifications"</span>
+                    </label>
+                    <Show when=move || form.email_enabled.get()>
+                        <div class="form-row">
+                            <label class="form-label" for="email-recipients">"Recipients"</label>
+                            <input
+                                id="email-recipients"
+                                type="text"
+                                class="form-input"
+                                placeholder="admin@example.com, ops@example.com"
+                                prop:value=move || form.email_recipients.get()
+                                on:input=move |ev| form.email_recipients.set(form_helpers::input_value(&ev))
+                            />
+                            <span class="form-hint">"Comma-separated email addresses"</span>
+                        </div>
+                        <div class="form-row">
+                            <label class="form-label" for="email-from">"From address"</label>
+                            <input
+                                id="email-from"
+                                type="text"
+                                class="form-input"
+                                placeholder="hardener@example.com"
+                                prop:value=move || form.email_from.get()
+                                on:input=move |ev| form.email_from.set(form_helpers::input_value(&ev))
+                            />
+                        </div>
+                        <div class="form-row">
+                            <span class="form-hint">
+                                "The mail server is set in config.toml, under \
+                                 [scheduler.notifications.email]: smtp_host, smtp_port, smtp_tls and \
+                                 smtp_username. The password is read from HARDENER_SMTP_PASSWORD."
+                            </span>
+                        </div>
+                    </Show>
                 </div>
-                <div class="form-row">
-                    <label class="form-label">"From address"</label>
-                    <input
-                        type="text"
-                        class="form-input"
-                        placeholder="hardener@example.com"
-                        prop:value=move || form.email_from.get()
-                        on:input=move |ev| form.email_from.set(form_helpers::input_value(&ev))
-                    />
-                </div>
-                <div class="form-row">
-                    <span class="form-hint">
-                        "The mail server is set in config.toml, under \
-                         [scheduler.notifications.email]: smtp_host, smtp_port, smtp_tls and \
-                         smtp_username. The password is read from HARDENER_SMTP_PASSWORD."
-                    </span>
-                </div>
-            </Show>
 
-            <h3 class="subsection-title">"Webhook"</h3>
-            <label class="toggle-switch">
-                <input
-                    type="checkbox"
-                    class="toggle-switch-input"
-                    prop:checked=move || form.webhook_enabled.get()
-                    on:change=move |ev| form.webhook_enabled.set(form_helpers::checkbox_checked(&ev))
-                />
-                <span class="toggle-switch-track" aria-hidden="true"></span>
-                <span class="toggle-switch-label">"Enable webhook notifications"</span>
-            </label>
-            <Show when=move || form.webhook_enabled.get()>
-                <div class="form-row">
-                    <label class="form-label">"Endpoint URL"</label>
-                    <input
-                        type="url"
-                        class="form-input"
-                        placeholder="https://hooks.slack.com/services/..."
-                        prop:value=move || form.webhook_url.get()
-                        on:input=move |ev| form.webhook_url.set(form_helpers::input_value(&ev))
-                    />
+                <div class="notification-channel">
+                    <h3>"Webhook"</h3>
+                    <label class="toggle-switch">
+                        <input
+                            type="checkbox"
+                            class="toggle-switch-input"
+                            prop:checked=move || form.webhook_enabled.get()
+                            on:change=move |ev| form.webhook_enabled.set(form_helpers::checkbox_checked(&ev))
+                        />
+                        <span class="toggle-switch-label">"Enable webhook notifications"</span>
+                    </label>
+                    <Show when=move || form.webhook_enabled.get()>
+                        <div class="form-row">
+                            <label class="form-label" for="webhook-url">"Endpoint URL"</label>
+                            <input
+                                id="webhook-url"
+                                type="url"
+                                class="form-input is-machine"
+                                placeholder="https://hooks.slack.com/services/..."
+                                prop:value=move || form.webhook_url.get()
+                                on:input=move |ev| form.webhook_url.set(form_helpers::input_value(&ev))
+                            />
+                        </div>
+                        <div class="form-row">
+                            <label class="form-label" for="webhook-format">"Destination"</label>
+                            <select
+                                id="webhook-format"
+                                class="form-select"
+                                prop:value=move || form.webhook_format.get()
+                                on:change=move |ev| form.webhook_format.set(form_helpers::select_value(&ev))
+                            >
+                                <option value="generic">"Custom JSON"</option>
+                                <option value="slack">"Slack"</option>
+                                <option value="discord">"Discord"</option>
+                            </select>
+                            <span class="form-hint">
+                                {move || webhook_url_hint(&form.webhook_format.get())}
+                            </span>
+                        </div>
+                    </Show>
                 </div>
-                <div class="form-row">
-                    <label class="form-label">"Destination"</label>
-                    <select
-                        class="form-select"
-                        prop:value=move || form.webhook_format.get()
-                        on:change=move |ev| form.webhook_format.set(form_helpers::select_value(&ev))
-                    >
-                        <option value="generic">"Custom JSON"</option>
-                        <option value="slack">"Slack"</option>
-                        <option value="discord">"Discord"</option>
-                    </select>
-                    <span class="form-hint">
-                        {move || webhook_url_hint(&form.webhook_format.get())}
-                    </span>
-                </div>
-            </Show>
+            </div>
 
             <div class="notification-actions">
                 <button

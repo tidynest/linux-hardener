@@ -174,7 +174,7 @@ pub fn ConfigFileCard() -> impl IntoView {
             view! {
                 <p class="config-apply-note">
                     "Scans and previews will use this file. Apply and deep scan will not: \
-                     they hand the config to root, and only accept one from \
+                     They hand the config to root, and only accept one from \
                      /etc/linux-hardener/ or ~/.config/linux-hardener/."
                 </p>
             }

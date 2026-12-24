@@ -135,7 +135,7 @@ Linux Hardener is a modular security hardening tool for Linux systems, providing
 | `hardener-distro` | Distribution detection | `Distribution`, `DistroFamily` |
 | `hardener-scheduler` | Scheduled scanning daemon | `SchedulerConfig`, `Daemon`, `ScanHistoryManager`, `JsonStore`, `NotificationDispatcher`, `ScanRunner`, `ScanSummary`, `TriggerType`, `SystemdGenerator`, `cron_to_calendar` |
 | `hardener-cli` | Command-line interface | Binary entry point |
-| `hardener-ui` | Leptos WASM frontend | 7-page architecture (Dashboard, Analysis, Hardening, Hosts, Fleet Apply, Scheduler, Settings) behind a grouped left sidebar; 7-theme system (default "Midnight Teal", plus Fortress, Sentinel, Command, Guardian, Daywatch, High Contrast) driven by a shared `AppState.theme` signal and `<html data-theme>` (depends only on hardener-types) |
+| `hardener-ui` | Leptos WASM frontend | 7-page architecture (Dashboard, Analysis, Hardening, Hosts, Fleet Apply, Scheduler, Settings) behind a masthead; 7-theme system (default "Tempered", plus Cyanotype, Olive Drab, Greenbar, Verdigris, Zinc, High Contrast) driven by a shared `AppState.theme` signal and `<html data-theme>` (depends only on hardener-types) |
 | `src-tauri` | Desktop app backend | Tauri commands |
 
 ### Tauri 2.x Integration Notes
@@ -250,25 +250,28 @@ The path helpers `get_user_db_path` and `get_system_db_path` are in
 
 **Responsive CSS Design:**
 
-The UI uses a desktop-first responsive approach with CSS custom properties. The
-base rules are the wide-window layout and each query narrows it further: every
-media query in `styles.css` is `max-width`, and there is not one `min-width`
-query in the stylesheet.
+The UI is laid out for the desktop window first, at 1200x800, and narrows from
+there. Each section of `styles.css` carries its own breakpoints, because the
+screens run out of room at different widths.
 
-| Breakpoint | Target | Layout Behaviour |
-|------------|--------|------------------|
-| > 1024px | Desktop | Base rules: `.configure-layout` is a 2-column grid (`minmax(0, 1fr) minmax(220px, 300px)`) with a sticky `.configure-aside` |
-| <= 1024px | Small desktop, large tablet | `.configure-layout` collapses to a single flex column and `.configure-aside` unsticks; `.security-score` padding compacts |
-| <= 768px | Tablet | `--content-padding: 16px`; `.analysis-header` and `.tab-bar` stack vertically and `.tab-button` left-aligns |
-| <= 480px | Mobile | `--content-padding: 12px` and a smaller `.btn-large` |
+| Breakpoint | Layout behaviour |
+|------------|------------------|
+| >= 1600px | Two compliance reports side by side |
+| <= 1190px | A host's framework scores move from columns into its row |
+| <= 1080px | The pages in the masthead move to a row of their own |
+| <= 1000px, 900px | The Configure summary, the Fleet Apply ticket and the Scheduler block titles leave their column |
+| <= 860px, 820px, 720px, 680px, 560px | Finding rows, ledgers, area plates and result heads stack |
 
-Navigation itself is a grouped left sidebar (`aside.sidebar`, `components/sidebar.rs`; groups Local and Fleet plus a pinned Settings area), not the old top nav bar. Independent of the CSS breakpoints above, the sidebar auto-collapses to an icon rail below a 900px viewport width via a JS resize listener, unless the user has an explicit collapse preference stored, which wins in both directions.
+Navigation is one row across the top (`header.masthead`,
+`components/masthead.rs`): The pages for this machine, the pages for the fleet,
+then the theme select and Settings at the right end.
 
-Key CSS defensive measures:
-- `#app`: `width: 100%; max-width: 100%` so the shell never exceeds the viewport
-- `.sidebar-link-label`: `overflow: hidden` with `text-overflow: ellipsis` for long labels
-- `min-width: 0` on flex children (`.app-content`, `.header-content`) prevents overflow
-- `minmax(0, 1fr)` in the `.configure-layout` grid template prevents content blowout
+Rules that keep the layout inside the window:
+- `min-width: 0` on flex and grid children that hold text
+- `minmax(0, 1fr)` for grid columns that hold content
+- `overflow-wrap: anywhere` on paths, host names and error text
+- Dynamic widths through Leptos' `style:width`, because the Tauri CSP refuses a
+  `style` attribute written as a string
 
 **Accessibility Features (WCAG 2.1 AA):**
 - Skip link as first focusable element (`<a class="skip-link">Skip to main content</a>`)
@@ -278,7 +281,7 @@ Key CSS defensive measures:
 - Utility class `.sr-only` for screen-reader-only text
 - Visible focus states via `:focus-visible` with accent colour ring
 - Touch targets given `min-height: 44px` via `@media (pointer: coarse)`, on
-  `.btn`, `.tab-button` and `.sidebar-link`
+  `.btn`, `.tab-button` and `.nav-link`
 
 ---
 

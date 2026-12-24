@@ -5,7 +5,7 @@
 // The redesign renamed the heading, replaced the numeric score panel with a
 // score bar exposed as a status region reading "<score>/100" beside a band
 // label, and dropped the two quick-action buttons: the only in-page link is the
-// activity entry's "View", and Hardening is reached from the sidebar.
+// activity entry's "View", and Hardening is reached from the masthead.
 
 const { test, expect } = require('@playwright/test');
 const { loadApp, runScan } = require('./helpers');
@@ -72,12 +72,12 @@ test.describe('Dashboard', () => {
     await expect(page).toHaveURL(/\/analysis/);
   });
 
-  // T-DASH-06: Hardening is reachable from the sidebar
+  // T-DASH-06: Hardening is reachable from the masthead
   //
   // Was a "Configure Hardening" quick-action button, which the redesign
-  // dropped: the grouped sidebar is how the sections are reached. The journey
+  // dropped: the masthead is how the sections are reached. The journey
   // being covered is the same one, by the route an operator now takes.
-  test('T-DASH-06: sidebar navigates to Hardening', async ({ page }) => {
+  test('T-DASH-06: masthead navigates to Hardening', async ({ page }) => {
     await page
       .getByRole('navigation', { name: 'Main navigation' })
       .getByRole('link', { name: 'Hardening' })
@@ -172,7 +172,6 @@ test.describe('Dashboard', () => {
     // The list lives in a collapsed disclosure, so nothing inside it is visible
     // until the summary is clicked. Asserting on closed content would read the
     // text straight out of the DOM and call a hidden pill rendered.
-    await page.locator('.compliance-disclosure > summary').click();
 
     // `has:` takes a page-rooted locator. Built from the scoped row instead it
     // matches nothing, and every assertion downstream passes vacuously.

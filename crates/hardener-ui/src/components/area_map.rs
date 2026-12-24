@@ -119,12 +119,14 @@ fn band_for(counts: LiveCounts) -> ScoreBand {
     }
 }
 
-/// Modifier class for a tile. Six states, not three: the three unmeasured
-/// states must not share a colour with any measured one.
+/// Modifier class for a tile. The three unmeasured states must not share a
+/// colour with any measured one, and high must not share one with medium: the
+/// band joins the two, but the tile names the severity in words beside it.
 pub fn area_tile_class(tile: &AreaTile) -> &'static str {
     match (tile.status, tile.band) {
         (AreaStatus::Scanned, Some(ScoreBand::Critical)) => "area-critical",
-        (AreaStatus::Scanned, Some(ScoreBand::Warning)) => "area-warning",
+        (AreaStatus::Scanned, Some(ScoreBand::Warning)) if tile.counts.high > 0 => "area-high",
+        (AreaStatus::Scanned, Some(ScoreBand::Warning)) => "area-medium",
         (AreaStatus::Scanned, _) => "area-good",
         (AreaStatus::NotScanned, _) => "area-unscanned",
         (AreaStatus::DisabledByConfig, _) => "area-disabled",
@@ -160,15 +162,6 @@ pub fn area_status_text(tile: &AreaTile) -> String {
     }
 }
 
-/// Class for one digit of the tile's count row. A zero is still rendered,
-/// so the four columns line up across tiles, but it is painted muted so a
-/// row of zeros reads as quiet rather than as four alarms that happen to
-/// say nothing.
-fn count_class(kind: &str, n: usize) -> String {
-    let zero = if n == 0 { " area-count-zero" } else { "" };
-    format!("area-count area-count-{kind}{zero}")
-}
-
 /// Findings go to Analysis, where they are listed; everything else goes to
 /// Hardening, where an unscanned or clean area is acted on.
 pub fn area_href(tile: &AreaTile) -> &'static str {
@@ -179,42 +172,42 @@ pub fn area_href(tile: &AreaTile) -> &'static str {
     }
 }
 
-/// Nine tiles, one per area, each a link to where the area is
-/// acted on. Rebuilt from `area_tiles` whenever `scan_results` changes.
+/// The nine areas as a row of plates, each painted by what the scan found
+/// there: the colour, the number of live findings, and the same in words. An
+/// area nobody measured is hatched, never coloured.
 #[component]
 pub fn AreaMap() -> impl IntoView {
     let app_state = expect_context::<AppState>();
     let tiles = move || area_tiles(&app_state.scan_results.get());
 
     view! {
-        <section class="area-map" aria-labelledby="area-map-title">
-            <h2 id="area-map-title" class="area-map-title">"Hardening areas"</h2>
+        <section
+            class="area-map"
+            class:is-scanning=move || app_state.scan_in_progress()
+            aria-labelledby="area-map-title"
+        >
+            <h2 id="area-map-title" class="sr-only">"Hardening areas"</h2>
             <ul class="area-grid">
                 {move || tiles().into_iter().map(|tile| {
-                    let cls = format!("area-tile {}", area_tile_class(&tile));
+                    let excepted = tile.counts.excepted;
+                    let class = format!("area-tile {}", area_tile_class(&tile));
                     let href = area_href(&tile);
                     let status = area_status_text(&tile);
-                    let c = tile.counts;
-                    // Option<View> renders nothing for None: cheaper than a
-                    // Show, and nothing here needs to be Copy.
-                    let counts = (tile.status == AreaStatus::Scanned).then(|| view! {
-                        <span class="area-counts" aria-hidden="true">
-                            <span class=count_class("critical", c.critical)>{c.critical.to_string()}</span>
-                            <span class=count_class("high", c.high)>{c.high.to_string()}</span>
-                            <span class=count_class("medium", c.medium)>{c.medium.to_string()}</span>
-                            <span class=count_class("low", c.low)>{c.low.to_string()}</span>
-                        </span>
-                    });
-                    let excepted = (c.excepted > 0).then(|| view! {
-                        <span class="area-excepted">{format!("{} excepted", c.excepted)}</span>
-                    });
+                    let figure = (tile.status == AreaStatus::Scanned)
+                        .then(|| tile.counts.live_total());
                     view! {
-                        <li class=cls data-area=tile.id>
+                        <li class=class data-area=tile.id>
                             <A href=href attr:class="area-tile-link">
                                 <span class="area-name">{tile.name}</span>
-                                <span class="area-status">{status}</span>
-                                {counts}
-                                {excepted}
+                                {figure.map(|n| view! {
+                                    <span class="area-figure" aria-hidden="true">{n}</span>
+                                })}
+                                <span class="area-status">
+                                    {status}
+                                    {(excepted > 0).then(|| view! {
+                                        <span class="area-excepted">{format!("{excepted} excepted")}</span>
+                                    })}
+                                </span>
                             </A>
                         </li>
                     }
@@ -345,6 +338,19 @@ mod tests {
         assert_eq!(band(vec![live(Severity::Medium)]), Some(ScoreBand::Warning));
         assert_eq!(band(vec![live(Severity::Low)]), Some(ScoreBand::Good));
         assert_eq!(band(vec![]), Some(ScoreBand::Good));
+    }
+
+    /// Both sit in the warning band, and each keeps the colour of its word.
+    #[test]
+    fn high_and_medium_are_painted_apart() {
+        let class = |sev| {
+            area_tile_class(tile(
+                &area_tiles(&[result("kernel", true, None, vec![live(sev)])]),
+                "kernel",
+            ))
+        };
+        assert_eq!(class(Severity::High), "area-high");
+        assert_eq!(class(Severity::Medium), "area-medium");
     }
 
     /// An unassessed area shows no findings and must not look like a clean

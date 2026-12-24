@@ -1,18 +1,19 @@
 //! Compliance tab content for the Analysis page.
 //!
 //! A framework chip picker over the ten supported frameworks, then one report
-//! section per generated framework the chips select: A score-band bar, a row of
-//! status counts that filter the controls, and hairline control rows. The tab
-//! opens with every framework that has a report selected. The chips
-//! also stage what Generate and Export ask for. A bottom-right Export/Generate footer stays
-//! visible so a report can be generated from the empty state. Presentation-only
-//! over the frozen report bindings.
+//! section per generated framework the chips select: The score on a plate in its
+//! band colour, a bar of the four status counts, the counts themselves as
+//! filters, and the control rows. The tab opens with every framework that has a
+//! report selected. The chips also stage what Generate and Export ask for, so
+//! those two sit beside them, and stay there when no report exists yet.
+//! Presentation-only over the frozen report bindings.
 
 use crate::state::AppState;
 use crate::tauri_bindings::{invoke_export_report, invoke_generate_report};
 use crate::types::{ComplianceFramework, ComplianceReport, ControlStatus};
-use crate::utils::control_status_class;
-use crate::utils::{score_band, score_band_class};
+use crate::utils::{
+    control_status_class, control_status_word, score_band, score_band_class, score_band_label,
+};
 use leptos::prelude::*;
 
 /// Whether the chip picker's selected ids include `framework`.
@@ -46,8 +47,8 @@ fn pressed_filter(
     (current != Some(&pressed)).then_some(pressed)
 }
 
-/// Compliance tab: framework chip picker, per-framework reports, and a
-/// persistent Export/Generate footer.
+/// Compliance tab: framework chip picker, its Export and Generate controls,
+/// and the per-framework reports.
 #[component]
 pub fn ComplianceTab() -> impl IntoView {
     let app_state = expect_context::<AppState>();
@@ -131,9 +132,42 @@ pub fn ComplianceTab() -> impl IntoView {
 
     view! {
         <div class="compliance-tab">
-            <p id="compliance-frameworks-label" class="compliance-frameworks-label">
-                "Frameworks to include"
-            </p>
+            <div class="analysis-toolbar">
+                <p id="compliance-frameworks-label" class="analysis-lead">
+                    "Frameworks to include"
+                </p>
+                <div class="compliance-actions">
+                    <select
+                        class="format-select"
+                        aria-label="Export format"
+                        on:change=move |ev| export_format.set(event_target_value(&ev))
+                    >
+                        <option value="text" selected=true>"Text"</option>
+                        <option value="json">"JSON"</option>
+                        <option value="csv">"CSV"</option>
+                        <option value="html">"HTML"</option>
+                        <option value="pdf">"PDF"</option>
+                    </select>
+                    <button
+                        class="btn btn-secondary"
+                        on:click=on_export
+                        disabled=move || selected.get().is_empty() || is_exporting.get()
+                    >
+                        {move || if is_exporting.get() { "Exporting..." } else { "Export" }}
+                    </button>
+                    <button
+                        class="btn btn-primary"
+                        on:click=on_generate
+                        disabled=move || selected.get().is_empty() || app_state.is_generating_report.get()
+                    >
+                        {move || if app_state.is_generating_report.get() { "Generating..." } else { "Generate Report" }}
+                    </button>
+                </div>
+            </div>
+            {move || status_message.get().map(|(msg, ok)| {
+                let cls = if ok { "status-success" } else { "status-error" };
+                view! { <p class=format!("status-message {cls}")>{msg}</p> }
+            })}
             <div
                 class="compliance-frameworks"
                 role="group"
@@ -184,46 +218,17 @@ pub fn ComplianceTab() -> impl IntoView {
                     // Keyed, so a chip press leaves the filter of every report
                     // that stays on screen alone. The timestamp is in the key
                     // because a regenerated report must replace the old one.
-                    <For
-                        each=shown_reports
-                        key=|report| (report.report_framework, report.report_generated_at)
-                        let:report
-                    >
-                        <ReportSection report=report />
-                    </For>
+                    <div class="compliance-reports">
+                        <For
+                            each=shown_reports
+                            key=|report| (report.report_framework, report.report_generated_at)
+                            let:report
+                        >
+                            <ReportSection report=report />
+                        </For>
+                    </div>
                 </Show>
             </Show>
-
-            <div class="compliance-actions">
-                {move || status_message.get().map(|(msg, ok)| {
-                    let cls = if ok { "status-success" } else { "status-error" };
-                    view! { <span class=format!("status-message {cls}")>{msg}</span> }
-                })}
-                <select
-                    class="format-select"
-                    on:change=move |ev| export_format.set(event_target_value(&ev))
-                >
-                    <option value="text" selected=true>"Text"</option>
-                    <option value="json">"JSON"</option>
-                    <option value="csv">"CSV"</option>
-                    <option value="html">"HTML"</option>
-                    <option value="pdf">"PDF"</option>
-                </select>
-                <button
-                    class="btn btn-secondary"
-                    on:click=on_export
-                    disabled=move || selected.get().is_empty() || is_exporting.get()
-                >
-                    {move || if is_exporting.get() { "Exporting..." } else { "Export" }}
-                </button>
-                <button
-                    class="btn btn-primary"
-                    on:click=on_generate
-                    disabled=move || selected.get().is_empty() || app_state.is_generating_report.get()
-                >
-                    {move || if app_state.is_generating_report.get() { "Generating..." } else { "Generate Report" }}
-                </button>
-            </div>
         </div>
     }
 }
@@ -238,7 +243,8 @@ fn ReportSection(report: ComplianceReport) -> impl IntoView {
     let summary = report.report_summary;
     let controls = report.report_controls;
     let score = summary.summary_score_percentage;
-    let band_cls = score_band_class(score_band(score.round() as i32));
+    let band = score_band(score.round() as i32);
+    let band_cls = score_band_class(band);
     let total = summary.summary_total_controls;
     let counts = [
         (ControlStatus::Pass, summary.summary_passing, "Pass"),
@@ -255,75 +261,90 @@ fn ReportSection(report: ComplianceReport) -> impl IntoView {
         ),
     ];
     let status_filter = RwSignal::new(None::<ControlStatus>);
+    // A bar of the four counts, each as its share of them all.
+    let counted = counts.iter().map(|(_, count, _)| *count).sum::<usize>();
+    let shares = counts
+        .iter()
+        .filter(|(_, count, _)| *count > 0)
+        .map(|(status, count, _)| {
+            let share = *count as f64 * 100.0 / counted as f64;
+            view! {
+                <span class=control_status_class(status) style:width=format!("{share}%")></span>
+            }
+        })
+        .collect::<Vec<_>>();
 
     view! {
         <section class=format!("compliance-report {band_cls}")>
-            <div class="compliance-report-head">
-                <h3 class="compliance-report-name">{name}</h3>
-                <span class="compliance-report-assessed">
-                    {format!("{total} controls assessed")}
-                </span>
+            <div class="compliance-report-plate">
+                <div class="compliance-report-label">
+                    <h3 class="compliance-report-name">{name}</h3>
+                    <div class="compliance-report-score">
+                        {format!("{:.0}", score)}
+                        <span class="compliance-report-max">"/100"</span>
+                    </div>
+                    <p class="compliance-report-band">{score_band_label(band)}</p>
+                    <p>{format!("{total} controls assessed")}</p>
+                </div>
             </div>
-            <div class="compliance-report-score">
-                {format!("{:.0}", score)}
-                <span class="compliance-report-max">"/100"</span>
-            </div>
-            <div class="score-bar">
+            <div class="compliance-report-body">
+                // The buttons below say the same in words, so the bar is drawn
+                // for the eye alone.
+                <div class="compliance-shares" aria-hidden="true">
+                    {shares}
+                </div>
                 <div
-                    class="score-bar-fill"
-                    style=format!("width: {}%", score.clamp(0.0, 100.0))
-                ></div>
-            </div>
-            <div
-                class="compliance-counts"
-                role="group"
-                aria-label=format!("Filter {name} controls by status")
-            >
-                {counts.into_iter().map(|(status, count, label)| {
-                    let num_cls = format!("count-num {}", control_status_class(&status));
-                    let has_none = count == 0;
-                    let pressed_status = status.clone();
-                    let is_pressed = Signal::derive(move || {
-                        status_filter.get().as_ref() == Some(&pressed_status)
-                    });
-                    view! {
-                        <button
-                            type="button"
-                            class="framework-chip compliance-count"
-                            class:selected=move || is_pressed.get()
-                            aria-pressed=move || is_pressed.get().to_string()
-                            disabled=has_none
-                            on:click=move |_| status_filter.update(|filter| {
-                                *filter = pressed_filter(filter.as_ref(), status.clone());
+                    class="compliance-counts"
+                    role="group"
+                    aria-label=format!("Filter {name} controls by status")
+                >
+                    {counts.into_iter().map(|(status, count, label)| {
+                        let key_cls = format!("compliance-key {}", control_status_class(&status));
+                        let has_none = count == 0;
+                        let pressed_status = status.clone();
+                        let is_pressed = Signal::derive(move || {
+                            status_filter.get().as_ref() == Some(&pressed_status)
+                        });
+                        view! {
+                            <button
+                                type="button"
+                                class="compliance-count"
+                                class:selected=move || is_pressed.get()
+                                aria-pressed=move || is_pressed.get().to_string()
+                                disabled=has_none
+                                on:click=move |_| status_filter.update(|filter| {
+                                    *filter = pressed_filter(filter.as_ref(), status.clone());
+                                })
+                            >
+                                <span class=key_cls></span>
+                                <span class="count-num">{count}</span>
+                                <span class="count-label">{format!(" {label}")}</span>
+                            </button>
+                        }
+                    }).collect::<Vec<_>>()}
+                </div>
+                <ul class="compliance-controls-list">
+                    {move || {
+                        let filter = status_filter.get();
+                        controls
+                            .iter()
+                            .filter(|c| control_is_shown(filter.as_ref(), &c.control_status))
+                            .map(|c| {
+                                let sc = control_status_class(&c.control_status);
+                                view! {
+                                    <li class="control-row">
+                                        <span class="control-id">{c.control_id.clone()}</span>
+                                        <span class="control-title">{c.control_title.clone()}</span>
+                                        <span class=format!("control-status {sc}")>
+                                            {control_status_word(&c.control_status)}
+                                        </span>
+                                    </li>
+                                }
                             })
-                        >
-                            <span class=num_cls>{count}</span>
-                            {format!(" {label}")}
-                        </button>
-                    }
-                }).collect::<Vec<_>>()}
+                            .collect::<Vec<_>>()
+                    }}
+                </ul>
             </div>
-            <ul class="compliance-controls-list">
-                {move || {
-                    let filter = status_filter.get();
-                    controls
-                        .iter()
-                        .filter(|c| control_is_shown(filter.as_ref(), &c.control_status))
-                        .map(|c| {
-                            let sc = control_status_class(&c.control_status);
-                            view! {
-                                <li class="control-row">
-                                    <span class="control-id">{c.control_id.clone()}</span>
-                                    <span class="control-title">{c.control_title.clone()}</span>
-                                    <span class=format!("control-status {sc}")>
-                                        {c.control_status.to_string()}
-                                    </span>
-                                </li>
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                }}
-            </ul>
         </section>
     }
 }

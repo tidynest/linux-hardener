@@ -356,7 +356,7 @@ Three readings repeat, and are stated once here rather than 40 times below:
 | `crates/hardener-ui/src/lib.rs` | 0.00% | 113 / 113 | [host-target view] The `App` root, which holds the sole apply-and-persist theme `Effect`. |
 | `crates/hardener-ui/src/components/scan_history_tab.rs` | 0.00% | 111 / 111 | [host-target view] |
 | `crates/hardener-ui/src/components/host_row.rs` | 0.00% | 109 / 109 | [host-target view] |
-| `crates/hardener-ui/src/components/sidebar.rs` | 0.00% | 108 / 108 | [host-target view] |
+| `crates/hardener-ui/src/components/sidebar.rs` | 0.00% | 108 / 108 | [host-target view] Renamed to `masthead.rs` on 2026-12-24 with the redesign, after this run. |
 | `crates/hardener-ui/src/utils/mock_data.rs` | 0.00% | 103 / 103 | **Deleted 2026-08-11.** Was declared dead in `utils/mod.rs` and is gone, with the `mod` line. The row is kept so the figures above still reconcile against the run they came from. |
 | `crates/hardener-distro/src/package/apt.rs` | 0.00% | 102 / 102 | **[deleted #127]** No caller anywhere. Went with the rest of `package/`. |
 | `crates/hardener-ui/src/components/schedule_section.rs` | 0.00% | 95 / 95 | [host-target view] |

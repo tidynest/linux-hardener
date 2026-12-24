@@ -400,8 +400,8 @@ same as an unreachable host, because the next person to connect cannot.
 
 ## Desktop Hosts Screen
 
-The desktop application's **Hosts** screen (under the Fleet group in the left
-sidebar, routed at `/fleet`) lets you scan multiple saved inventory hosts (and
+The desktop application's **Hosts** screen (in the row across the top,
+routed at `/fleet`) lets you scan multiple saved inventory hosts (and
 ad-hoc `user@host[:port]` targets) from the GUI without using the CLI. It
 merged the former single-host Remote view with multi-host fleet scanning into
 one screen; the old `/remote` route now just redirects here.

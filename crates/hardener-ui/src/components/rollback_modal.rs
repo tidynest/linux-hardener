@@ -10,7 +10,9 @@
 use crate::components::{IconCheck, IconX, Modal};
 use crate::state::AppState;
 use crate::tauri_bindings::{invoke_get_checkpoint_detail, invoke_rollback};
-use crate::types::{CheckpointDetail, CheckpointInfo, DivergenceState, RollbackResult};
+use crate::types::{
+    CheckpointDetail, CheckpointInfo, DivergenceState, RollbackDivergence, RollbackResult,
+};
 use crate::utils::{
     is_auth_cancelled, restore_action_label, restore_kind, rollback_preview_wording,
     rollback_summary_sentence,
@@ -143,7 +145,7 @@ pub fn RollbackModal(
                     match stage.get() {
                         Stage::Confirm => confirm_view(cp, detail, on_confirm, close).into_any(),
                         Stage::Restoring => view! {
-                            <div class="rollback-restoring">
+                            <div class="rollback-restoring rollback-plate">
                                 <h3 id="rollback-modal-title">"Restoring..."</h3>
                                 <p class="rollback-progress">
                                     "Applying the checkpoint. Do not close this window."
@@ -169,7 +171,7 @@ fn confirm_view(
     let created = cp.checkpoint_created.clone();
     let user = cp.checkpoint_user.clone();
     view! {
-        <h3 id="rollback-modal-title">{format!("Roll back to '{name}'?")}</h3>
+        <h3 id="rollback-modal-title" class="modal-title">{format!("Roll back to '{name}'?")}</h3>
         <p class="rollback-sub">{format!("Captured {created} by {user}.")}</p>
         {move || {
             let preview = detail.get();
@@ -222,21 +224,22 @@ fn result_view(result: RollbackResult, close: impl Fn(bool) + 'static + Copy) ->
     // configuration is not a success the desktop should celebrate: the CLI
     // already exits 1 for exactly this case (`reloads_ok()`), and the two
     // surfaces must agree on what "restored" means.
-    let success = result.rollback_success && result.reloads_ok();
+    let reloads_ok = result.reloads_ok();
+    let success = result.rollback_success && reloads_ok;
     let summary = rollback_summary_sentence(&result);
-    let files = result.rollback_files.clone();
-    let reloads = result.rollback_reloads.clone();
+    // A failed file goes first: a checkpoint can hold dozens, and the one that
+    // was not put back is the reason the operator reads the list at all. The
+    // sort is stable, so the rest keep the order they arrived in.
+    let mut files = result.rollback_files;
+    files.sort_by_key(|f| f.restore_success);
+    let reloads = result.rollback_reloads;
     // Ranking is the same argument the CLI's `divergence_lines` makes (#152):
     // a routine row printed beside a surprising one teaches the operator to
     // skip the block that carries both. Unexpected rows keep "Still
     // diverged:"; expected ones move under their own heading with the reason
-    // the plugin gave, muted by opacity in styles.css and, for an
-    // `Unverifiable` row, by the same colour rule the unexpected branch below
-    // applies, rather than hidden, because clipping or dropping a row here is
-    // the defect #143 fixed. `result` is owned by this function, so the
-    // divergence rows move out of it directly rather than through an
-    // intermediate clone that `.iter().cloned()` would then clone a second
-    // time, element by element.
+    // the plugin gave, on the dialog's own ground and without a coloured
+    // label, rather than hidden, because clipping or dropping a row here is
+    // the defect #143 fixed.
     let (expected, mut unexpected): (Vec<_>, Vec<_>) = result
         .rollback_divergences
         .into_iter()
@@ -248,130 +251,134 @@ fn result_view(result: RollbackResult, close: impl Fn(bool) + 'static + Copy) ->
     // and no row changes classification. `sort_by_key` is stable, so rows
     // that share a state keep the order they arrived in.
     unexpected.sort_by_key(|d| d.divergence_state != DivergenceState::Diverged);
+    let file_rows = view! {
+        <ul class="rollback-file-list">
+            {files.into_iter().map(|f| {
+                // The action is what the restore attempted, so a failed row
+                // that printed it would read "Restored" beside its own error.
+                let label = if f.restore_success {
+                    restore_action_label(f.restore_action)
+                } else {
+                    "Failed"
+                };
+                outcome_row(f.restore_path, label.to_string(), f.restore_success, f.restore_error)
+            }).collect::<Vec<_>>()}
+        </ul>
+    }
+    .into_any();
+    let reload_rows = (!reloads.is_empty())
+        .then(|| {
+            view! {
+                <p class="rollback-body rollback-heading">"Configuration reload:"</p>
+                <ul class="rollback-file-list">
+                    {reloads.into_iter().map(|r| outcome_row(
+                        r.reload_plugin_id,
+                        r.reload_action,
+                        r.reload_success,
+                        r.reload_error,
+                    )).collect::<Vec<_>>()}
+                </ul>
+            }
+        })
+        .into_any();
+    // A failed reload is why the header says failed, so it is read before the
+    // files, all of which may have been put back. The files then need a heading
+    // of their own, or they read as part of the reload above them.
+    let (first, second) = if reloads_ok {
+        (file_rows, reload_rows)
+    } else {
+        let headed_files = view! {
+            <p class="rollback-body rollback-heading">"Files:"</p>
+            {file_rows}
+        };
+        (reload_rows, headed_files.into_any())
+    };
     view! {
-        <div class=move || if success { "rollback-outcome ok" } else { "rollback-outcome fail" }>
-            {if success {
-                view! { <IconCheck class="rollback-outcome-icon".to_string() /> }.into_any()
-            } else {
-                view! { <IconX class="rollback-outcome-icon".to_string() /> }.into_any()
-            }}
+        <div class=if success {
+            "rollback-plate rollback-outcome ok"
+        } else {
+            "rollback-plate rollback-outcome fail"
+        }>
+            {outcome_icon(success, "rollback-outcome-icon")}
             <h3 id="rollback-modal-title">
                 {if success { "Restored" } else { "Rollback failed" }}
             </h3>
+            <p class="rollback-summary">{summary}</p>
         </div>
-        <p class="rollback-summary">{summary}</p>
-        <ul class="rollback-file-list">
-            {files.iter().map(|f| {
-                let path = f.restore_path.clone();
-                let label = restore_action_label(f.restore_action);
-                let ok = f.restore_success;
-                let err = f.restore_error.clone();
-                view! {
-                    <li class=if ok { "restore-ok" } else { "restore-fail" }>
-                        {if ok {
-                            view! { <IconCheck class="restore-icon".to_string() /> }.into_any()
-                        } else {
-                            view! { <IconX class="restore-icon".to_string() /> }.into_any()
-                        }}
-                        <code>{path}</code>
-                        <span class="restore-action">{label}</span>
-                        {err.map(|e| view! { <span class="restore-error">{e}</span> })}
-                    </li>
-                }
-            }).collect::<Vec<_>>()}
-        </ul>
-        {(!reloads.is_empty()).then(|| view! {
-            <p class="rollback-body">"Configuration reload:"</p>
-            <ul class="rollback-file-list">
-                {reloads.iter().map(|r| {
-                    let plugin = r.reload_plugin_id.clone();
-                    let action = r.reload_action.clone();
-                    let ok = r.reload_success;
-                    let err = r.reload_error.clone();
-                    view! {
-                        <li class=if ok { "restore-ok" } else { "restore-fail" }>
-                            {if ok {
-                                view! { <IconCheck class="restore-icon".to_string() /> }.into_any()
-                            } else {
-                                view! { <IconX class="restore-icon".to_string() /> }.into_any()
-                            }}
-                            <code>{plugin}</code>
-                            <span class="restore-action">{action}</span>
-                            {err.map(|e| view! { <span class="restore-error">{e}</span> })}
-                        </li>
-                    }
-                }).collect::<Vec<_>>()}
-            </ul>
-        })}
+        {first}
+        {second}
+        // The divergence lists carry their own class beside the shared one, and
+        // neither is ever given a height: the dialog does the scrolling. A capped
+        // list once cut the second sentence mid-word (#143).
         {(!unexpected.is_empty()).then(|| view! {
-            <p class="rollback-body">"Still diverged:"</p>
-            // Its own class beside the shared one. The shared list caps itself
-            // at 14rem, which was sized for a column of filenames; two
-            // divergence sentences exceed it and the first render cut the
-            // second one mid-word (#143).
+            <p class="rollback-body rollback-heading">"Still diverged:"</p>
             <ul class="rollback-file-list rollback-divergence-list">
-                {unexpected.iter().map(|d| {
-                    let subject = d.divergence_subject.clone();
-                    let detail = d.divergence_detail.clone();
-                    let checked = d.divergence_state == DivergenceState::Diverged;
-                    // Two lines, not one flex row (#143). The restore rows
-                    // above carry a path and a few words of error; these carry
-                    // a sentence of 200 to 400 characters, and the shared row
-                    // was built for the first shape. `restore-warn` stays, so
-                    // the warning colour rule keyed on it still reaches the
-                    // detail.
-                    // A measurement and a probe that could not answer are not
-                    // the same news, and the first render gave them the same
-                    // warning colour. The unchecked one is muted instead: it
-                    // accuses the host of nothing.
-                    view! {
-                        <li class=if checked {
-                            "restore-warn rollback-divergence"
-                        } else {
-                            "restore-warn rollback-divergence rollback-divergence-unchecked"
-                        }>
-                            <div class="divergence-head">
-                                <code>{subject}</code>
-                                <span class="restore-action">
-                                    {if checked { "diverged" } else { "could not check" }}
-                                </span>
-                            </div>
-                            <span class="restore-error divergence-detail">{detail}</span>
-                        </li>
-                    }
-                }).collect::<Vec<_>>()}
+                {unexpected.into_iter().map(divergence_row).collect::<Vec<_>>()}
             </ul>
         })}
         {(!expected.is_empty()).then(|| view! {
-            <p class="rollback-body rollback-expected-heading">"Expected, by design:"</p>
+            <p class="rollback-body rollback-heading">"Expected, by design:"</p>
             <ul class="rollback-file-list rollback-divergence-list">
-                {expected.iter().map(|d| {
-                    let subject = d.divergence_subject.clone();
-                    let detail = d.divergence_detail.clone();
-                    let reason = d.divergence_expected.clone().unwrap_or_default();
-                    let checked = d.divergence_state == DivergenceState::Diverged;
-                    view! {
-                        <li class=if checked {
-                            "restore-warn rollback-divergence rollback-divergence-expected"
-                        } else {
-                            "restore-warn rollback-divergence rollback-divergence-unchecked \
-                             rollback-divergence-expected"
-                        }>
-                            <div class="divergence-head">
-                                <code>{subject}</code>
-                                <span class="restore-action">
-                                    {if checked { "diverged" } else { "could not check" }}
-                                </span>
-                            </div>
-                            <span class="restore-error divergence-detail">{detail}</span>
-                            <span class="divergence-reason">{reason}</span>
-                        </li>
-                    }
-                }).collect::<Vec<_>>()}
+                {expected.into_iter().map(divergence_row).collect::<Vec<_>>()}
             </ul>
         })}
         <div class="modal-actions">
             <button class="btn btn-primary" on:click=move |_| close(true)>"Done"</button>
         </div>
+    }
+}
+
+/// The tick or cross that goes with an outcome colour.
+fn outcome_icon(ok: bool, class: &'static str) -> AnyView {
+    if ok {
+        view! { <IconCheck class=class /> }.into_any()
+    } else {
+        view! { <IconX class=class /> }.into_any()
+    }
+}
+
+/// One restored file or one configuration reload: glyph, subject, what was
+/// done, and the error when it failed.
+fn outcome_row(subject: String, action: String, ok: bool, error: Option<String>) -> impl IntoView {
+    view! {
+        <li class=if ok { "restore-ok" } else { "restore-fail" }>
+            {outcome_icon(ok, "restore-icon")}
+            <code>{subject}</code>
+            <span class="restore-action">{action}</span>
+            {error.map(|e| view! { <span class="restore-error">{e}</span> })}
+        </li>
+    }
+}
+
+/// One divergence: the subject and its state on one line, the plugin's
+/// sentence under it, and the reason when the plugin expected it.
+///
+/// Stacked rather than laid out like [`outcome_row`] (#143). Those rows carry a
+/// path and a few words of error; these carry a sentence of 200 to 400
+/// characters.
+///
+/// A measurement and a probe that could not answer are not the same news, and
+/// the first render gave them the same warning colour. The unchecked one is
+/// muted instead: it accuses the host of nothing.
+fn divergence_row(d: RollbackDivergence) -> impl IntoView {
+    let checked = d.divergence_state == DivergenceState::Diverged;
+    let expected = d.divergence_expected.is_some();
+    view! {
+        <li
+            class="rollback-divergence"
+            class:rollback-divergence-unchecked=!checked
+            class:rollback-divergence-expected=expected
+        >
+            <div class="divergence-head">
+                <code>{d.divergence_subject}</code>
+                <span class="restore-action">
+                    {if checked { "diverged" } else { "could not check" }}
+                </span>
+            </div>
+            <p class="restore-error divergence-detail">{d.divergence_detail}</p>
+            {d.divergence_expected.map(|reason| view! {
+                <p class="divergence-reason">{reason}</p>
+            })}
+        </li>
     }
 }

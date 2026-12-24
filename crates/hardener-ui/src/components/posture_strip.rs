@@ -12,7 +12,7 @@
 //! "Not scanned yet" and "Latest", which the fleet and hardening specs count
 //! as exact matches on their own routes.
 
-use crate::components::{calculate_all_scores, live_counts};
+use crate::components::{area_tile_class, area_tiles, calculate_all_scores, live_counts};
 use crate::state::AppState;
 use crate::utils::{score_band, score_band_class, score_band_label};
 use leptos::prelude::*;
@@ -40,8 +40,14 @@ pub fn PostureStrip() -> impl IntoView {
 
     view! {
         <section class="posture-strip" aria-label="Security posture" class:posture-busy=busy>
+            <span class="posture-plates" aria-hidden="true">
+                {move || area_tiles(&app_state.scan_results.get())
+                    .iter()
+                    .map(|tile| view! { <i class=area_tile_class(tile)></i> })
+                    .collect::<Vec<_>>()}
+            </span>
             <span class="posture-seg posture-score">
-                <span class="posture-key">"score"</span>
+                <span class="posture-key">"Score"</span>
                 <Show
                     when=has_score
                     fallback=|| view! { <span class="posture-value posture-empty">"none"</span> }
@@ -54,20 +60,20 @@ pub fn PostureStrip() -> impl IntoView {
             </span>
             <Show when=has_results>
                 <span class="posture-seg posture-count posture-count-critical">
-                    <span class="posture-key">"critical"</span>
+                    <span class="posture-key">"Critical"</span>
                     <span class=move || value_class(counts().critical)>
                         {move || counts().critical.to_string()}
                     </span>
                 </span>
                 <span class="posture-seg posture-count posture-count-high">
-                    <span class="posture-key">"high"</span>
+                    <span class="posture-key">"High"</span>
                     <span class=move || value_class(counts().high)>
                         {move || counts().high.to_string()}
                     </span>
                 </span>
             </Show>
             <span class="posture-seg posture-stamp">
-                <span class="posture-key">"last scan"</span>
+                <span class="posture-key">"Last scan"</span>
                 <span class="posture-value">
                     {move || app_state
                         .last_scan_completed_at

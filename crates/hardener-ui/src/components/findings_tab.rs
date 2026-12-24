@@ -1,10 +1,11 @@
 //! Findings tab content for the Analysis page.
 //!
-//! Renders findings as a severity-grouped hairline list with expand-in-place
-//! detail and a severity filter. A finding the configuration documents as an
-//! accepted deviation is not a violation, so it sits in its own group below the
-//! severity groups rather than inflating a severity count, and it is never
-//! hidden: the documented deviation is itself the evidence.
+//! Renders findings as severity groups, each hanging on a plate in its colour,
+//! with expand-in-place detail and a severity filter. A finding the configuration
+//! documents as an accepted deviation is not a violation, so it sits in its own
+//! group below the severity groups rather than inflating a severity count, and it
+//! is never hidden: The documented deviation is itself the evidence. What the
+//! scan did not measure closes the list on hatched plates.
 
 use super::icons::IconChevron;
 use super::{ExceptionDraft, ExceptionModal};
@@ -43,6 +44,11 @@ fn parse_severity(value: &str) -> Option<Severity> {
         "critical" => Some(Severity::Critical),
         _ => None,
     }
+}
+
+/// The verb for a count of plugins.
+fn was_or_were(count: usize) -> &'static str {
+    if count == 1 { "was" } else { "were" }
 }
 
 /// Findings tab content displaying the scanner results.
@@ -101,7 +107,8 @@ pub fn FindingsTab() -> impl IntoView {
     // Which finding is expanded in place (by finding_id). None = all collapsed.
     let expanded = RwSignal::new(Option::<String>::None);
 
-    // Folded honesty footer: privileged deep scan (mirrors the Dashboard hero).
+    // The offer beside the unverified checks: privileged deep scan (mirrors the
+    // Dashboard hero).
     let deep_running = app_state.deep_scan_running;
     let on_deep_scan = move |_| {
         deep_running.set(true);
@@ -126,7 +133,7 @@ pub fn FindingsTab() -> impl IntoView {
         });
     };
 
-    // Raw unchecked counts for the honesty footer (undeduplicated, honest),
+    // Raw unchecked counts for that line (undeduplicated, honest),
     // split by whether a privileged re-run would reach them.
     let tally = move || unchecked_tally(&app_state.scan_results.get());
 
@@ -162,37 +169,13 @@ pub fn FindingsTab() -> impl IntoView {
         // reporting a deliberately deselected plugin as one that went missing.
         unrun_plugins(&inventory.get(), &results, &[])
     };
+    let unrun_count = move || {
+        let unrun = unrun();
+        unrun.skipped_by_config.len() + unrun.unexplained.len()
+    };
 
     view! {
         <div class="findings-tab">
-
-            <Show when=move || !unrun().skipped_by_config.is_empty()>
-                <p class="findings-unchecked findings-not-run" role="status">
-                    {move || {
-                        let unrun = unrun();
-                        format!(
-                            "{} of the {} registered plugins were skipped by                                  configuration and not assessed: {}. A domain                                  nobody scanned shows no findings, which looks the                                  same as a clean one. Enable them in [global]                                  enabled_plugins, or remove them from                                  disabled_plugins, to scan them.",
-                            unrun.skipped_by_config.len(),
-                            inventory.get().len(),
-                            unrun.skipped_by_config.join(", "),
-                        )
-                    }}
-                </p>
-            </Show>
-            <Show when=move || !unrun().unexplained.is_empty()>
-                <p class="findings-unchecked findings-not-run" role="status">
-                    {move || {
-                        let unrun = unrun();
-                        format!(
-                            "{} of the {} registered plugins produced no result and                                  {} not assessed: {}. A domain nobody scanned shows no                                  findings, which looks the same as a clean one. The                                  scan states no reason, which is worth investigating:                                  a session recorded before skip markers, or a plugin                                  the registry could not provide, looks like this.",
-                            unrun.unexplained.len(),
-                            inventory.get().len(),
-                            if unrun.unexplained.len() == 1 { "was" } else { "were" },
-                            unrun.unexplained.join(", "),
-                        )
-                    }}
-                </p>
-            </Show>
             <Show
                 when=has_findings
                 fallback=|| view! {
@@ -204,8 +187,8 @@ pub fn FindingsTab() -> impl IntoView {
                     </div>
                 }
             >
-                <div class="findings-controls">
-                    <span class="findings-count">
+                <div class="analysis-toolbar">
+                    <p class="analysis-lead">
                         {move || if is_filtered() {
                             format!("{} of {} findings", filtered_count(), total_count())
                         } else {
@@ -216,16 +199,22 @@ pub fn FindingsTab() -> impl IntoView {
                                 if total == 1 { "" } else { "s" },
                             )
                         }}
-                    </span>
-                    <div class="findings-filters">
-                        <select id="severity-select" on:change=on_severity_change aria-label="Minimum severity">
-                            <option value="" selected=true>"Min severity: All"</option>
-                            <option value="low">"Low and above"</option>
-                            <option value="medium">"Medium and above"</option>
-                            <option value="high">"High and above"</option>
-                            <option value="critical">"Critical only"</option>
-                        </select>
-                    </div>
+                        {move || Some(unrun_count()).filter(|count| *count > 0).map(|count| view! {
+                            <span class="findings-count-gap">
+                                {format!(
+                                    "{count} area{} without a result",
+                                    if count == 1 { "" } else { "s" },
+                                )}
+                            </span>
+                        })}
+                    </p>
+                    <select id="severity-select" on:change=on_severity_change aria-label="Minimum severity">
+                        <option value="" selected=true>"Min severity: All"</option>
+                        <option value="low">"Low and above"</option>
+                        <option value="medium">"Medium and above"</option>
+                        <option value="high">"High and above"</option>
+                        <option value="critical">"Critical only"</option>
+                    </select>
                 </div>
 
                 <ol class="findings-groups">
@@ -251,32 +240,83 @@ pub fn FindingsTab() -> impl IntoView {
                     }}
                 </ol>
 
-
                 <Show when=move || tally().total != 0>
-                    <p class="findings-unchecked">
-                        {move || unchecked_honesty_line(tally())}
-                        <Show when=move || tally().privilege_would_help()>
-                            {VERIFY_WITH_SUDO_HINT}
-                            <button
-                                class="link-button"
-                                on:click=on_deep_scan
-                                disabled=move || app_state.scan_in_progress()
-                            >
-                                {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
-                            </button>
-                        </Show>
-                    </p>
+                    <div class="finding-group">
+                        <p class="finding-group-head finding-group-unmeasured">"Not verified"</p>
+                        <div class="findings-gap findings-gap-offer">
+                            <p>
+                                {move || unchecked_honesty_line(tally())}
+                                {move || tally().privilege_would_help().then_some(VERIFY_WITH_SUDO_HINT)}
+                            </p>
+                            <Show when=move || tally().privilege_would_help()>
+                                <button
+                                    class="btn btn-secondary"
+                                    on:click=on_deep_scan
+                                    disabled=move || app_state.scan_in_progress()
+                                >
+                                    {move || if deep_running.get() { "Scanning..." } else { VERIFY_WITH_SUDO }}
+                                </button>
+                            </Show>
+                        </div>
+                    </div>
                 </Show>
+            </Show>
+
+            // Below the findings, as the last groups of the same list of plates:
+            // Hatched where the severity groups are coloured, because nothing
+            // was measured. The heading above the findings counts them, so the
+            // gap is announced before the reader gets down here.
+            <Show when=move || !unrun().skipped_by_config.is_empty()>
+                <div class="finding-group findings-not-run" role="status">
+                    <p class="finding-group-head finding-group-unmeasured">"Not assessed"</p>
+                    <div class="findings-gap">
+                        <p class="findings-gap-names">{move || unrun().skipped_by_config.join(", ")}</p>
+                        <p>
+                            {move || {
+                                let skipped = unrun().skipped_by_config.len();
+                                format!(
+                                    "{skipped} of the {} registered plugins {} skipped by configuration. \
+                                     A domain nobody scanned shows no findings, which looks the same as a \
+                                     clean one. Enable them in [global] enabled_plugins, or remove them \
+                                     from disabled_plugins, to scan them.",
+                                    inventory.get().len(),
+                                    was_or_were(skipped),
+                                )
+                            }}
+                        </p>
+                    </div>
+                </div>
+            </Show>
+            <Show when=move || !unrun().unexplained.is_empty()>
+                <div class="finding-group findings-not-run" role="status">
+                    <p class="finding-group-head finding-group-unmeasured">"Not assessed"</p>
+                    <div class="findings-gap">
+                        <p class="findings-gap-names">{move || unrun().unexplained.join(", ")}</p>
+                        <p>
+                            {move || format!(
+                                "{} of the {} registered plugins produced no result. A domain nobody \
+                                 scanned shows no findings, which looks the same as a clean one. The scan \
+                                 states no reason, which is worth investigating: A session recorded \
+                                 before skip markers, or a plugin the registry could not provide, looks \
+                                 like this.",
+                                unrun().unexplained.len(),
+                                inventory.get().len(),
+                            )}
+                        </p>
+                    </div>
+                </div>
             </Show>
         </div>
     }
 }
 
-/// One group of findings: a head carrying a dot, a name and a count, then the
-/// rows. Shared by the severity groups and the policy-exception group so the
-/// latter cannot drift from the former.
+/// One group of findings: a plate in the group's colour carrying a count and a
+/// name, then the rows beside it. The inner box is what stays in view while a
+/// long group scrolls past, since the plate itself is as tall as the rows. Shared
+/// by the severity groups and the policy-exception group so the latter cannot
+/// drift from the former.
 fn finding_group(
-    dot_class: &'static str,
+    severity_class: &'static str,
     name: &'static str,
     findings: Vec<PluginFinding>,
     expanded: RwSignal<Option<String>>,
@@ -284,13 +324,14 @@ fn finding_group(
     let count = findings.len();
     view! {
         <li class="finding-group">
-            <div class="finding-group-head">
-                <span class=format!("finding-dot {dot_class}")></span>
-                <span class="finding-group-name">{name}</span>
-                <span class="finding-group-count">{count}</span>
+            <div class=format!("finding-group-head {severity_class}")>
+                <div class="finding-group-label">
+                    <span class="finding-group-count">{count}</span>
+                    <span class="finding-group-name">{name}</span>
+                </div>
             </div>
             <ul class="finding-rows">
-                {findings.into_iter().map(|(plugin_id, f)| finding_row(plugin_id, f, expanded)).collect::<Vec<_>>()}
+                {findings.into_iter().map(|(plugin_id, f)| finding_row(plugin_id, f, severity_class, expanded)).collect::<Vec<_>>()}
             </ul>
         </li>
     }
@@ -301,8 +342,14 @@ fn finding_group(
 /// `plugin_id` names the plugin the finding came from. It is not part of the
 /// `Finding` itself: an exception is keyed per plugin (two plugins can key on
 /// the same word), so accepting or removing one needs both `plugin_id` and
-/// `finding_exception_key` to name the right row.
-fn finding_row(plugin_id: String, f: Finding, expanded: RwSignal<Option<String>>) -> impl IntoView {
+/// `finding_exception_key` to name the right row. `severity_class` is the
+/// group's, and paints the value the host has now.
+fn finding_row(
+    plugin_id: String,
+    f: Finding,
+    severity_class: &'static str,
+    expanded: RwSignal<Option<String>>,
+) -> impl IntoView {
     let app_state = expect_context::<AppState>();
     let id = f.finding_id.clone();
     let id_for_toggle = id.clone();
@@ -353,7 +400,7 @@ fn finding_row(plugin_id: String, f: Finding, expanded: RwSignal<Option<String>>
     let modal_open = RwSignal::new(false);
     // A write failure renders inside the modal (see `ExceptionModal`'s `error`
     // prop) rather than through `app_state.error_message`: that banner sits in
-    // normal document flow behind the modal backdrop's `z-index: 50`, so it
+    // normal document flow behind the modal backdrop, so it
     // would render half-dimmed with an unreachable dismiss button, and a click
     // aimed at it would land on the backdrop and discard the reason the
     // operator just typed. Cleared whenever the modal (re)opens, so a stale
@@ -459,60 +506,71 @@ fn finding_row(plugin_id: String, f: Finding, expanded: RwSignal<Option<String>>
                 {state_source.map(|label| view! {
                     <span class="finding-tag finding-source">{label}</span>
                 })}
-                <span class="finding-tag">{category}</span>
+                <span class="finding-tag finding-area">{category}</span>
                 <IconChevron class="finding-chevron"/>
             </div>
             <Show when=move || is_open.get()>
                 <div class="finding-detail">
-                    <p class="finding-desc">{f.finding_description.clone()}</p>
-                    <p class="finding-explain">{f.finding_explanation.clone()}</p>
-                    {state_meaning.map(|line| view! {
-                        <p class="finding-source-note">{line}</p>
-                    })}
-                    {exception_reason.clone().map(|reason| view! {
-                        <p class="finding-exception-reason">
-                            <span class="finding-exception-label">
-                                {hardener_types::POLICY_EXCEPTION_LABEL}
-                            </span>
-                            {reason}
-                        </p>
-                    })}
-                    {exception_declined.clone().map(|line| view! {
-                        <p class="finding-exception-declined">{line}</p>
-                    })}
-                    {key.clone().map(|_k| view! {
-                        <div class="finding-exception-actions">
+                    <dl class="finding-values">
+                        <div class=format!("finding-value {severity_class}")>
+                            <dt>"Current"</dt>
+                            <dd>{current.clone()}</dd>
+                        </div>
+                        <div class="finding-value finding-value-recommended">
+                            <dt>"Recommended"</dt>
+                            <dd>{recommended.clone()}</dd>
+                        </div>
+                    </dl>
+                    <div class="finding-body">
+                        <div class="finding-why">
+                            <p class="finding-desc">{f.finding_description.clone()}</p>
+                            <p>{f.finding_explanation.clone()}</p>
+                            {exception_reason.clone().map(|reason| view! {
+                                <p class="finding-exception-reason">
+                                    <span class="finding-exception-label">
+                                        {hardener_types::POLICY_EXCEPTION_LABEL}
+                                    </span>
+                                    {reason}
+                                </p>
+                            })}
+                            {exception_declined.clone().map(|line| view! {
+                                <p class="finding-exception-declined">{line}</p>
+                            })}
+                            {state_meaning.map(|line| view! {
+                                <p class="finding-source-note">{line}</p>
+                            })}
+                        </div>
+                        {(!steps.is_empty()).then(|| view! {
+                            <div class="finding-fix">
+                                <p class="finding-fix-label">"Remediation"</p>
+                                <ol class="finding-remediation">
+                                    {steps.clone().into_iter().map(|s| view! { <li>{s}</li> }).collect::<Vec<_>>()}
+                                </ol>
+                            </div>
+                        })}
+                    </div>
+                    <div class="finding-actions">
+                        <A href="/hardening" attr:class="btn btn-primary">"Configure Fix in Hardening"</A>
+                        {key.clone().map(|_k| view! {
                             <Show
                                 when=move || is_not_configured
                                 fallback=move || view! {
                                     <button
-                                        class="btn btn-secondary finding-exception-remove"
+                                        class="btn btn-secondary"
                                         on:click=move |_| remove_now.run(())
                                     >"Remove Exception"</button>
                                 }
                             >
                                 <button
-                                    class="btn btn-secondary finding-exception-accept"
+                                    class="btn btn-secondary"
                                     on:click=move |_| {
                                         modal_error.set(None);
                                         modal_open.set(true);
                                     }
                                 >"Accept This Finding"</button>
                             </Show>
-                        </div>
-                    })}
-                    <div class="finding-values">
-                        <span class="value-current">{current.clone()}</span>
-                        <span class="value-arrow" aria-hidden="true">"->"</span>
-                        <span class="value-recommended">{recommended.clone()}</span>
+                        })}
                     </div>
-                    {(!steps.is_empty()).then(|| view! {
-                        <p class="finding-remediation-label">"Remediation"</p>
-                        <ol class="finding-remediation">
-                            {steps.clone().into_iter().map(|s| view! { <li>{s}</li> }).collect::<Vec<_>>()}
-                        </ol>
-                    })}
-                    <A href="/hardening" attr:class="finding-bridge">"Configure Fix in Hardening"</A>
                 </div>
             </Show>
             <Show when=move || modal_open.get()>

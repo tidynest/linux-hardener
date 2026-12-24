@@ -42,9 +42,8 @@ const runScan = async (page) => {
   );
 };
 
-// The scheduler's toggles are visually-hidden inputs behind a styled track, so
-// Playwright refuses to `check()` them: the input is not the thing a reader
-// clicks. Click the label, which is.
+// The scheduler's toggles are checkboxes inside their labels. Click the words,
+// as a reader would.
 const toggle = (page, name) =>
   page.locator('.toggle-switch-label', { hasText: name }).first().click();
 
@@ -55,13 +54,8 @@ const SHOTS = [
     route: '/',
     // The redesign replaced the numeric panel with a score bar, so the shot
     // asserts the READING rather than a container that renders empty too.
-    ready: '.dashboard-page details[open] .framework-row, .dashboard-page details[open]',
-    steps: async (page) => {
-      await runScan(page);
-      // README's alt text promises per-framework compliance, and the
-      // disclosure holding it is closed on load.
-      await page.getByText('Compliance by framework').click();
-    },
+    ready: '.framework-scores .compliance-item',
+    steps: runScan,
   },
 
   { name: 'analysis-findings', route: '/analysis', ready: '.finding-row', steps: runScan },

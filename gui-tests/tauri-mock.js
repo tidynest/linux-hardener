@@ -39,11 +39,9 @@
   // `?rollback_mode=partial` makes one of the two files fail to restore.
   // Selected the same way as `apply_mode`, and for the same reason: the
   // default fixture restores everything, so `.restore-error` never renders in
-  // its OWN colour. Its two default instances are both overridden by a more
-  // specific rule, `.restore-warn .restore-error` in amber and
-  // `.rollback-divergence-unchecked ... .divergence-detail` in muted grey, so
-  // a run measuring fourteen `.restore-error` pairings measured
-  // `--color-critical-bright` in none of them. That is what the first modal
+  // its OWN colour. More specific rules win its two default instances, so a run
+  // measuring fourteen `.restore-error` pairings measured the rule's own
+  // colour in none of them. That is what the first modal
   // contrast route found on 2026-08-21, while passing.
   //
   // The other four values reach the modal's lifecycle rather than its list,

@@ -1,8 +1,10 @@
-//! One inventory row: the resting two-line summary (name, target, connection
-//! dot, severity tallies, framework score strip) that expands in place into a
-//! `HostPanel`. Ad-hoc targets pass `profile = None`.
+//! One row of the fleet table: who the host is at the left, what its last scan
+//! found at the right. It expands in place into a `HostPanel`. Ad-hoc targets
+//! pass `profile = None`.
 
-use crate::components::{HostConnState, HostPanel};
+use super::icons::IconChevron;
+use crate::components::{HostConnState, HostPanel, IconCheck, IconX};
+use crate::pages::hosts_page::{SEVERITY_COLUMNS, severity_counts};
 use crate::types::{FleetHostScan, FleetHostStatus};
 use crate::utils::framework_score_cells;
 use hardener_types::remote::RemoteHostProfile;
@@ -15,7 +17,8 @@ pub fn HostRow(
     key: String,
     /// Display name.
     label: String,
-    /// `user@host:port`.
+    /// `user@host:port`, or what kind of row this is when the name is already
+    /// the address.
     detail: String,
     /// Saved profile, or `None` for an ad-hoc target.
     profile: Option<RemoteHostProfile>,
@@ -30,9 +33,13 @@ pub fn HostRow(
     progress: Signal<Option<bool>>,
     /// Whether a bulk scan is currently running. Gates the `progress` glyph
     /// so it only wins while the scan is live; once it ends the row falls
-    /// back to `scan`'s tally line even though `progress` may still hold a
+    /// back to `scan`'s result even though `progress` may still hold a
     /// stale `Some(_)` from the scan that just finished.
     scanning: Signal<bool>,
+    /// Whether a running scan still owes this host an answer.
+    pending: Signal<bool>,
+    /// The frameworks the table has a score column for.
+    frameworks: Memo<Vec<&'static str>>,
     conn: Signal<HostConnState>,
     #[prop(into)] on_toggle_select: Callback<()>,
     #[prop(into)] on_toggle_expand: Callback<()>,
@@ -44,10 +51,17 @@ pub fn HostRow(
     #[prop(into)] on_remove_adhoc: Callback<()>,
 ) -> impl IntoView {
     let history_key = key.clone();
+    let is_adhoc = profile.is_none();
     let profile_for_panel = profile.clone();
 
     view! {
-        <div class="host-row" class:host-row-open=move || expanded.get()>
+        <div
+            class="host-row"
+            class:host-row-open=move || expanded.get()
+            class:host-row-shut=move || !expanded.get() && scan.with(|s| {
+                matches!(s, Some(FleetHostScan { status: FleetHostStatus::Failed(_), .. }))
+            })
+        >
             <div class="host-row-main">
                 <input
                     type="checkbox"
@@ -55,6 +69,23 @@ pub fn HostRow(
                     prop:checked=move || selected.get()
                     on:change=move |_| on_toggle_select.run(())
                 />
+                <div class="host-row-id">
+                    <div class="host-row-name">
+                        <span>{label.clone()}</span>
+                        {move || match conn.get() {
+                            HostConnState::Disconnected => None,
+                            HostConnState::Connecting => {
+                                Some(view! { <span class="host-row-conn">"Connecting"</span> })
+                            }
+                            HostConnState::Connected(_) => {
+                                Some(view! { <span class="host-row-conn">"Connected"</span> })
+                            }
+                        }}
+                    </div>
+                    <div class="host-row-detail" class:host-row-kind=is_adhoc>{detail}</div>
+                </div>
+                // The stylesheet stretches this button over the whole row, so
+                // a click anywhere but the checkbox opens the host.
                 <button
                     class="host-row-expand"
                     // Named for the host, matching the checkbox above it. A
@@ -67,74 +98,77 @@ pub fn HostRow(
                     aria-expanded=move || expanded.get().to_string()
                     on:click=move |_| on_toggle_expand.run(())
                 >
-                    <span class="host-row-chev" class:host-row-chev-open=move || expanded.get()></span>
+                    <IconChevron class="host-row-chev" />
                 </button>
-                <span class="conn-dot" class:conn-dot-connected=move || {
-                    matches!(conn.get(), HostConnState::Connected(_))
-                }></span>
-                <div class="host-row-id">
-                    <div class="host-row-name">{label.clone()}</div>
-                    <div class="host-row-detail">{detail}</div>
-                </div>
-                <div class="host-row-posture">
-                    {move || {
-                        // Live progress glyph wins only while a bulk scan is
-                        // actually running; once it ends, fall through to the
-                        // tally line below even if `progress` still holds a
-                        // stale value from the scan that just finished.
-                        if scanning.get() && let Some(failed) = progress.get() {
-                            let (glyph, cls) = if failed { ("\u{2717}", "host-prog-failed") } else { ("\u{2713}", "host-prog-ok") };
-                            return view! { <span class=cls>{glyph}</span> }.into_any();
-                        }
-                        match scan.get() {
-                            None => view! { <span class="host-row-unscanned">"Not scanned yet"</span> }.into_any(),
-                            Some(s) => match s.status {
-                                FleetHostStatus::Failed(_) => view! {
-                                    <span class="host-row-failed">"Failed"</span>
-                                }.into_any(),
-                                FleetHostStatus::Ok => {
-                                    let t = s.tallies;
-                                    view! {
-                                        <span class="host-row-tallies">
-                                            <span class="tally-crit">{format!("{} crit", t.critical)}</span>
-                                            <span class="tally-high">{format!("{} high", t.high)}</span>
-                                            <span class="tally-med">{format!("{} med", t.medium)}</span>
-                                            <span class="tally-low">{format!("{} low", t.low)}</span>
-                                        </span>
-                                    }.into_any()
-                                }
-                            },
-                        }
-                    }}
-                </div>
-            </div>
-
-            // Second line: framework score strip (only when the scan carries
-            // compliance posture, i.e. a bulk scan).
-            {move || {
-                let cells = scan.get().map(|s| framework_score_cells(&s.compliance)).unwrap_or_default();
-                (!cells.is_empty()).then(|| view! {
-                    <div class="host-row-strip">
-                        {cells.into_iter().map(|(fw, score, band)| view! {
-                            <span class="host-strip-item">
-                                {fw}" "<b class=band>{score}</b>
-                            </span>
-                        }).collect_view()}
-                    </div>
-                })
-            }}
-
-            // Failed line: the full error on its own full-width line, kept out
-            // of the flex row so a long SSH message wraps and never overlaps
-            // the name and detail.
-            {move || {
-                scan.get().and_then(|s| match s.status {
-                    FleetHostStatus::Failed(e) => {
-                        Some(view! { <div class="host-row-error">{e}</div> })
+                {move || {
+                    // Live progress wins only while a bulk scan is actually
+                    // running; once it ends, fall through to the result below
+                    // even if `progress` still holds a stale value from the
+                    // scan that just finished.
+                    if scanning.get() && let Some(failed) = progress.get() {
+                        return if failed {
+                            view! {
+                                <div class="host-run host-prog-failed">
+                                    <IconX class="host-run-glyph" />
+                                    "Failed"
+                                </div>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <div class="host-run host-prog-ok">
+                                    <IconCheck class="host-run-glyph" />
+                                    "Finished"
+                                </div>
+                            }.into_any()
+                        };
                     }
-                    FleetHostStatus::Ok => None,
-                })
-            }}
+                    if pending.get() {
+                        return view! {
+                            <div class="host-run host-run-pending">"Scanning"</div>
+                        }.into_any();
+                    }
+                    match scan.get() {
+                        None => view! {
+                            <div class="host-run host-row-unscanned">"Not scanned yet"</div>
+                        }.into_any(),
+                        Some(FleetHostScan { status: FleetHostStatus::Failed(e), .. }) => view! {
+                            <div class="host-run host-run-failed">
+                                <span class="host-row-failed">"Failed"</span>
+                                <span class="host-row-error">{e}</span>
+                            </div>
+                        }.into_any(),
+                        Some(s) => view! {
+                            <div class="host-row-posture">
+                                {SEVERITY_COLUMNS.into_iter().zip(severity_counts(&s.tallies))
+                                    .map(|((name, class), count)| view! {
+                                        <span class=format!("host-tally {}", if count > 0 { class } else { "" })>
+                                            // An empty plate for the eye; the
+                                            // zero is still read out.
+                                            <b class:sr-only={count == 0}>{count}</b>
+                                            <span class="sr-only">{format!(" {name}")}</span>
+                                        </span>
+                                    }).collect_view()}
+                                <span class="host-scores">
+                                    {
+                                        let cells = framework_score_cells(&s.compliance);
+                                        move || frameworks.get().into_iter().map(|column| {
+                                            let cell = cells.iter().find(|(name, _, _)| *name == column);
+                                            view! {
+                                                <span class="host-score">
+                                                    {cell.map(|&(name, score, band)| view! {
+                                                        <span class="host-score-name">{name}" "</span>
+                                                        <b class=band>{score}</b>
+                                                    })}
+                                                </span>
+                                            }
+                                        }).collect_view()
+                                    }
+                                </span>
+                            </div>
+                        }.into_any(),
+                    }
+                }}
+            </div>
 
             <Show when=move || expanded.get()>
                 <HostPanel

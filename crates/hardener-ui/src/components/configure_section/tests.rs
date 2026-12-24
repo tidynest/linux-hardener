@@ -188,3 +188,31 @@ fn failure_detail_and_manual_step_detail_are_empty_without_a_match() {
     assert_eq!(failure_detail(&result), "");
     assert_eq!(manual_step_detail(&result), "");
 }
+
+// --- Order and colour of the review and the partial view ---
+
+#[test]
+fn a_review_lists_changes_then_problems_then_clean_areas() {
+    let decision = |changes: usize, issues: usize| PreviewDecision {
+        plugin_id: "ssh-hardening".to_string(),
+        verified_compliant: false,
+        estimated_changes: vec!["c".to_string(); changes],
+        issues: vec!["i".to_string(); issues],
+        exceptions: vec![],
+    };
+    assert!(review_rank(&decision(1, 1)) < review_rank(&decision(0, 1)));
+    assert!(review_rank(&decision(0, 1)) < review_rank(&decision(0, 0)));
+}
+
+#[test]
+fn a_partial_result_is_red_only_when_nothing_was_applied() {
+    let failed = ApplyResult {
+        apply_success: false,
+        ..a_result(vec![])
+    };
+    let applied = a_result(vec![ok_change()]);
+    let skipped = a_result(vec![]);
+    assert_eq!(partial_tone(&[failed.clone()]), "outcome-failed");
+    assert_eq!(partial_tone(&[failed, applied]), "outcome-attention");
+    assert_eq!(partial_tone(&[skipped]), "outcome-none");
+}

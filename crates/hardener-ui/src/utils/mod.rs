@@ -182,12 +182,23 @@ pub fn parse_rate_limit_wait_secs(err: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
+/// The result a control row carries. The type's own `Display` writes manual
+/// review in capitals, which is right for a terminal and shouts here.
+pub fn control_status_word(status: &ControlStatus) -> String {
+    match status {
+        ControlStatus::ManualReview => "Manual".to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// Builds the "N changes made[, K failed][, M skipped]" phrase the apply
 /// summaries render. Counts come from the `ApplyResult` helpers, so the
 /// number next to "made" only ever counts successes and skips never absorb
 /// failures.
 pub fn apply_change_summary(result: &ApplyResult) -> String {
-    let mut summary = format!("{} changes made", result.applied_change_count());
+    let applied = result.applied_change_count();
+    let noun = if applied == 1 { "change" } else { "changes" };
+    let mut summary = format!("{applied} {noun} made");
     let failed = result.failed_change_count();
     let skipped = result.skipped_change_count();
     if failed > 0 {
