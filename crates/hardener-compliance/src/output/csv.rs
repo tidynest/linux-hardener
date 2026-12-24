@@ -59,7 +59,7 @@ fn write_report_rows(output: &mut String, report: &ComplianceReport) {
             ControlStatus::ManualReview => "MANUAL",
         };
 
-        // Finding Count is live violations only: a control also carries its
+        // Finding Count is live violations only: A control also carries its
         // excepted findings as evidence, and counting those there would report a
         // documented deviation as a finding against a control this run passed.
         // They are counted apart, in Excepted Count.
