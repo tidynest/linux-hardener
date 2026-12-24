@@ -347,6 +347,7 @@ check_gui_artefacts() {
     local newer
     newer=$(find "$PROJECT_DIR/crates/hardener-ui/src" \
                  "$PROJECT_DIR/crates/hardener-ui/styles.css" \
+                 "$PROJECT_DIR/crates/hardener-ui/designs" \
                  "$PROJECT_DIR/crates/hardener-types/src" \
         -newer "$PROJECT_DIR/crates/hardener-ui/dist/index.html" -print -quit 2>/dev/null)
     if [[ -n "$newer" ]]; then

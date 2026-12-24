@@ -1356,16 +1356,17 @@ Two scripts run the Playwright Web UI suite inside nspawn containers, and two ru
 **Script**: `run-gui-tests.sh`
 
 **Purpose**: Host orchestrator that runs the Playwright Web UI suite across
-every distro in `DISTRO_ORDER`. The suite is **222 tests in 13 files**, counted
+every distro in `DISTRO_ORDER`. The suite is **231 tests in 14 files**, counted
 from the spec files. The last full run was the v1.11.1 release run on 2026-12-20:
 187 of 187 on all seven distributions, 44 screenshots each, 3.8 to 4.2 minutes
-each. The 35 tests added since have not run in the containers yet. Readings are
+each. The 44 tests added since have not run in the containers yet. Readings are
 in [distribution-validation.md](../docs/reference/distribution-validation.md).
 The count is partly generated rather than literal, which is why `npx
 playwright test --list` is the way to read it:
 `themes.spec.js` produces 42 from 7 themes x 6 states, `contrast.spec.js` one per
-theme, `hardening.spec.js`'s T-DIVG-03 two from two viewport widths, and
-`analysis.spec.js`'s T-FIND-18 two from two pages. For each distro, copies the WASM
+theme, `hardening.spec.js`'s T-DIVG-03 two from two viewport widths,
+`analysis.spec.js`'s T-FIND-18 two from two pages, and `designs.spec.js`'s
+T-DESIGN-05 one per design. For each distro, copies the WASM
 build and test files into the container, then delegates to `gui-test-inner.sh`
 via `systemd-nspawn --pipe`.
 

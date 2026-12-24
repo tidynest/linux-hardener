@@ -753,7 +753,7 @@ pointed somewhere other than its cause:
 - **Browser**: System Chromium auto-detected per distribution (no bundled browser)
 - **Test Runner**: Playwright (npm) with `gui-tests/playwright.config.js`
 
-### Spec Inventory (13 Specs, 222 Tests)
+### Spec Inventory (14 Specs, 231 Tests)
 
 Counted off `npx playwright test --list` on 2026-08-21, and confirmed by the
 second 2026-08-27 sweep, which executed all 171. The three added that day,
@@ -763,23 +763,24 @@ reach only the browser console. The twelfth spec, added 2026-09-01, is
 `rollback-modal.spec.js` (T-RBM-01..09, the rollback modal's lifecycle around
 the divergence section T-DIVG already covered); the nine first ran on
 2026-09-02 and passed on all seven on 2026-12-20.
-The thirteenth, `modal.spec.js`, came on 2026-12-24.
-**173 `test()` call sites produce 222 cases**, because four sites are
+The thirteenth, `modal.spec.js`, came on 2026-12-24, and the fourteenth,
+`designs.spec.js`, on 2026-12-25.
+**178 `test()` call sites produce 231 cases**, because five sites are
 parameterised and
 generate their cases at collection time: `themes.spec.js:200` produces 42
 screenshots (6 states x 7 themes), `contrast.spec.js:743` produces one case per
-theme, `hardening.spec.js:702` produces one per viewport width, and `T-FIND-18`
-in `analysis.spec.js` runs on two pages. Reading the
+theme, `hardening.spec.js:702` produces one per viewport width, `T-FIND-18`
+in `analysis.spec.js` runs on two pages, and `T-DESIGN-05` runs once per design. Reading the
 runner rather than grepping the sources is therefore deliberate: a count of
-`test(` calls is 173 and understates the suite by 49.
+`test(` calls is 178 and understates the suite by 53.
 
 This is a **collection** count, worked out from the spec files by
 `validate_cross_document_facts.py`. The v1.11.1 release run of 2026-12-20
-executed 187 of the 222 on all seven. The other 35 came after it and have not run
+executed 187 of the 231 on all seven. The other 44 came after it and have not run
 in the container suite: `T-FIND-16` to `T-FIND-20`, `T-COMP-09` to `T-COMP-12`,
 `T-DASH-13`, `T-FLEET-12` to `T-FLEET-17`, `T-HIST-16`, `T-APPLY-05`,
 `T-SCHED-09` to `T-SCHED-11`, `T-ERR-05`, `T-ERR-06`, `T-FAPPLY-10`,
-`T-FAPPLY-11` and all of `modal.spec.js`. Only `T-FIND-16` has run at
+`T-FAPPLY-11` and all of `modal.spec.js` and `designs.spec.js`. Only `T-FIND-16` has run at
 all, on the host. The validator is therefore red about the two places above that
 state the current reading, and it stays red until the suite runs.
 
@@ -797,6 +798,7 @@ was a run.
 | `hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..16, T-APPLY-01..05, T-DIVG-01..05 | 39 | Profiles, plugin toggles, preview, cancel; a blocked preview's summary and a cancelled password prompt; checkpoints, rollback, signature verification, unread sources, another host's checkpoints and an unreadable detail; the config picker's apply-tier warning and its dialog failure; what an executed apply produces; checkpoints that refresh after an apply; the scan offered after an apply, which never overlaps another; the rollback modal's divergence section. T-DIVG-03 runs once per viewport width, so this spec has 38 ids over 39 tests, and T-HIST-07..10 do not exist. This row read 29 with ids to T-HIST-13 while the file held 31, because adding a test moves a total the validator checks and a per-spec row it does not |
 | `rollback-modal.spec.js` | T-RBM-01..09 | 9 | The rollback modal's lifecycle around the divergence section T-DIVG covers: the Confirm preview and its kinds, Cancel proven not to have run anything (the mock's call log), the unreadable-preview arm, the Restoring stage with Escape held inert by `rollback_mode=hold`, the auth-cancel return, the hard-error banner, the reload section the mock never returned before 2026-09-01 (`#[serde(default)]` read its absence as empty), the `reloads_ok()` half of the header predicate posed by `rollback_mode=reload_failed`, and Done dismissing into a live history section. Authored 2026-09-01, first executed 2026-09-02 |
 | `modal.spec.js` | T-MODAL-01..09 | 9 | What the shared modal shell gives every dialog: Tab and Shift+Tab stay inside it, focus returns to the control that opened it, and Escape closes the dialog alone. The last four use the host dialog: A failed save, Escape from Edit, a dialog that cannot be dismissed while its save runs, and a page change during a save. Added 2026-12-24, not run yet |
+| `designs.spec.js` | T-DESIGN-01..05 | 9 | The design choice in Settings: The first design for a new user, a choice that applies at once and survives a reload beside the theme, the arrow keys, and an unknown stored value. T-DESIGN-05 runs once per design and opens every page in it, for page errors, refused inline styles and sideways scroll. The other specs run in one design, set by `GUI_DESIGN`. Added 2026-12-25, not run in the containers yet |
 | `analysis.spec.js` | T-FIND-01..20, T-COMP-01..12, T-EXC-01..05 | 38 | Findings grouping and detail expander, the state label on a row, the plugins that produced no result and a plugin skipped by configuration, the history that refreshes after a scan, a plain and a privileged scan that never run at once, framework selection, report generation, the status counts and chips as filters, the per-finding accept/remove exception controls. T-FIND-18 runs on Analysis and on the Dashboard, so this spec has 36 ids over 37 tests |
 | `dashboard.spec.js` | T-DASH-01..13 | 13 | Score display, scan trigger, navigation, activity feed, the header subtitle's scanned state, T-DASH-11 asserting that only a framework carrying exclusions gets the excluded annotation, and T-DASH-12 asserting the area map's nine tiles and the band it takes from the scan, and T-DASH-13 the shortcuts to Fleet Apply and Settings |
 | `fleet.spec.js` | T-FLEET-01..17 | 17 | Fleet scan view, a failed host that still opens, a host list and a host history that fail to load, per-host results, row expander, delete confirmation, the expanded host's persisted history rail, the state label on its findings, an ad-hoc target refused because it is a saved host, and a host list that fails to reload after a save |

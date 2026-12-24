@@ -127,6 +127,7 @@ fi
 # `configure_section.rs`. Read `crates/hardener-ui/Cargo.toml` before assuming
 # the list is still two entries; a new path dependency belongs here.
 NEWER_SOURCE=$(find "$PROJECT_DIR/crates/hardener-ui/src" "$PROJECT_DIR/crates/hardener-ui/styles.css" \
+    "$PROJECT_DIR/crates/hardener-ui/designs" \
     "$PROJECT_DIR/crates/hardener-types/src" \
     -newer "$PROJECT_DIR/crates/hardener-ui/dist/index.html" -print -quit 2>/dev/null)
 if [[ -n "$NEWER_SOURCE" ]]; then

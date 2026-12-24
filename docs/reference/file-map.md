@@ -1064,9 +1064,9 @@ counts measured the same way as the table above, last re-counted on
 
 ## GUI Tests (Playwright + Desktop)
 
-**222 Playwright tests in 13 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 35 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
+**231 Playwright tests in 14 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 44 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
 
-The rows below were counted again from the spec files on 2026-12-24, and they add up to the 222. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
+The rows below were counted again from the spec files on 2026-12-25, and they add up to the 231. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
 
 ### Test Files
 
@@ -1086,6 +1086,7 @@ The rows below were counted again from the spec files on 2026-12-24, and they ad
 | `gui-tests/tests/hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..16, T-APPLY-01..05, T-DIVG-01..05 (39 tests): Configure, history, what an executed apply produces, and the rollback modal's divergence section. T-DIVG-03 is parameterised over two widths (`-wide`, `-narrow`), so the five DIVG ids run as 6 tests |
 | `gui-tests/tests/rollback-modal.spec.js` | T-RBM-01..09 (9 tests): the rollback modal's lifecycle around that divergence section |
 | `gui-tests/tests/modal.spec.js` | T-MODAL-01..09 (9 tests): What the shared modal shell gives every dialog, which is the Tab trap, focus return and Escape, and the host dialog while its save runs |
+| `gui-tests/tests/designs.spec.js` | T-DESIGN-01..05 (9 tests): Choosing and storing a design, and every page opened in every design. T-DESIGN-05 runs once per design |
 | `gui-tests/tests/themes.spec.js` | T-THEME-01..09 (9 tests + 42 screenshots): all 7 themes. T-THEME-08 covers High Contrast and reads `body`'s computed colours as well as the attribute, because a beaten cascade renders as no theme and still carries the attribute; T-THEME-09 holds the selector's option list against this file's own list, so the next theme added cannot arrive uncovered. The 42 are generated at collection time from 6 states x 7 themes, the sixth being the rollback modal so that `.modal` is weighed in every theme rather than in one |
 | `gui-tests/tests/errors.spec.js` | T-ERR-01..06 (6 tests): error handling, dismiss, and lists that fail to load |
 | `gui-tests/tests/contrast.spec.js` | T-CONTRAST (7 tests, one per theme): the computed-cascade half of contrast checking (#158). Drives 13 routes, 11 of them into a state the default fixture does not produce. [distribution-validation.md](distribution-validation.md) carries the full row in its Spec Inventory |
