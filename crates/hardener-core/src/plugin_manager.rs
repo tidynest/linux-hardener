@@ -270,8 +270,9 @@ impl PluginManager {
 
     /// Executes apply across selected plugins, one at a time in dependency order.
     ///
-    /// This method creates no checkpoint and rolls nothing back. Each plugin
-    /// takes its own checkpoint, which needs a checkpoint manager in `ctx`.
+    /// This method creates no checkpoint and rolls nothing back. Checkpoints are
+    /// each plugin's own: A plugin that changes files takes one before it writes,
+    /// which needs a checkpoint manager in `ctx`.
     /// A plugin that fails or returns an error is recorded in the results, and
     /// the remaining plugins still run. Changes already made stay in place.
     ///
