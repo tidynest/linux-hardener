@@ -1000,10 +1000,10 @@ fn mode_transition_description(current_mode: Option<u32>, target: u32) -> String
 /// then the authority on existence. On `SshExecutor` that is a separate
 /// `stat -L` which asks only whether the path is there, and it can succeed
 /// where the metadata format behind `file_metadata` fails, so the two can
-/// disagree for reasons beyond timing. On `LocalExecutor`, `path_exists` is
-/// `path.exists()`, which runs the same `fs::metadata` syscall
-/// `file_metadata` reads its mode from, just as a separate, later call; the
-/// two can therefore only disagree via a race, which makes this whole branch effectively
+/// disagree for reasons beyond timing. On `LocalExecutor`, `path_exists`
+/// matches on the result of `fs::metadata`, the same syscall `file_metadata`
+/// reads its mode from, just as a separate, later call; the two can therefore
+/// only disagree via a race, which makes this whole branch effectively
 /// SSH-only in practice. An unverified mode never satisfies a policy
 /// exception (the caller already enforces that before reaching here), but
 /// hardening still proceeds: an exact directive is chmod'd to its fixed
