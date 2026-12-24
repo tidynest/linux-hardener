@@ -1784,6 +1784,12 @@ async fn a_saved_mode_that_could_not_be_learned_is_unchecked() {
             "no SELINUX= line in /etc/selinux/config names a mode",
         ),
         (
+            "an indented directive, which libselinux skips at boot",
+            selinux_enforcing_executor().with_file(SELINUX_CONFIG, " SELINUX=enforcing\n"),
+            UncheckedBlocker::Unknown,
+            "the line must not be indented",
+        ),
+        (
             "missing",
             selinux_enforcing_executor().without_file(SELINUX_CONFIG),
             UncheckedBlocker::Environment,

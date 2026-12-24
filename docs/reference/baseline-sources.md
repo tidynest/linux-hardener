@@ -820,7 +820,8 @@ SELinux is present. Scan reads the running mode, through `getenforce`, and the
 mode the host boots into, from `/etc/selinux/config`. A host that enforces now
 and does not boot enforcing gets a finding of its own,
 `selinux-config-not-enforcing`, and a file that is missing, unreadable or names
-no mode leaves that check unchecked. Apply switches the running mode on with
+no mode leaves that check unchecked. An indented `SELINUX=` line names no mode,
+because libselinux skips it at boot. Apply switches the running mode on with
 `setenforce 1`, which lasts until the next boot. It never writes the file; it
 only checkpoints it, and rollback reads it back to decide which mode to restore.
 Setting `SELINUX=enforcing` there is your step, and until it is done the next

@@ -55,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     you to load it, where it used to tell you to add a rule you already had.
   - The MAC plugin raises `selinux-config-not-enforcing`, High, where SELinux is
     enforcing now and `/etc/selinux/config` says something else. A file it
-    cannot read is an unchecked entry.
+    cannot read is an unchecked entry, and so is one whose `SELINUX=` line is
+    indented, because libselinux skips such a line at boot.
   - The SSH plugin raises `ssh-config-not-reloaded`, Medium, where a file sshd
     reads is newer than the last start or reload of the running sshd. It is a
     hint. A reload that failed moves the time as well, and the check then stays

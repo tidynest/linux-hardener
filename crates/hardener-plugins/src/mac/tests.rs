@@ -149,7 +149,16 @@ fn the_mode_parse_skips_comments_and_takes_the_first_directive() {
         Some("1")
     );
     assert_eq!(argument("#SELINUX=enforcing\n"), None);
-    assert_eq!(argument("  SELINUX=permissive  \n"), Some("0"));
+    assert_eq!(argument("SELINUX=permissive  \n"), Some("0"));
+    // libselinux compares the raw line, so an indented directive sets nothing.
+    assert_eq!(argument("  SELINUX=enforcing\n"), None);
+    assert_eq!(
+        argument("\tSELINUX=enforcing\nSELINUX=permissive\n"),
+        Some("0")
+    );
+    // Its releases differ on a space before the value, so the line leaves the
+    // mode unknown instead of handing over to the next one.
+    assert_eq!(argument("SELINUX= permissive\nSELINUX=enforcing\n"), None);
     // Not enforcing, and setenforce cannot disable SELinux at runtime.
     assert_eq!(argument("SELINUX=disabled\n"), Some("0"));
     assert_eq!(argument("SELINUXTYPE=targeted\n"), None);

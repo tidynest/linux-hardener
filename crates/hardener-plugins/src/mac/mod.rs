@@ -79,18 +79,22 @@ enum SavedMode {
 
 /// The mode a SELinux configuration file names.
 ///
-/// The first `SELINUX=` line that names a mode wins. A commented line is
-/// skipped by the prefix match alone, since `#SELINUX=` does not start with
-/// `SELINUX=`; the explicit comment test this replaces could never change an
-/// answer. Only the first word of the value counts, so a trailing note is not
-/// part of the mode and an empty value names none.
+/// The first `SELINUX=` line with a value decides. The prefix is matched on the
+/// raw line, as libselinux matches it at boot, so a commented line and an
+/// indented one are both skipped. Only the first word of the value counts, so a
+/// trailing note is not part of the mode and an empty value names none.
+///
+/// A value that starts with white space gives `None`: Whether libselinux skips
+/// that space depends on its release, so the mode at the next boot is not known
+/// from the file.
 fn selinux_config_mode(content: &str) -> Option<&str> {
-    content.lines().find_map(|line| {
-        line.trim()
-            .strip_prefix("SELINUX=")?
-            .split_whitespace()
-            .next()
-    })
+    content
+        .lines()
+        .filter_map(|line| line.strip_prefix("SELINUX="))
+        .find(|value| !value.trim().is_empty())
+        .filter(|value| !value.starts_with(char::is_whitespace))?
+        .split_whitespace()
+        .next()
 }
 
 /// The argument `setenforce` takes for a saved `mode`: `"1"` enforcing, `"0"`
@@ -322,7 +326,8 @@ impl MacHardeningPlugin {
             // The file exists, so this is an SELinux host, but it names no
             // mode. Unknown rather than absent, for the same reason.
             None => SavedMode::Unknown(format!(
-                "no SELINUX= line in {SELINUX_CONFIG_PATH} names a mode"
+                "no SELINUX= line in {SELINUX_CONFIG_PATH} names a mode; the line must not be \
+                 indented or have a space after the equals sign"
             )),
         }
     }
