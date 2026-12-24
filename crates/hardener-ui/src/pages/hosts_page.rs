@@ -39,15 +39,12 @@ pub fn HostsPage() -> impl IntoView {
     let adhoc_error = RwSignal::new(None::<String>);
     let adhoc_open = RwSignal::new(false);
 
-    let load_hosts = move || {
-        leptos::task::spawn_local(async move {
-            match invoke_list_remote_hosts().await {
-                Ok(list) => app.remote_hosts.set(list),
-                Err(e) => error.set(Some(e)),
-            }
-        });
-    };
-    load_hosts();
+    leptos::task::spawn_local(async move {
+        match invoke_list_remote_hosts().await {
+            Ok(list) => app.remote_hosts.set(list),
+            Err(e) => error.set(Some(e)),
+        }
+    });
 
     // --- selection helpers ---
     let saved_names = move || {
@@ -243,10 +240,12 @@ pub fn HostsPage() -> impl IntoView {
         editing.set(Some(profile));
         modal_open.set(true);
     };
+    // No reload here: `HostForm` reloads after a save, and a reload after Cancel
+    // or Escape would rebuild the rows and remove the Edit button that `Modal`
+    // has just given focus back to.
     let on_modal_close = move |_: ()| {
         modal_open.set(false);
         editing.set(None);
-        load_hosts();
     };
 
     // --- per-host connection state ---

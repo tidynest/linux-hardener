@@ -1,5 +1,5 @@
 // =============================================================================
-// SHARED MODAL SHELL (T-MODAL-01..06) - Linux Hardener GUI Tests
+// SHARED MODAL SHELL (T-MODAL-01..07) - Linux Hardener GUI Tests
 // =============================================================================
 // Focus and Escape behaviour that `components/modal.rs` gives every dialog.
 // What a particular dialog shows is covered by that dialog's own spec.
@@ -161,5 +161,37 @@ test.describe('Modal shell', () => {
     await expect(name).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog(page)).toHaveCount(0);
+  });
+
+  // T-MODAL-07: Closing the Edit dialog without saving keeps focus on Edit
+  //
+  // Edit sits in a host row, and reloading the host list rebuilds the rows. A
+  // reload started by the close would remove Edit just after it got focus back,
+  // so any such reload is waited for before the check.
+  test('T-MODAL-07: Escape from Edit Host leaves focus on Edit', async ({ page }) => {
+    await loadApp(page, '/fleet');
+    await page.getByRole('button', { name: 'Expand web-01' }).click();
+    const edit = page.getByRole('button', { name: 'Edit', exact: true });
+    await edit.click();
+    await expect(dialog(page)).toBeFocused();
+
+    await page.evaluate(() => {
+      const { core } = window.__TAURI__;
+      const invoke = core.invoke;
+      window.__hostReloads = [];
+      core.invoke = (cmd, args) => {
+        const reply = invoke(cmd, args);
+        if (cmd === 'list_remote_hosts') window.__hostReloads.push(reply);
+        return reply;
+      };
+    });
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await page.evaluate(async () => {
+      await Promise.all(window.__hostReloads);
+      // One more task, so that a rebuild queued by the reply has run.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await expect(edit).toBeFocused();
   });
 });

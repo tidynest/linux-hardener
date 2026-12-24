@@ -92,8 +92,11 @@ pub fn HostForm(
         leptos::task::spawn_local(async move {
             match invoke_save_remote_host(profile).await {
                 Ok(()) => {
-                    if let Ok(hosts) = invoke_list_remote_hosts().await {
-                        app_state.remote_hosts.set(hosts);
+                    match invoke_list_remote_hosts().await {
+                        Ok(hosts) => app_state.remote_hosts.set(hosts),
+                        Err(e) => app_state.error_message.set(Some(format!(
+                            "Host saved, but the list could not be reloaded: {e}"
+                        ))),
                     }
                     on_close.run(());
                 }
