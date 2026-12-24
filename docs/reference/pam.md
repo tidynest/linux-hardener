@@ -1,6 +1,6 @@
 # PAM password policy and hashing
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-24
 
 This page covers how the `[pam]` section judges the hashing of new passwords
 and which password policy it enforces. The keys themselves are listed in the
@@ -121,6 +121,12 @@ read does not count where it never does, because Linux-PAM is older than 1.6.0
 or every stack line sets `rounds=`. Where the higher yescrypt cost is more than
 the host's memory can carry, `apply` leaves the file alone and reports it,
 because it neither lowers a cost nor writes one the host cannot afford.
+
+**A cost with something wrong around it is not the cost it looks like.** Without
+libeconf, `pam_unix` from Linux-PAM 1.6.0 on rejects a number that has white space
+or a carriage return after it and uses its default. No reader takes a
+`YESCRYPT_COST_FACTOR` above 2147483647. The scan judges both as the default, and
+the line `apply` writes has neither problem.
 
 **A cost already in force that the host cannot carry is reported.** The cost
 check only asks whether the cost is high enough, and `apply` never lowers one,

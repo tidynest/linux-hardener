@@ -1,6 +1,6 @@
 # Configuration reference
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-24
 
 Complete reference for the hardener's configuration files. Configuration
 controls which plugins run, tightens directive targets beyond the built-in
@@ -373,12 +373,22 @@ A build with libeconf also adds a line that holds no space or tab to the setting
 directly above it. `UMASK=022` right below `PASS_MAX_DAYS 90` leaves the maximum
 age without a usable number there, and so does an indented comment or a line of
 spaces. The scan reports such a value as `90 joined with the line below`, and
-`apply` puts a comment between the two lines.
+`apply` puts a comment between the two lines. It does the same where removing a
+duplicate would bring two such lines together, and the comment names the setting
+above it.
 
 shadow reads a number in `login.defs` the way C does: A leading zero makes it
 octal, and `0x` makes it hexadecimal. `SHA_CRYPT_MIN_ROUNDS 0100000` is 32768
 rounds, and `PASS_MAX_DAYS 090` is no number, so shadow falls back to no maximum
-age. Both are judged that way, and `apply` writes plain decimal numbers.
+age. Both are judged that way, and `apply` writes plain decimal numbers. A
+`PASS_` value or a `YESCRYPT_COST_FACTOR` above 2147483647 does not fit where
+shadow stores it, so it counts as no value.
+
+`pam_unix` is stricter still. From Linux-PAM 1.6.0 on it rejects a number that has
+white space or a carriage return after it, and uses its default instead. That is
+every number in a file with Windows line endings. A build with libeconf is not
+affected. The scan reports such a value, the dry run shows it as `100000 followed
+by white space`, and `apply` ends the line it writes with a plain line feed.
 
 Two settings do not count downwards all the way. `maxrepeat = 0` switches the
 consecutive-character check off rather than tightening it, and
@@ -1150,9 +1160,9 @@ one can pass the test and fail once it is saved from the desktop.
 webhooks with no URL and for email with no recipient. So is a webhook URL the
 daemon would skip: One that does not parse, is not `http` or `https`, or names a
 loopback, private or link-local address. Test Notification refuses the same
-values. The daemon also says so once when webhooks are enabled and the list is empty, which is the case a
-hand-edited file reaches. **`smtp_host` is not part
-of this check**: the desktop has no field for it, so email switched on with a
+values. The daemon also says so once when webhooks are enabled and the list is
+empty, which is the case a hand-edited file reaches. **`smtp_host` is not part of
+this check**: the desktop has no field for it, so email switched on with a
 recipient and a from-address still reaches a daemon that refuses it when the
 host is missing, and that refusal is logged rather than shown.
 

@@ -1,6 +1,6 @@
 # Getting started
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-24
 
 A task-oriented tour of the hardener for new users: scan a system, read the
 findings, preview and apply hardening, roll it back, and produce a first
@@ -198,7 +198,7 @@ multi-host scan posture and remote scanning), Fleet Apply (apply and roll
 back across hosts) and Scheduler (grouped Fleet); plus Settings (theme
 picker and About), pinned below the groups. `Ctrl+1` to `Ctrl+7` jump to
 Dashboard, Analysis, Hardening, Hosts, Scheduler, Fleet Apply and Settings.
-`Ctrl+Shift+S` starts a scan from anywhere, `Alt+T` cycles themes, `F11`
-toggles fullscreen, `Escape` closes panels. The old single-host `/remote` route
-still resolves and redirects to Hosts, so an
-existing bookmark keeps working.
+`Ctrl+Shift+S` starts a scan from anywhere, unless one is already running.
+`Alt+T` cycles themes, `F11` toggles fullscreen, `Escape` closes panels. The old
+single-host `/remote` route still resolves and redirects to Hosts, so an existing
+bookmark keeps working.

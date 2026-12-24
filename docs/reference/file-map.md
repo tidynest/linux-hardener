@@ -1,6 +1,6 @@
 # Linux Hardener - File Map
 
-**Last Updated**: 2026-12-21
+**Last Updated**: 2026-12-24
 
 This document lists all source files with their purpose and key exports.
 
@@ -170,7 +170,7 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/types.rs` | Re-exports from hardener-types | `pub use hardener_types::*` (backwards compatibility) |
 | `src/error.rs` | Error types | `HardeningError`, `Result<T>` |
 | `src/logging.rs` | Logging setup | `init_logger()` |
-| `src/file_utils.rs` | File utilities | `update_file_atomically()`, `read_config_file()`, `set_config_directive()`, `create_timestamped_backup()` |
+| `src/file_utils.rs` | File utilities | `update_file_atomically()`, `read_config_file()`, `set_config_directive()`, `create_timestamped_backup()`, `parse_config_value()` for a reader that keeps the first line and `parse_last_config_value()` for one that keeps the last, and the `login.defs` readers and writer `login_defs_definitions()`, `login_defs_number()`, `login_defs_int()`, `parse_pam_search_key()`, `set_login_defs_directive()` |
 | `src/binary_utils.rs` | Safe binary path resolution (CWE-426 prevention) | `resolve_binary()`, `TRUSTED_PATH` |
 | `src/text.rs` | Shortens text to a column's budget, ellipsis included in the count. Lived twice until 2026-08-25, and the two copies disagreed about whether the marker was charged against the budget, so a parameter named `max_chars` returned `max_chars + 3` in the PDF renderer | `truncate_string()` |
 | `src/executor/mod.rs` | Executor abstraction (trait + types) | `SystemExecutor`, `CommandOutput`, `FileMetadata`, `host_key_for()`, `host_keys_for()`, `session_host_key()`, `hostname_file_name()`, `session_is_root()` |
@@ -211,6 +211,7 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/ssh/auth_methods.rs` | Network | Decides whether an authentication method can finish a login on passwords alone under the `AuthenticationMethods` lists in force (#186). Also judges the opt-in second factor (#185): whether every list asks for the key before the account password, and whether one key alone is enough, which is all the remote mode can offer | `AUTHENTICATION_METHODS`, `finishes_alone()`, `requires_key_then_password()`, `key_alone_suffices()` |
 | `src/ssh/second_factor.rs` | Network | The opt-in second factor (#185): `[ssh.directives] AuthenticationMethods = "publickey,keyboard-interactive"` makes the plugin hold `AuthenticationMethods`, `KbdInteractiveAuthentication yes` and `UsePAM yes` together in `00-hardener.conf`. [ssh-second-factor.md](ssh-second-factor.md) describes the lockout guards apply runs before writing | `requested()`, `plan()`, `planned_lists()`, `shortfall()`, `check()`, `candidate_refusal()`, `match_refusal()`, `explain_unsatisfiable()`, `usable_lists()`, `password_alone()`, `Verdict`, `ELSEWHERE_PROBE_ADDRESS`, `LOCKOUT_EXCEPTION_KEY`, `UNLISTED_KEYS_EXCEPTION_KEY` |
 | `src/ssh/divergence.rs` | Network | What an sshd rollback left running against a configuration it could not reload onto (#142). Report-only; writes nothing | `sshd_divergences()` |
+| `src/ssh/staleness.rs` | Network | Whether a file sshd reads is newer than the last start or reload of the running sshd (#240). It compares the newest modification time with the unit's `StateChangeTimestamp` and raises `ssh-config-not-reloaded`. The time is a hint, so a probe that cannot answer is logged and not reported. Report-only; writes nothing | `finding()` |
 | `src/ssh/assess.rs` | Network | The body of `SshHardeningPlugin::scan`, extracted so the trait impl in `mod.rs` stays whole (a trait impl cannot span files) and the plugin's file count matches its seams. Reads whichever sshd_config layer is in force, resolves includes in sshd's own order, and reports the directives whose effective values violate the baseline | `scan()` |
 | `src/ssh/apply.rs` | Network | The body of `SshHardeningPlugin::apply`. Locks and checkpoints the config path the layered reader resolved, backs it up, writes the managed directives (the drop-in where the main file cannot win), gates every commit on `sshd -t`, and restarts sshd only after the candidate passed | `apply()` |
 | `src/ssh/validate.rs` | Network | The body of `SshHardeningPlugin::validate`, the dry-run preview. Reads through the same layered reader scan and apply use, so a preview cannot name a different file than the run it previews | `validate()` |
@@ -235,10 +236,10 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/services/mod.rs` | Services | Unnecessary services (xinetd, cups, avahi, etc.) |
 | `src/services/divergence.rs` | Services | What a service-minimisation rollback left running that its restored unit files do not name (#142). Report-only; writes nothing | `service_divergences()` |
 | `src/permissions/mod.rs` | FileSystem | Critical paths, SUID/SGID, world-writable. Where `/etc` holds nothing at all, `scan` reads the `/usr/etc` copy through `vendor_path_for()` and reports a violating vendor mode as a finding keyed on the `/etc` path, so the id stays `perm--etc-sudoers` while the title names the file in force. The vendor file is never written, so that finding's remediation is an install into `/etc`; `apply` is unchanged and still leaves a path absent from `/etc` alone | `PermissionCheck::VendorOnly`, `check_vendor_layer_permissions()`, `effective_directive()` |
-| `src/audit/mod.rs` | Audit | auditd rules for time, users, permissions |
+| `src/audit/mod.rs` | Audit | auditd rules for time, users, permissions. The scan also compares the loaded rules with the files in `/etc/audit/rules.d/`, and reports a category that is loaded and saved in none of them as `audit_rules_not_saved` (#240) |
 | `src/audit/divergence.rs` | Audit | What an audit rollback left the kernel's loaded rule set disagreeing with, on a host where that can be read at all (#142). Always reports one `Unverifiable` row naming #242, never `Diverged` and never an empty vector | `audit_divergences()` |
 | `src/audit/never_task.rs` | Audit | The `never` rule on the audit task list as it sits in the files under `/etc/audit/rules.d/` (#204). The scan reads that rule from the kernel; the apply and the dry run read it from disk through this module, so the two cannot disagree about which line is which. Classifies a line as the stock rule Fedora and openSUSE ship or as one somebody customised, surveys every `*.rules` file but the plugin's own, and comments out only the stock line, keeping the original text behind a `#`. `is_never_task_rule()` in `mod.rs` asks the same classifier | `classify_never_task_line()`, `survey_never_task_rules()`, `estimate_never_task()`, `apply_never_task()` |
-| `src/mac/mod.rs` | MAC | SELinux/AppArmor status |
+| `src/mac/mod.rs` | MAC | SELinux/AppArmor status, and on SELinux whether `/etc/selinux/config` keeps the host enforcing after a reboot (`selinux-config-not-enforcing`, #240) |
 | `src/mac/divergence.rs` | MAC | What a MAC rollback left enforcing that its restored files do not ask for, on a host where that can be read at all (#142). A detected SELinux or AppArmor system reports one `Unverifiable` row naming #242, never `Diverged`: an empty vector means "everything checkable came back" in this codebase, and this probe has not earned that claim there | `mac_divergences()` |
 | `src/updates/mod.rs` | Services | Patch latency, scan only. Three checks read from the local package cache through the executor, with no refresh: pending security updates (`apt-get -s upgrade`, `dnf -q -C check-update --security`, `zypper -n --no-refresh -x list-patches`), whether anything installs updates automatically (`apt-config dump` on Debian and Ubuntu, the dnf-automatic timers plus `apply_updates` on Fedora and Rocky, a manual item on Arch, openSUSE and Gentoo), and the age of the package lists against a seven day limit |
 | `src/tests.rs` | Tests | Unit tests for the crate root | Test-only; reached the crate through `crate::` already, so no import changed |
@@ -269,6 +270,7 @@ pub trait HardeningPlugin: Send + Sync {
 | `src/ssh/auth_methods/tests.rs` | Tests | Unit tests for `src/ssh/auth_methods.rs` | Test-only; `super` resolves to `crate::ssh::auth_methods` |
 | `src/ssh/second_factor/tests.rs` | Tests | Unit tests for `src/ssh/second_factor.rs`, the guards included, against `MockExecutor`, and two root-gated `#[ignore]`d tests against a real sshd: its `sshd -T` output read the way the guards read it (`real_sshd_output_is_read_the_way_the_guards_expect`), and Gentoo's layout accepted once the line above its foot `Include` is switched on (`real_sshd_runs_the_second_factor_once_a_line_above_a_foot_include_is_on`) | Test-only; `super` resolves to `crate::ssh::second_factor` |
 | `src/ssh/divergence/tests.rs` | Tests | Unit tests for `src/ssh/divergence.rs` | Test-only; `super` resolves to `crate::ssh::divergence` |
+| `src/ssh/staleness/tests.rs` | Tests | Unit tests for `src/ssh/staleness.rs`: How the `stat` and `systemctl show` answers are parsed. The scan cases are in `tests/ssh_mock_tests.rs` | Test-only; `super` resolves to `crate::ssh::staleness` |
 | `src/strictness/tests.rs` | Tests | Unit tests for `src/strictness.rs` | Test-only; `super` resolves to `crate::strictness` |
 
 ### Plugin Constants (Examples)
@@ -576,11 +578,11 @@ pub struct ScanRunner {
 | `styles.css` | Base styles plus the 7-theme system (`[data-theme="..."]` overrides, incl. light Daywatch and WCAG AAA High Contrast); the ink frame (posture strip plus sidebar on `--bg-ink`), the score hero and the hardening area map | CSS Variables, utility classes (.truncate, .sr-only, .skip-link), tabs, sidebar, posture strip, score hero, area map, buttons, tables, forms |
 | `src/lib.rs` | Main App component and WASM entry point; defines seven routes (Dashboard, Analysis, Hardening, Hosts at `/fleet`, Fleet Apply, Scheduler, Settings) plus a `/remote` -> `/fleet` redirect, mounts the grouped `Sidebar`, and owns the sole theme apply/persist `Effect` | `App`, `#[wasm_bindgen(start)] main()` |
 | `src/types.rs` | Re-exports from hardener-types, and nothing else. It defined `CheckpointInfo`, `CheckpointList`, `ScanSessionInfo`, `CheckpointDetail` and `CheckpointFileInfo` by hand until #157; those five now come from `hardener-types/src/checkpoint.rs`, so no type in the UI is a copy of a backend one | `pub use hardener_types::*` (ApplyResult, Change, ChangeType, CheckpointDetail, CheckpointFileInfo, CheckpointInfo, CheckpointList, ComplianceFramework, ComplianceMapping, ComplianceReport, ComplianceSummary, ConfigSummary, ControlResult, ControlStatus, FileRestoreAction, FileRestoreResult, Finding, FindingCategory, FindingPolicyException, PluginId, PluginMetadata, RollbackResult, ScanResult, ScanSessionInfo, Severity, UncheckedCheck, ValidationIssue, ValidationReport, WrittenException), scheduler re-exports (SchedulerUiConfig, NotificationUiConfig, EmailUiConfig, WebhookUiConfig, TestNotificationResult) |
-| `src/state/mod.rs` | Reactive state | `AppState` (24 signals; `last_scan_completed_at` is the history-backed last-scan stamp one `Effect` in `App` owns), `unchecked_tally()`, `SchedulerForm` (the lifted Scheduler-page form bundle, imported by `pages/scheduler_page.rs` and `components/notification_section.rs`) |
+| `src/state/mod.rs` | Reactive state | `AppState` (24 signals; `last_scan_completed_at` is the history-backed last-scan stamp one `Effect` in `App` owns; `scan_in_progress()` and `begin_scan()` keep a plain and a privileged scan from running at once), `unchecked_tally()`, `SchedulerForm` (the lifted Scheduler-page form bundle, imported by `pages/scheduler_page.rs` and `components/notification_section.rs`) |
 | `src/tauri_bindings.rs` | Tauri command bindings | `tauri_available`, `invoke_scan`, `invoke_deep_scan`, `invoke_apply`, `invoke_apply_dry_run`, `invoke_generate_report`, `invoke_export_report`, `invoke_get_latest_scan`, `invoke_get_checkpoints`, `invoke_create_checkpoint`, `invoke_delete_checkpoint`, `invoke_get_scan_history`, `invoke_get_scan_session`, `invoke_get_checkpoint_detail`, `invoke_rollback`, `invoke_list_remote_hosts`, `invoke_save_remote_host`, `invoke_delete_remote_host`, `invoke_connect_remote`, `invoke_disconnect_remote`, `invoke_remote_scan`, `invoke_fleet_scan`, `invoke_fleet_apply`, `invoke_fleet_rollback`, `invoke_get_host_history`, `invoke_list_plugins`, `invoke_get_scheduler_config`, `invoke_save_scheduler_config`, `invoke_test_notification`, `invoke_validate_config`, `invoke_pick_config_file`, `invoke_add_policy_exception`, `invoke_remove_policy_exception` (both called from the finding row's Accept/Remove control in `components/findings_tab.rs`) |
-| `src/keyboard.rs` | Global keyboard event handler | Ctrl+1-5 page nav (`/`, `/analysis`, `/hardening`, `/fleet`, `/scheduler`; Ctrl+4 navigates straight to `/fleet`, not through the retained `/remote` redirect, and Fleet Apply and Settings have no shortcut yet), Ctrl+Shift+S scan from anywhere, Alt+T theme cycle, Escape priority chain, F11 fullscreen |
+| `src/keyboard.rs` | Global keyboard event handler | Ctrl+1-7 page nav (`/`, `/analysis`, `/hardening`, `/fleet`, `/scheduler`, `/fleet-apply`, `/settings`, looked up in `page_shortcut()`; Ctrl+4 navigates straight to `/fleet`, not through the retained `/remote` redirect), Ctrl+Shift+S scan from anywhere unless a scan is running, Alt+T theme cycle, Escape priority chain, F11 fullscreen |
 | `src/navigation.rs` | Navigation signal helpers | Page routing helpers for keyboard and UI nav |
-| `src/utils/mod.rs` | Utils module exports and preview/apply helpers | `annotate_preview()`, `PreviewDecision`, `apply_change_summary()`, `is_auth_cancelled()`, `parse_rate_limit_wait_secs()`, `unchecked_honesty_line()`, `apply_written_exception()`, `clear_exception()`, `PluginFinding`, `profile_badge_label()` (suppresses the `Generic` default, otherwise delegates to `hardener_types::profile_label`); `theme` mod |
+| `src/utils/mod.rs` | Utils module exports and preview/apply helpers | `annotate_preview()`, `PreviewDecision`, `apply_change_summary()`, `is_auth_cancelled()`, `parse_rate_limit_wait_secs()`, `unchecked_honesty_line()`, `apply_written_exception()`, `clear_exception()`, `adhoc_target_error()` (refuses an ad-hoc target that is malformed, already added or already a saved host, for Hosts and Fleet Apply), `PluginFinding`, `profile_badge_label()` (suppresses the `Generic` default, otherwise delegates to `hardener_types::profile_label`); `theme` mod |
 | `src/utils/theme.rs` | Shared theme metadata plus the single apply/persist side effects; the only writer of `<html data-theme>` and the `theme` localStorage key | `THEMES` (7 themes), `apply_theme()`, `get_stored_theme()`, `store_theme()` |
 | `src/utils/tests.rs` | Unit tests for `src/utils/mod.rs` | Test-only; that file *is* the module `utils`, so its tests go in the directory it already owns |
 | `src/utils/theme/tests.rs` | Unit tests for `src/utils/theme.rs` | Test-only; `super` resolves to `crate::utils::theme` |
@@ -604,7 +606,7 @@ pub struct ScanRunner {
 
 | File | Purpose | Key Exports |
 |------|---------|-------------|
-| `src/components/security_score.rs` | Main security score gauge with compliance-based calculation; also renders the deep-scan "Run with sudo" offer inline when unprivileged results contain unverifiable checks (replaces the old UncheckedBanner) | `SecurityScore`, `calculate_all_scores()`, `FrameworkScore` |
+| `src/components/security_score.rs` | Main security score gauge with compliance-based calculation; also renders the deep-scan "Verify with sudo" offer inline when unprivileged results contain unverifiable checks (replaces the old UncheckedBanner) | `SecurityScore`, `calculate_all_scores()`, `FrameworkScore` |
 | `src/components/recent_activity.rs` | Recent scan/apply activity summary | `RecentActivity` |
 | `src/components/posture_strip.rs` | Read-only statusline above `<main>` on every route: score and band, live critical and high counts, the last-scan stamp, a scanning segment. No button, heading or live region, for the test reasons in its module doc | `PostureStrip` |
 | `src/components/area_map.rs` | Dashboard area map: one tile per hardening area in Hardening page order, banded by the worst live severity, with not-scanned, disabled-by-config and scan-failed states that cannot pass for clean; pure half unit-tested on the host | `AreaMap`, `area_tiles()`, `live_counts()`, `AreaTile`, `AreaStatus`, `LiveCounts` |
@@ -612,22 +614,22 @@ pub struct ScanRunner {
 | `src/components/tabs.rs` | Reusable tab bar and panel with WAI-ARIA | `TabBar`, `TabDef` (id, label, badge), `TabPanel` (id, index, active_tab) |
 | `src/components/findings_tab.rs` | Findings tab wrapper for Analysis page; each row's detail carries an Accept/Remove-exception control, keyed per plugin id + `finding_exception_key` so two plugins keying on the same word cannot collide | `FindingsTab` |
 | `src/components/exception_modal.rs` | The form that writes one finding's policy exception: required reason, optional approved-by/ticket/expires, rendered through the shared `Modal` | `ExceptionModal`, `ExceptionDraft` |
-| `src/components/compliance_tab.rs` | Compliance framework selection and reports with status feedback | `ComplianceTab` |
+| `src/components/compliance_tab.rs` | Compliance framework selection and reports with status feedback. The chips choose which generated reports show, and the status counts filter the controls of their own report | `ComplianceTab` |
 | `src/components/configure_section.rs` | Profile selection and plugin toggles | `ConfigureSection` |
 | `src/components/configure_section/tests.rs` | Unit tests for `src/components/configure_section.rs` | Test-only; `super` resolves to `crate::components::configure_section` |
 | `src/components/segmented_control.rs` | Reusable WAI-ARIA segmented control (roving-tabindex radiogroup); shared by the Fleet Apply mode toggle and the Hardening protection-level control | `SegmentedControl` |
 | `src/components/history_section.rs` | Apply results and checkpoint management with refresh button | `HistorySection` |
-| `src/components/modal.rs` | Shared modal shell used by every dialog: backdrop, Escape and backdrop-click dismissal, dialog ARIA, and focus-on-mount. Swallows Escape so dismissing a dialog cannot also advance the global `keyboard.rs` priority chain and discard a pending apply review | `Modal` |
+| `src/components/modal.rs` | Shared modal shell used by every dialog: backdrop, Escape and backdrop-click dismissal, dialog ARIA, focus on mount, a Tab trap at the two ends of the dialog, and focus back to the opener on close. Swallows Escape so dismissing a dialog cannot also advance the global `keyboard.rs` priority chain and discard a pending apply review | `Modal` |
 | `src/components/rollback_modal.rs` | Rollback confirmation modal for the Hardening History timeline (confirm, restoring, and per-file result stages) | `RollbackModal` |
 | `src/components/card.rs` | Reusable card container component | `Card`, `HeadingLevel` |
 | `src/components/theme_toggle.rs` | Theme quick-switch `<select>` in the sidebar, bound to the shared `AppState.theme` signal (presentational only; the App `Effect` applies/persists it) | `ThemeToggle` |
 | `src/components/theme_picker.rs` | Settings page theme swatch grid: WAI-ARIA radiogroup of live-coloured preview cards, one per `THEMES` entry | `ThemePicker` |
 | `src/components/status_icons.rs` | Shared status/flag inline SVG icon set (applied/failed/manual/skipped plus the help affordance), declared through a `status_icon!` macro and re-exported from `components/mod.rs` | `IconCheck`, `IconInfo`, `IconX`, `IconWrench`, `IconMinus` |
 | `src/components/icons.rs` | Inline SVG icon set for the sidebar navigation, the brand mark and the findings-row disclosure, declared through a `nav_icon!` macro. The module is private; callers reach it as `super::icons::...` | `IconDashboard`, `IconAnalysis`, `IconHardening`, `IconFleet`, `IconFleetApply`, `IconScheduler`, `IconSettings`, `IconChevronCollapse`, `IconChevron`, `IconShieldMark` |
-| `src/components/host_form.rs` | Add/edit remote host profile form | `HostForm` |
+| `src/components/host_form.rs` | Add/edit remote host profile form. The page owns its saving flag, so the dialog cannot be dismissed while a save runs | `HostForm` |
 | `src/components/host_panel.rs` | Expanded per-host panel: connection strip, collapsible compliance detail, collapsible findings, and the per-host scan-history timeline; rendered when a `HostRow` is expanded | `HostPanel`, `HostConnState` |
 | `src/components/host_row.rs` | One Hosts-page inventory row (name, target, connection dot, severity tallies, framework score strip) that expands in place into a `HostPanel` | `HostRow` |
-| `src/components/scan_history_tab.rs` | Scan history timeline for Analysis page | `ScanHistoryTab` |
+| `src/components/scan_history_tab.rs` | Scan history timeline for Analysis page; loads on mount and again when a scan ends | `ScanHistoryTab` |
 | `src/components/schedule_section.rs` | Cron schedule configuration form | `ScheduleSection` |
 | `src/components/notification_section.rs` | Email and webhook notification config | `NotificationSection` |
 | `src/components/config_file_card.rs` | Config file picker card component (text input, browse, validation) | `ConfigFileCard` |
@@ -636,7 +638,9 @@ pub struct ScanRunner {
 | `src/components/form_helpers.rs` | Shared JsCast event extraction helpers | `input_value()`, `checkbox_checked()`, `select_value()` |
 | `src/components/fleet_outcome_row.rs` | One host's Fleet Apply/rollback outcome row, rendered from a pre-computed `OutcomeView` (`utils::fleet_apply_cells` / `fleet_rollback_cells`) | `FleetOutcomeRow` |
 | `src/components/adhoc_host_input.rs` | Ad-hoc SSH target entry for fleet scans (host:user@addr rows, add/remove) | `AdhocHostInput` |
-| `src/components/adhoc_host_input/tests.rs` | Unit tests for `src/components/adhoc_host_input.rs` | Test-only; `super` resolves to `crate::components::adhoc_host_input` |
+| `src/components/modal/tests.rs` | Unit tests for `src/components/modal.rs`: Which control a Tab press wraps to | Test-only; `super` resolves to `crate::components::modal` |
+| `src/keyboard/tests.rs` | Unit tests for `src/keyboard.rs`: The page shortcut lookup | Test-only; `super` resolves to `crate::keyboard` |
+| `src/state/tests.rs` | Unit test for `src/state/mod.rs`: A scan cannot begin while one of either kind runs | Test-only; that file *is* the module `state`, so its tests go in the directory it already owns |
 
 **Note**: This crate depends only on `hardener-types` for shared types to ensure WASM compatibility. External dependencies include Leptos (WASM framework), wasm-bindgen, and web-sys for browser APIs.
 
@@ -693,6 +697,7 @@ written home.
 | `src/commands/config_summary_tests.rs` | Tests for what the config picker card reports about a file it just loaded, 9 tests | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/checkpoint_detail_tests.rs` | Tests for `checkpoint_to_detail`, the mapping behind the history expander's file list, 6 tests | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/test_notification_tests.rs` | Tests for `test_notification_verdict`, the one line the settings pane shows after a test send, 6 tests | Test-only; `super` resolves to `crate::commands` |
+| `src/commands/notification_form_tests.rs` | Tests for `notification_test_config`, the settings a test send uses when the form has unsaved values, 7 tests. They pin what is kept from the saved config, and that saved `headers` stay behind when the typed URL has another origin | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/export_destination_tests.rs` | Tests for `export_destination`, where a compliance export is written and when the path is refused, 7 tests | Test-only; `super` resolves to `crate::commands` |
 | `src/commands/format_timestamp_tests.rs` | Tests for `format_timestamp`, the Unix-seconds text the history and checkpoint commands return, 2 tests: a known second renders as UTC, and the last second of year 9999, which the time library cannot hold, gives `Invalid timestamp: N` with the number it was given | Test-only; `super` resolves to `crate::commands`, so the private function stays reachable |
 | `src/commands/apply_args_tests.rs` | Tests for `apply_args`, the argv `run_apply` and `run_apply_dry_run` share, 5 tests. The two commands built the same vector twice and differed in `--dry-run`, so after the merge that one flag is all that stands between a preview and a real modification of the host, and `dry_run_adds_the_flag_and_a_real_apply_does_not` is the test that goes red when it is dropped | Test-only; `super` resolves to `crate::commands` |
@@ -755,7 +760,7 @@ pub async fn run_scan(plugin_ids: Option<Vec<String>>,
     config_path: Option<String>,) -> Result<Vec<ScanResult>, String>
 pub async fn save_remote_host(profile: RemoteHostProfile) -> Result<(), String>
 pub async fn save_scheduler_config(config: hardener_types::scheduler::SchedulerUiConfig,) -> Result<String, String>
-pub async fn test_notification() -> Result<hardener_types::scheduler::TestNotificationResult, String>
+pub async fn test_notification(notifications: Option<hardener_types::scheduler::NotificationUiConfig>,) -> Result<hardener_types::scheduler::TestNotificationResult, String>
 pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 ```
 
@@ -862,8 +867,8 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/screenshots/serve.py` | Localhost SPA server on port 8137 for that directory: unknown paths fall back to `index.html`, so the Leptos client-side router resolves `/analysis`, `/fleet-apply` and the rest |
 | `scripts/screenshots/shoot.py` | Captures the seven static routes through `chromium --headless --screenshot`, trimmed to content height. Cannot reach a state behind a click, which is why `capture-docs.js` exists beside it |
 | `scripts/screenshots/capture-docs.js` | Drives all 23 states `docs/assets/screenshots/` documents, at a fixed 1920x1080, with Playwright out of `gui-tests/node_modules`. Each shot names a `ready` selector that exists ONLY in the state it claims and fails when it never appears: twelve of the first run's twenty-three failed on selectors guessed from the previous corpus, and a capture step that clicked and hoped would have written a plausible PNG of the wrong screen |
-| `scripts/screenshots/mock-scan.json` | Curated demo `get_latest_scan` payload, wire-shaped like `hardener_types::ScanResult`. Used by `shoot.py`'s route shots; `tauri-mock.js` answers that command itself for `capture-docs.js` |
-| `scripts/screenshots/mock-reports.json` | Curated `generate_compliance_report` payload, real `ComplianceReport` JSON, regenerable with `hardener report --scenario all --report-format json --quiet` |
+| `scripts/screenshots/mock-scan.json` | Curated demo `get_latest_scan` payload, wire-shaped like `hardener_types::ScanResult`. `build.py` copies it into `serve/` and nothing reads it there: `tauri-mock.js` answers that command itself, for `shoot.py` and `capture-docs.js` alike |
+| `scripts/screenshots/mock-reports.json` | Curated `generate_compliance_report` payload, real `ComplianceReport` JSON, regenerable with `hardener report --scenario all --report-format json --quiet`. Copied like `mock-scan.json`, and read by nothing either |
 | `scripts/screenshots/README.md` | How to run the harness, and why its IPC fixture is `gui-tests/tauri-mock.js` rather than a copy of its own |
 | `scripts/validate/validate_naming.py` | Naming convention validator |
 | `scripts/validate/validate_all.py` | Master validation orchestrator |
@@ -1023,44 +1028,44 @@ compares every row with the tree on each run. Treat them as the size of each
 crate's declared test surface, and read the workspace run itself for what
 passed.
 
-The table covers the ten crates under `crates/` and sums to 2701. The eleventh
-workspace member, `src-tauri`, carries 194 more, which is why the tree total the
-evidence ledger records is 2895 and not this table's sum.
+The table covers the ten crates under `crates/` and sums to 2825. The eleventh
+workspace member, `src-tauri`, carries 201 more, which is why the tree total the
+evidence ledger records is 3026 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
-| hardener-common | `error.rs`, `file_utils.rs`, `binary_utils.rs`, `text.rs`, `vendor_config.rs`, `executor/mod.rs`, `executor/mock.rs` | `common_types.rs`, `error_tests.rs`, `file_utils_tests.rs`, `common/mod.rs` | 139 |
-| hardener-compliance | `generator.rs`, `profiles.rs`, `scan_evidence.rs`, `config.rs`, `frameworks/iso27001.rs`, `output/mod.rs`, and five of `output/`: `text.rs`, `json.rs`, `csv.rs`, `html.rs`, `pdf.rs` | `assessment_honesty.rs`, `config_tests.rs`, `framework_tests.rs`, `report_tests.rs` | 143 |
+| hardener-common | `error.rs`, `file_utils.rs`, `binary_utils.rs`, `text.rs`, `vendor_config.rs`, `executor/mod.rs`, `executor/mock.rs` | `common_types.rs`, `error_tests.rs`, `file_utils_tests.rs`, `common/mod.rs` | 153 |
+| hardener-compliance | `generator.rs`, `profiles.rs`, `scan_evidence.rs`, `config.rs`, `frameworks/iso27001.rs`, `output/mod.rs`, and five of `output/`: `text.rs`, `json.rs`, `csv.rs`, `html.rs`, `pdf.rs` | `assessment_honesty.rs`, `config_tests.rs`, `framework_tests.rs`, `report_tests.rs` | 151 |
 | hardener-state | `db.rs`, `hash_chain.rs`, `signing.rs`, `manager.rs`, `checkpoint.rs`, `audit.rs`, `scan_manager.rs` | `audit_tests.rs`, `checkpoint_system.rs`, `db_tests.rs`, `scan_manager_tests.rs`, `signing_tests.rs`, `common/mod.rs` | 172 |
 | hardener-distro | `lib.rs` | - | 9 |
 | hardener-scheduler | `config.rs`, `db.rs`, `json_store.rs`, `runner.rs`, `daemon.rs`, `systemd.rs`, `schedule.rs`, `notification/*.rs` | - | 131 |
-| hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and sixteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `confirm.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary) | 399 |
-| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1189 |
-| hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `context.rs`, `config_write.rs`, `executor/local.rs`, `executor/ssh.rs`, `executor/login_check.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 264 |
+| hardener-cli | `cli.rs`, `output.rs`, `ssh_config.rs`, and sixteen of `commands/`: `apply.rs`, `audit.rs`, `batch.rs`, `checkpoint.rs`, `confirm.rs`, `exception.rs`, `exception/document.rs`, `history.rs`, `plugin_filter.rs`, `privilege.rs`, `report.rs`, `report_wizard.rs`, `scan.rs`, `scope.rs`, `state.rs`, `systemd.rs` | `batch_ssh_integration.rs` (live-sshd, `#[ignore]`), `ssh_refusal.rs` (drives the built binary), `config_flag.rs` (drives the built binary), `quiet_output.rs` (drives the built binary), `output_artefacts.rs` (drives the built binary), `scope_tests.rs` (drives the built binary), `packaging_wrapper.rs` (reads the RPM spec as text) | 400 |
+| hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `ssh/staleness.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1265 |
+| hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `context.rs`, `config_write.rs`, `executor/local.rs`, `executor/ssh.rs`, `executor/login_check.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 274 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 97 |
-| hardener-ui | `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, `components/configure_section.rs`, `components/adhoc_host_input.rs`, `components/area_map.rs`, `components/security_score.rs`, `components/schedule_section.rs` | - | 158 |
+| hardener-ui | `keyboard.rs`, `state/mod.rs`, `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, and seven of `components/`: `area_map.rs`, `compliance_tab.rs`, `configure_section.rs`, `modal.rs`, `scan_history_tab.rs`, `schedule_section.rs`, `security_score.rs` | - | 173 |
 
 ### Executor and Mock Test Files
 
 Added with the executor abstraction in v0.3.0 and grown considerably since;
 counts measured the same way as the table above, last re-counted on
-2026-12-21. No validator checks this table.
+2026-12-24. No validator checks this table.
 
 | File | Purpose | Annotations |
 |------|---------|-------------|
 | `hardener-core/tests/inventory_shared_path.rs` | `load`/`save` against the shared inventory path | 3 |
 | `hardener-core/tests/mock_executor_tests.rs` | MockExecutor unit tests | 15 |
 | `hardener-core/tests/ssh_executor_tests.rs` | SshExecutor unit/integration tests | 19 |
-| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 585 |
-| `hardener-plugins/tests/ssh_integration_tests.rs` | Plugin SSH integration tests | 14 |
+| `hardener-plugins/tests/*_mock_tests.rs` | Mock-based plugin tests (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`) | 630 |
+| `hardener-plugins/tests/ssh_integration_tests.rs` | Plugin SSH integration tests | 15 |
 
 ---
 
 ## GUI Tests (Playwright + Desktop)
 
-**187 Playwright tests in 12 files target the Web UI across every distro in `DISTRO_ORDER`, green on all seven at 187 of 187 on 2026-12-20**, the v1.11.1 release run. [distribution-validation.md](distribution-validation.md) keeps that reading current. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
+**213 Playwright tests in 13 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 26 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
 
-**The per-file rows in the table below no longer sum to the measured total.** Adding the id ranges each row states, with `themes.spec.js`'s 35 generated screenshots and `T-DIVG-03`'s two widths counted, gave 149 against the 154 of 2026-08-16 and gives 151 against the 156 of 2026-08-18. The 154 is the measured figure and the rows are hand-written, so it is the rows that have drifted, not the total. **Which rows is not recorded here because it was not measured**: re-derive them from `npx playwright test --list` rather than by arithmetic.
+The rows below were counted again from the spec files on 2026-12-24, and they add up to the 213. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
 
 ### Test Files
 
@@ -1075,18 +1080,19 @@ counts measured the same way as the table above, last re-counted on
 | `scripts/test/gui/tauri-ux-test.sh` | Hyprland-based UX tests (43 tests: keyboard nav, tab bars, detail panels, fullscreen, skip link) |
 | `gui-tests/debug-tabs.mjs` | Tab system debugging helper |
 | `gui-tests/tests/helpers.js` | Shared test helpers and utilities |
-| `gui-tests/tests/dashboard.spec.js` | T-DASH-01..09 (9 tests): score, scan trigger, navigation, activity |
-| `gui-tests/tests/analysis.spec.js` | T-FIND-01..11, T-COMP-01..08, T-EXC-01..05 (24 tests): findings, compliance and finding-row exception authoring |
-| `gui-tests/tests/hardening.spec.js` | T-CONF-01..10, T-HIST-01..06, T-APPLY-01..04, T-DIVG-01..05 (26 tests): configure, history, what an executed apply produces, and the rollback modal's divergence section. T-DIVG-03 is parameterised over two widths (`-wide`, `-narrow`), so the five DIVG ids run as 6 tests |
+| `gui-tests/tests/dashboard.spec.js` | T-DASH-01..13 (13 tests): Score, scan trigger, navigation and its shortcuts, activity, the area map |
+| `gui-tests/tests/analysis.spec.js` | T-FIND-01..19, T-COMP-01..12, T-EXC-01..05 (37 tests): Findings, the state label, the lockout between a plain and a privileged scan, compliance and its filters, and finding-row exception authoring. T-FIND-18 runs once on Analysis and once on the Dashboard |
+| `gui-tests/tests/hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..16, T-APPLY-01..05, T-DIVG-01..05 (39 tests): Configure, history, what an executed apply produces, and the rollback modal's divergence section. T-DIVG-03 is parameterised over two widths (`-wide`, `-narrow`), so the five DIVG ids run as 6 tests |
 | `gui-tests/tests/rollback-modal.spec.js` | T-RBM-01..09 (9 tests): the rollback modal's lifecycle around that divergence section |
+| `gui-tests/tests/modal.spec.js` | T-MODAL-01..09 (9 tests): What the shared modal shell gives every dialog, which is the Tab trap, focus return and Escape, and the host dialog while its save runs |
 | `gui-tests/tests/themes.spec.js` | T-THEME-01..09 (9 tests + 42 screenshots): all 7 themes. T-THEME-08 covers High Contrast and reads `body`'s computed colours as well as the attribute, because a beaten cascade renders as no theme and still carries the attribute; T-THEME-09 holds the selector's option list against this file's own list, so the next theme added cannot arrive uncovered. The 42 are generated at collection time from 6 states x 7 themes, the sixth being the rollback modal so that `.modal` is weighed in every theme rather than in one |
 | `gui-tests/tests/errors.spec.js` | T-ERR-01..04 (4 tests): error handling and dismiss |
 | `gui-tests/tests/contrast.spec.js` | T-CONTRAST (7 tests, one per theme): the computed-cascade half of contrast checking (#158). Drives 13 routes, 11 of them into a state the default fixture does not produce. [distribution-validation.md](distribution-validation.md) carries the full row in its Spec Inventory |
 | `gui-tests/tests/contrast-math.js` | The WCAG arithmetic behind `contrast.spec.js`: relative luminance, contrast ratio, source-over compositing of a translucent backdrop stack, which it no longer holds alone now that `validate_contrast.py` composites against declared surfaces, and the large-text threshold. Split out so it can be proved without a browser; `node gui-tests/tests/contrast-math.js` runs a self-check whose oracle is #158's own hand measurements |
-| `gui-tests/tests/fleet.spec.js` | T-FLEET-01..10 (10 tests): Fleet scan view, including the expanded host's persisted history rail |
+| `gui-tests/tests/fleet.spec.js` | T-FLEET-01..14 (14 tests): Fleet scan view, including the expanded host's persisted history rail, the state label on its findings, a refused duplicate target and a list that fails to reload after a save |
 | `gui-tests/tests/fleet-apply.spec.js` | T-FAPPLY-01..09 (9 tests): Fleet Apply mode toggle, selection and confirm modal |
 | `gui-tests/tests/remote.spec.js` | T-REMOTE-01..03 (3 tests): the `/remote` redirect, the saved host list, the Add Host form |
-| `gui-tests/tests/scheduler.spec.js` | T-SCHED-01..07 (7 tests): Scheduler and notification configuration, and the two notes shown only while scheduled scanning is off |
+| `gui-tests/tests/scheduler.spec.js` | T-SCHED-01..10 (10 tests): Scheduler and notification configuration, the two notes shown only while scheduled scanning is off, a page that is not editable before its config arrives, and a test send with unsaved values |
 | `gui-tests/tests/settings.spec.js` | T-SET-01..08 (8 tests): the Settings page, the Appearance theme swatch grid (`ThemePicker`'s roving-tabindex keyboard nav and `aria-checked` state), and the About block's version/build identity |
 | `gui-tests/output-dir.js` | Per-distro output/report path helper (`test-results/<distro>`, `test-reports/<distro>.json`), required by `playwright.config.js` and `tests/helpers.js` so the two do not disagree about the path |
 
@@ -1101,4 +1107,4 @@ counts measured the same way as the table above, last re-counted on
 
 ---
 
-**Last Updated**: 2026-12-21
+**Last Updated**: 2026-12-24

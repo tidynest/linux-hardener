@@ -460,6 +460,14 @@ apply also fails by design, because there is no auditd for `augenrules --load`
 and `systemctl restart auditd` to reach, which is why that section judges the
 filesystem and not the exit status.
 
+**The comparison of loaded with saved audit rules rests on a mock (#240).** It
+matches category names only, so a saved rule that differs from the loaded one
+inside the same category is not seen, and it has not run against a real kernel.
+It takes `/etc/audit/rules.d` as the source of the boot rules, so a host that
+loads a hand-written `/etc/audit/audit.rules` is told its rules are not saved.
+That `augenrules` skips a file whose name starts with a dot was read from one
+installed copy of the script.
+
 **The `never,task` finding rests on a mock for the scan and on one host for the
 kernel.** The check added for #201 reads `auditctl -l` like every other audit
 check, so it too is the plugin agreeing with a fixture it was handed. The kernel
@@ -511,10 +519,10 @@ or not. These follow, and an operator should know them:
   `never,task` rule added by hand beside them was gone after the next run.
   Added to an otherwise empty kernel it survived the load, and the run
   failed naming it. No test in the tree repeats any of this.
-- Over SSH as a user who is not root, the rules directory cannot be read and
-  the executor reports it as empty, not as unreadable. The dry run and the
-  apply then say nothing about the rule at all. A local run reports the
-  directory as one it could not read.
+- Over SSH as a user who is not root, a rules directory that cannot be listed
+  is reported as unreadable, as it is on a local run. The tests of this run the
+  listing command in a local shell and feed the parser fixed text. No SSH host
+  has been through it.
 
 **`mac-hardening` has an oracle for its no-op case only, and the safety point
 below is unchanged by it.** The differential suite proves the apply writes
@@ -541,6 +549,12 @@ anywhere reads the host back after that apply. **If you run
 `hardener apply --all`, MAC hardening is included**, on a plugin whose live
 behaviour no reading has ever confirmed. `disabled_plugins = ["mac-hardening"]`
 in the configuration is how you decline it.
+
+Two later additions to that plugin rest on the same mock. The comparison of the
+running SELinux mode with `/etc/selinux/config` has not run on a host with
+SELinux. The meaning of `aa-status` exit code 2, which gives
+`apparmor-no-profiles`, comes from its manual page and not from a host without
+profiles.
 
 **The audit log cannot show that it is complete.** `hardener audit verify`
 walks the hash chain and catches an entry that was edited or reordered, and a
@@ -581,21 +595,46 @@ it (#240).** Each finding and each clean plugin says whether it read the
 running state, the saved config, or both. That word is set by hand where the
 finding is built, and no test compares it with what the probe behind it did,
 so a check that reads a file and is labelled `Running` would pass every test.
-SSH findings are all `Saved`, and nothing reads the configuration the running
-sshd holds, so an sshd_config edited and never reloaded is still judged by the
-file, whatever the daemon is doing. Three things from the issue are not built:
-A finding for audit rules the kernel has loaded that differ from the saved
-ones, a finding for an SELinux mode that differs from `/etc/selinux/config`,
-and a comparison of sshd's start time with the modification time of its files.
-Each adds a probe to a scan, and a scan test fails on any probe it did not
-register, so they wait for a session that can run the tests. The desktop shows
-the label on the findings list only: The fleet host panel and a clean plugin
-carry none. The one GUI test for it, T-FIND-16, reads the mock. It passed on
+Findings about an SSH directive are all `Saved`, and nothing reads the
+configuration the running sshd holds, so an sshd_config edited and never
+reloaded is still judged by the file, whatever the daemon is doing.
+
+**`ssh-config-not-reloaded` is a hint at that case and no proof.** It compares
+the newest modification time of the files sshd reads with the time systemd last
+saw the unit change state. It stays silent about several cases:
+
+- A reload that failed, because that moves the time too.
+- A file put in place with an old modification time.
+- A drop-in that was deleted, or a file edited behind a symbolic link.
+- A host with systemd older than 251, which cannot print the time as asked.
+
+Only mock tests cover it. It has never been compared with a real sshd.
+
+The desktop shows the label on the findings list and in the fleet host panel. A
+clean plugin carries none. The text and HTML reports print it, and tests look
+for it in the rendered string. For the PDF the tests look at the lines handed to
+the PDF library, no test reads the file back, and whether a line fits rests on an
+estimate of characters per line.
+
+The GUI test for the findings list, T-FIND-16, reads the mock. It passed on
 the host on 2026-12-21 against a release bundle served the way the container
 suite serves it, with the rest of `analysis.spec.js` at 29 of 29 and
 `contrast.spec.js` at 7 of 7, and it failed as it should when the served mock
-gave the SSH finding the wrong source. It has not run in the container suite on
-any distribution, which is why the suite's recorded size is still 187.
+gave the SSH finding the wrong source. T-FLEET-12, for the host panel, has not
+run at all. Neither has run in the container suite on any distribution, and that
+suite's last recorded run is still the one of 187 cases.
+
+**How a PAM setting is read comes from source and binaries, not from logins.**
+
+- How libeconf reads `login.defs` was taken from the source of libeconf 0.5.2
+  and 0.7.9 and of Linux-PAM 1.5.1, 1.5.3 and 1.7.1. No test runs a real
+  libeconf build.
+- Which line `pam_faillock`, `pam_pwhistory` and `pam_unix` obey when a setting
+  is defined twice was read from the Linux-PAM 1.7.4 binaries. No container run
+  has planted a duplicate.
+- That `pam_unix` rejects a number with text after it was read from the
+  installed Linux-PAM 1.7.4 and from upstream source. No test runs a real
+  `pam_unix`.
 
 ---
 
@@ -743,12 +782,12 @@ matching the two SSH suites in `crates/hardener-core` and
 whether you can read the result, not how much of the fleet path was exercised:
 four happy paths, against one container, started by hand.
 
-**Nothing that touches a wire runs by default or in CI.** Of the 46 tests the
-workspace suite skips, 28 need `SSH_TEST_HOST` and a booted fixture from
+**Nothing that touches a wire runs by default or in CI.** Of the 47 tests the
+workspace suite skips, 29 need `SSH_TEST_HOST` and a booted fixture from
 `scripts/containers/boot-ssh-test-container.sh`. A regression in the SSH
 transport is therefore invisible to `cargo test`.
 
-**The 91 in-crate `batch` tests never open a connection.** They are target
+**The 94 in-crate `batch` tests never hold a connection.** They are target
 parsing, output shaping and refusal policy over fixtures. Multi-host behaviour
 against real hosts, partial failure part-way across a fleet, and a privilege
 refusal from a host that genuinely refuses are unproven against anything live.
@@ -802,6 +841,12 @@ assert configuration shape and description formatting, and the fourth checks
 that attaching to a control socket nobody opened fails. The other fifteen are
 `#[ignore]`d behind `SSH_TEST_HOST`.
 
+**What the remote executor says about a missing path has met a local shell
+only.** The existence probe, the metadata probe and the `find -H` listing are
+tested by running the same command line in a local shell with GNU tools, and by
+feeding their parsers fixed text. None has been tried against a remote host as a
+user who may not reach the path, nor against a `stat` or `find` that is not GNU.
+
 **`--ssh-control-path` has one live test, and it is `#[ignore]`d.** The flag
 runs every command over a ControlMaster socket the operator opened, as the
 account that opened it. `test_ssh_executor_attach_runs_over_an_open_master`
@@ -809,6 +854,12 @@ needs both `SSH_TEST_HOST` and `SSH_TEST_CONTROL_PATH`; by default only the
 refusal of a socket nobody opened runs. `batch` refuses the flag and the
 desktop does not offer it, so a fleet run reaches a second-factor host only
 through a `Match` exemption.
+
+**No test asserts the warning of an apply that has no checkpoint manager.** Such
+an apply goes ahead with nothing to roll back to, and since 2026-12-24 it logs a
+warning that says so. One unit test covers that no checkpoint is reported then.
+The workspace has nothing that captures log output, so the wording and the level
+are read from the source.
 
 **The fresh login check after an SSH apply (#238) is proved live on seven
 containers, by a suite a person starts.** `scripts/test/login-check-suite.sh`
@@ -826,7 +877,9 @@ or in CI. What it does not cover:
   client, since the login runs from the host. A client that words the line
   differently would still warn, but with the wrong reason: that the host offers
   the account no key login at all, when the key was in fact accepted.
-  The suite's fourth case, key then password, is not built yet.
+  The suite has two cases for a second step, on arch only: One a person has to
+  answer, and one sshd refuses root. They are written and have not been run, and
+  the 21 above do not include them.
 - **A local apply.** It only warns. No loopback login is made, because it would
   not cross the firewall the way a remote one does, so nothing checks a local
   apply at all.
@@ -1438,16 +1491,17 @@ failing loudly.
 
 **The mock and the real command set are not the same set.**
 The `src-tauri/src/commands/` tree carries 32 `#[tauri::command]` functions;
-`gui-tests/tauri-mock.js` carries 34 distinct commands over 38 `case` labels,
+`gui-tests/tauri-mock.js` carries 35 distinct commands over 39 `case` labels,
 four of them appearing in both of the mock's two switch blocks
 (`get_checkpoints`, `run_apply`, `run_apply_dry_run`, `run_scan`). The two lists
-differ in both directions. `get_host_history` and `run_deep_scan` are real
+differed in both directions until 2026-12-24. `get_host_history` and `run_deep_scan` are real
 commands the frontend calls (`crates/hardener-ui/src/tauri_bindings.rs`, from
 `components/host_panel.rs` and the deep-scan action), and until 2026-08-18
 neither had a mock case: a Playwright run that reaches either path falls
 through to the mock's `default:` arm, which throws an "Unknown command" error
-naming the command it could not answer. `get_host_history` now has one, so
-`run_deep_scan` is the only real command the mock cannot answer.
+naming the command it could not answer. `get_host_history` got one
+that day and `run_deep_scan` on 2026-12-24, so the mock now answers every real
+command.
 
 **The two are not in the same position, and this paragraph said they were until
 2026-08-16.** It claimed no spec file mentions either command name, "so no test
@@ -1455,9 +1509,10 @@ reaches that path to trigger the throw either; both are simply untouched by the
 browser suite". The premise is true and **the inference does not hold**: a spec
 never names an IPC command that a component fires for it.
 
-- `run_deep_scan` is genuinely untouched. It sits behind a button no spec
-  clicks, and both call sites `match` on the result, so a run that did reach it
-  would surface an error rather than silence.
+- `run_deep_scan` was genuinely untouched. It sat behind a button no spec
+  clicked, and both call sites `match` on the result, so a run that did reach it
+  would have surfaced an error rather than silence. `T-FIND-18` and `T-FIND-19`
+  now click it. Neither has been run yet, and what they reach is the mock.
 - **`get_host_history` is reached on every fleet row expand**, which
   `T-FLEET-05`, `T-FLEET-08` and `T-FLEET-09` all perform. `HostPanel` fires it
   from a `spawn_local` on mount and takes the result through
@@ -1481,8 +1536,8 @@ the one validator that reads the mock's payload shapes at all, invokes 12 of the
 32 real commands (`run_scan`, `run_apply`, `list_plugins`, `run_rollback`,
 `run_fleet_scan`, `generate_compliance_report`, `add_policy_exception`,
 `remove_policy_exception`, `get_checkpoints`, `get_checkpoint_detail`,
-`get_scan_history`, `get_host_history`) to do it, so it does not catch the one
-uncovered real command or the three dead mock ones. It is what caught this one:
+`get_scan_history`, `get_host_history`) to do it, so it does not catch the three
+dead mock ones. It is what caught this one:
 the probe was added before the handler and reported `Unknown command:
 get_host_history`, which is the only reading in this document produced by a
 check written to fail first.
@@ -1491,6 +1546,14 @@ The practical reading for an operator: the command-line tool is the surface this
 release has the deepest evidence for; the desktop's interface is now exercised
 automatically against a stubbed backend, and the path from a button to a
 privileged command is still checked by eye.
+
+**The desktop changes of 2026-12-24 have not been checked by eye or by a
+container run.** Unit tests cover the decisions behind them, and browser cases
+against the mock are written for the filters on the compliance tab, the history
+that refreshes after a scan, the lockout between two scans and the focus handling
+in dialogs. That suite drives Chromium, and the desktop draws with WebKitGTK. The
+focus return has a known gap: Where the control that opened a dialog is replaced
+by a list reload, focus is not put back.
 
 **That eye-check was carried out on 2026-08-16**, driving the real desktop app
 against the real backend in a headless compositor, and it is worth recording
@@ -1666,11 +1729,11 @@ suite were 1693 on 2026-08-07, 1815 on 2026-08-08 and 1991 on 2026-08-12. **The
 1991 stood here, and in the ledger, after the baseline had moved on**;
 re-measure this figure rather than copying it forward again.
 
-**The 46 tests the workspace suite skips, and what each needs:**
+**The 47 tests the workspace suite skips, and what each needs:**
 
 | What it needs | Count | Where |
 |---|---:|---|
-| A live SSH host (`SSH_TEST_HOST`) | 28 | `crates/hardener-core/tests/ssh_executor_tests.rs` (15), `crates/hardener-plugins/tests/ssh_integration_tests.rs` (9), `crates/hardener-cli/tests/batch_ssh_integration.rs` (4) |
+| A live SSH host (`SSH_TEST_HOST`) | 29 | `crates/hardener-core/tests/ssh_executor_tests.rs` (15), `crates/hardener-plugins/tests/ssh_integration_tests.rs` (10), `crates/hardener-cli/tests/batch_ssh_integration.rs` (4) |
 | Root, and permission to change the host it runs on | 8 | one per plugin that applies changes, in each plugin's integration test file |
 | Root and an `sshd` binary (the `real_sshd` tests) | 3 | `crates/hardener-plugins/src/ssh/include/tests.rs` (1), `crates/hardener-plugins/src/ssh/second_factor/tests.rs` (2) |
 | The nftables fixture container | 3 | `crates/hardener-plugins/tests/ssh_integration_tests.rs` |
@@ -1683,12 +1746,14 @@ mutation-testing pass added two more `#[ignore]`d tests, `read_dir` and
 [evidence-ledger.md](evidence-ledger.md)); that is the whole of the 40-to-42
 change. It reached 15 on 2026-11-15, when `--ssh-control-path` (#185) added
 `test_ssh_executor_attach_runs_over_an_open_master`, and the three `real_sshd`
-library tests landed the same day, which took the total to 46.
+library tests landed the same day, which took the total to 46. It reached 47 on
+2026-12-24 with `ssh_apply_writes_crypto_lists_the_real_sshd_accepts_and_uses`,
+which has not been run yet.
 
-Seven of the 46 run in CI, in its root-tests job: the four root-gated
+Seven of the 47 run in CI, in its root-tests job: the four root-gated
 integration tests for kernel, permissions, pam and ssh, and the three
 `real_sshd` library tests. A `cargo test --workspace` run reports a larger
-ignored figure than 46, because it also builds a documentation-test binary for
+ignored figure than 47, because it also builds a documentation-test binary for
 each of the workspace's nine library crates and seven documentation examples are
 `#[ignore]`d as well.
 
@@ -1793,7 +1858,10 @@ upgrade, and the `replaces`, `Replaces`/`Breaks` and `Obsoletes` metadata that
 performs the rename swap is declared in the packaging and exercised by no test.
 The RPM spec and the debian recipe are not built by any test at all. Both
 installed the desktop binary from a path the build never writes until
-2026-12-20, which nothing caught.
+2026-12-20, which nothing caught. Since 2026-12-24 one test,
+`crates/hardener-cli/tests/packaging_wrapper.rs`, reads the desktop launcher out
+of the RPM spec as text. It would notice a launcher that names the wrong
+directory, and no RPM has been built to confirm the rest.
 
 Two narrower upgrade paths are tested, and they are the ones inside the data
 rather than around the package. `every_migration_restores_its_column` in

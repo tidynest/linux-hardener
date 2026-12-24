@@ -74,23 +74,23 @@ cargo test -- --nocapture                    # Print stdout/stderr from passing 
 sudo cargo test -- --ignored
 ```
 
-This runs all 46 `#[ignore]`d tests in the workspace, and root privileges alone
+This runs all 47 `#[ignore]`d tests in the workspace, and root privileges alone
 only satisfy 7 of them. The rest need a fixture the command above does not
 provide, and it does not skip them quietly when the fixture is missing:
 
 | Prerequisite | Count | What it unlocks |
 |---|---:|---|
 | Root privileges only | 7 | One apply test per plugin except kernel (firewall, permissions, PAM, services, audit, SSH, MAC) that modifies the host; `sudo` is sufficient |
-| `SSH_TEST_HOST` (booted container) | 28 | The SSH executor tests and the batch SSH integration suite; **panics, rather than skips, without the variable set**, naming the fixture script |
+| `SSH_TEST_HOST` (booted container) | 29 | The SSH executor tests and the batch SSH integration suite; **panics, rather than skips, without the variable set**, naming the fixture script |
 | Root and an `sshd` binary | 3 | The `real_sshd` library tests in `ssh/include/tests.rs` and `ssh/second_factor/tests.rs`, which ask a real sshd in scratch directories; CI's `root-tests` job runs them |
 | `NFTABLES_LIVE_APPLY_HOST` | 3 | The live nftables apply tests in `ssh_integration_tests.rs` |
 | A named firewall backend installed | 3 | `firewall_tests.rs`'s firewalld-only, UFW-only and nftables-only cases |
 | A visual eyeball, run manually | 1 | `batch/tests.rs`'s formatting helper, `--ignored --nocapture` |
 | Run manually | 1 | `kernel_tests.rs`'s `kernel_apply`, `sudo cargo test kernel_apply -- --ignored --nocapture` |
 
-For the 28 that need `SSH_TEST_HOST`, use the "SSH integration fixture (booted
+For the 29 that need `SSH_TEST_HOST`, use the "SSH integration fixture (booted
 container)" steps below rather than running `sudo cargo test -- --ignored`
-bare; a run without the fixture fails on all 28 rather than reporting nothing
+bare; a run without the fixture fails on all 29 rather than reporting nothing
 to do.
 
 The three `NFTABLES_LIVE_APPLY_HOST` tests are gated on their own variable
@@ -1885,4 +1885,4 @@ GitHub sends a failed scheduled run's notification to whoever last modified the
 cron line, so after the workflow lands, the maintainer's own commit should be
 the last to touch it, and one run by hand shows where a failure is reported.
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-24

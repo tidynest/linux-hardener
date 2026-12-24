@@ -757,4 +757,4 @@ Compares the workspace version in `Cargo.toml` against
 outside its reach on purpose, because they track the published AUR package. Also
 invoked by `validate_all.py`, as its first entry.
 
-**Last Updated**: 2026-12-20
+**Last Updated**: 2026-12-24

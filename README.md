@@ -259,7 +259,7 @@ The finding prints the command that copies the file into `/etc` for you. See the
   <img src="docs/assets/screenshots/analysis-findings.png" alt="Security Analysis: findings grouped by severity" width="49%">
 </p>
 
-<p align="center"><sub>The real Leptos/WASM interface on the Midnight Teal theme, captured at 1.8.2 (2026-09-03, the console redesign) against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 187-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these five do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
+<p align="center"><sub>The real Leptos/WASM interface on the Midnight Teal theme, captured at 1.8.2 (2026-09-03, the console redesign) against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 213-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these five do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
 
 ---
 
@@ -357,7 +357,7 @@ including a light theme and a WCAG AAA high-contrast theme.
 | Shortcut | Action |
 |---|---|
 | Ctrl+1 to Ctrl+7 | Dashboard, Analysis, Hardening, Hosts, Scheduler, Fleet Apply, Settings |
-| Ctrl+Shift+S | Run a scan from any page |
+| Ctrl+Shift+S | Run a scan from any page, unless one is already running |
 | Alt+T | Cycle themes |
 | Escape | Close detail panels, exit fullscreen |
 | F11 | Toggle fullscreen |
@@ -634,4 +634,4 @@ Project, OpenSSH, ssh-audit and others.
 **Contact**: tidynest@proton.me
 **Repository**: https://github.com/tidynest/linux-hardener
 
-**Last Updated**: 2026-12-21
+**Last Updated**: 2026-12-24
