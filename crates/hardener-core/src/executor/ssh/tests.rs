@@ -102,12 +102,22 @@ fn tee_command_writes_empty_content_as_empty_body() {
     );
 }
 
+/// What a host sent back for a probe.
+fn host_said(stdout: &str, stderr: &str, exit_code: i32) -> CommandOutput {
+    CommandOutput {
+        stdout: stdout.to_string(),
+        stderr: stderr.to_string(),
+        exit_code,
+    }
+}
+
 #[test]
 fn parse_stat_zero_perm_file_is_not_confused_with_missing() {
     // A remote 0000-perm regular file (e.g. Arch's /etc/shadow): rollback reads
     // mode 0 as "did not exist" and deletes it, so an existing file must never
     // parse to mode 0. Parity with local.rs::metadata_of_zero_perm_file_*.
-    let meta = parse_metadata_probe("E\nregular empty file 0 0 0 0").expect("parse");
+    let meta =
+        parse_metadata_probe(&host_said("regular empty file 0 0 0 0\nE\n", "", 0)).expect("parse");
     assert!(meta.exists && meta.is_file);
     assert_ne!(
         meta.mode, 0,
@@ -122,7 +132,8 @@ fn parse_stat_zero_perm_file_is_not_confused_with_missing() {
 
 #[test]
 fn parse_stat_directory_preserves_perms_and_type() {
-    let meta = parse_metadata_probe("E\ndirectory 755 4096 0 0").expect("parse");
+    let meta =
+        parse_metadata_probe(&host_said("directory 755 4096 0 0\nE\n", "", 0)).expect("parse");
     assert!(meta.is_dir);
     assert_eq!(meta.mode & 0o777, 0o755);
     assert_ne!(meta.mode & 0o170000, 0, "type bit present for existing dir");
@@ -131,18 +142,35 @@ fn parse_stat_directory_preserves_perms_and_type() {
 #[test]
 fn parse_stat_regular_file_parses_all_fields() {
     // rsplitn from the right: gid=42, uid=0, size=1234, mode=640, type="regular file".
-    let meta = parse_metadata_probe("E\nregular file 640 1234 0 42").expect("parse");
+    let meta =
+        parse_metadata_probe(&host_said("regular file 640 1234 0 42\nE\n", "", 0)).expect("parse");
     assert_eq!(meta.mode & 0o777, 0o640);
     assert_eq!(meta.size, 1234);
     assert_eq!(meta.uid, 0);
     assert_eq!(meta.gid, 42);
 }
 
+/// What GNU `stat` prints for a missing path, copied from a real run.
+const STAT_ABSENT: &str = "stat: cannot statx '/etc/gone': No such file or directory\n";
+
+/// What the dynamic loader prints, for any path, when `stat` needs a library
+/// the host does not have. Copied from a real run of a `stat` edited to name one.
+const STAT_CANNOT_START: &str = "stat: error while loading shared libraries: libq.so.6: \
+    cannot open shared object file: No such file or directory\n";
+
+/// What the dynamic loader prints before every program when a preload library is
+/// gone. The program then runs normally. Copied from a real run.
+const PRELOAD_WARNING: &str = "ERROR: ld.so: object '/nonexistent/libgone.so' from LD_PRELOAD \
+    cannot be preloaded (cannot open shared object file): ignored.\n";
+
+/// What GNU `stat` prints for a path under a directory the user may not search.
+const STAT_DENIED: &str = "stat: cannot statx '/etc/audit/rules.d': Permission denied\n";
+
 #[test]
 fn probe_marks_existing_but_unreadable_path_as_unverifiable() {
     // The whole point of the change: `stat` failed on a path that is there.
     // Reporting this as absent is what let rollback delete /etc/passwd.
-    let err = parse_metadata_probe("E\n").expect_err("must not report absence");
+    let err = parse_metadata_probe(&host_said("E\n", "", 0)).expect_err("must not report absence");
     let message = format!("{err:#}");
     assert!(
         message.contains("could not be read"),
@@ -152,9 +180,11 @@ fn probe_marks_existing_but_unreadable_path_as_unverifiable() {
 
 #[test]
 fn probe_reports_confirmed_absence_as_ok() {
-    // `test -e` said no and `stat` printed nothing: absence is confirmed, and
-    // this must stay a non-error so hosts lacking an optional path still work.
-    let meta = parse_metadata_probe("N\n").expect("confirmed absence is not an error");
+    // `stat` named the path as missing and printed no metadata: absence is
+    // confirmed, and this must stay a non-error so hosts lacking an optional
+    // path still work.
+    let meta = parse_metadata_probe(&host_said("", STAT_ABSENT, 1))
+        .expect("confirmed absence is not an error");
     assert!(!meta.exists);
     assert_eq!(
         meta.mode, 0,
@@ -164,9 +194,9 @@ fn probe_reports_confirmed_absence_as_ok() {
 
 #[test]
 fn probe_trusts_a_parsed_stat_line_over_a_losing_marker() {
-    // `test -e` can lose a race with a path being created between the two
-    // probes. A parsed stat line is the stronger evidence.
-    let meta = parse_metadata_probe("N\nregular file 640 1234 0 42")
+    // The path can be removed between the two. A parsed stat line is the
+    // stronger evidence.
+    let meta = parse_metadata_probe(&host_said("regular file 640 1234 0 42\n", STAT_ABSENT, 1))
         .expect("a stat line wins over the marker");
     assert!(meta.exists);
     assert_eq!(meta.mode & 0o777, 0o640);
@@ -175,7 +205,7 @@ fn probe_trusts_a_parsed_stat_line_over_a_losing_marker() {
 #[test]
 fn probe_rejects_an_unrecognised_marker() {
     // A shell that emitted something else entirely must not be read as absence.
-    parse_metadata_probe("something unexpected\n")
+    parse_metadata_probe(&host_said("something unexpected\n", STAT_ABSENT, 1))
         .expect_err("an unrecognised marker must not report absence");
 }
 
@@ -184,13 +214,13 @@ fn probe_rejects_empty_or_whitespace_only_output() {
     // The original bug's second, unreported arm: completely empty command
     // output (a dropped connection, a shell that printed nothing at all)
     // read as confirmed absence too, not just the `NOTFOUND` sentinel.
-    // Only a bare `N` marker may ever confirm absence.
+    // Only a message from `stat` naming the path missing may confirm absence.
     for stdout in ["", "\n", "   \n", "\n\n   \n"] {
-        let err = parse_metadata_probe(stdout)
+        let err = parse_metadata_probe(&host_said(stdout, "", 0))
             .expect_err("empty or whitespace-only output must not confirm absence");
         let message = format!("{err:#}");
         assert!(
-            message.contains("unrecognised metadata probe output"),
+            message.contains("the probe answered \"\""),
             "error must name what was actually received, got: {message}"
         );
     }
@@ -198,48 +228,128 @@ fn probe_rejects_empty_or_whitespace_only_output() {
 
 #[test]
 fn path_exists_probe_confirms_presence() {
-    let exists = parse_path_exists_probe("yes\n").expect("a bare yes must parse");
-    assert!(exists, "yes must report presence");
+    for stderr in ["", PRELOAD_WARNING] {
+        let exists =
+            parse_path_exists_probe(&host_said("E\n", stderr, 0)).expect("a bare E must parse");
+        assert!(exists, "E must report presence");
+    }
 }
 
 #[test]
 fn path_exists_probe_confirms_absence() {
-    let exists = parse_path_exists_probe("no\n").expect("a bare no must parse");
-    assert!(!exists, "no must report absence");
+    for message in [
+        STAT_ABSENT,
+        "stat: cannot statx '/etc/hosts/child': Not a directory\n",
+        "stat: cannot stat '/etc/gone': No such file or directory (os error 2)\n",
+        "stat: cannot stat '/etc/hosts/child': Not a directory (os error 20)\n",
+        "stat: can't stat '/etc/gone': No such file or directory\n",
+    ] {
+        for stderr in [message.to_string(), format!("{PRELOAD_WARNING}{message}")] {
+            let exists = parse_path_exists_probe(&host_said("", &stderr, 1))
+                .expect("stat named the path as missing");
+            assert!(!exists, "must report absence: {stderr}");
+        }
+    }
 }
 
+/// Each of these once read as absence, or could: a permission failure, a `stat`
+/// that cannot start, noise ahead of an answer, a path that spells out the
+/// reason, a shell that found no `stat` to run, and a `stat` without `-L`. Exit
+/// code 1 is used throughout, so that the text alone has to settle each one.
 #[test]
-fn path_exists_probe_rejects_unexpected_output() {
-    // A remote shell that emits a banner, a sudo prompt, or any other
-    // noise ahead of the marker must not be read as "no" - that is the
-    // bug this branch exists to fix, one function over from where it was
-    // first found.
-    let err = parse_path_exists_probe("Last login: Tue Jan  1 00:00:00 2026\nyes")
-        .expect_err("noise ahead of the marker must not resolve to a boolean");
-    let message = format!("{err:#}");
+fn path_exists_probe_never_reads_an_unanswered_question_as_absence() {
+    let banner = "Last login: Tue Jan  1 00:00:00 2026";
+    let preloaded = format!("{PRELOAD_WARNING}{STAT_CANNOT_START}");
+    let overtaken = format!("{STAT_ABSENT}{STAT_CANNOT_START}");
+    let banner_and_marker = format!("{banner}\nE");
+    for (stdout, stderr) in [
+        ("", STAT_DENIED),
+        ("", STAT_CANNOT_START),
+        ("", preloaded.as_str()),
+        ("", overtaken.as_str()),
+        ("", PRELOAD_WARNING),
+        (banner_and_marker.as_str(), ""),
+        (banner, STAT_ABSENT),
+        (
+            "",
+            "stat: cannot statx '/a: No such file or directory': Permission denied",
+        ),
+        ("", "bash: line 1: stat: No such file or directory"),
+        ("", "sh: 1: stat: not found"),
+        (
+            "",
+            "stat: invalid option -- 'L'\nTry 'stat --help' for more information.",
+        ),
+        ("", ""),
+    ] {
+        let err = parse_path_exists_probe(&host_said(stdout, stderr, 1))
+            .expect_err("only an answer from stat may resolve to a boolean");
+        let message = format!("{err}");
+        assert!(
+            message.contains(&format!("{stdout:?}"))
+                && message.contains(&format!("{:?}", stderr.trim())),
+            "error must name what was actually received, got: {message}"
+        );
+    }
+}
+
+/// The right words with the wrong exit code are not an answer from the probe.
+/// A login script can leave such a complaint on stderr before the probe is
+/// killed, and a program that never started exits 127 whatever it printed.
+#[test]
+fn neither_probe_confirms_absence_unless_stat_itself_exited_with_failure() {
+    for exit_code in [-1, 0, 126, 127, 137, 255] {
+        let output = host_said("", STAT_ABSENT, exit_code);
+        parse_path_exists_probe(&output).expect_err("only exit code 1 is a stat that ran");
+        parse_metadata_probe(&output).expect_err("only exit code 1 is a stat that ran");
+    }
+}
+
+/// Stdout is not always metadata. Prose of five words or more once parsed as an
+/// existing path with mode 0 and owner root, and a banner above a real metadata
+/// line would become part of its file type.
+#[test]
+fn metadata_probe_never_reads_other_text_as_metadata() {
+    let banner = "Last login: Tue Jan  1 00:00:00 2026";
+    for (stdout, stderr, exit_code) in [
+        (banner.to_string(), STAT_DENIED, 1),
+        (banner.to_string(), STAT_ABSENT, 1),
+        (format!("{banner}\nE"), "", 0),
+        (format!("{banner}\nregular file 640 1234 0 42\nE"), "", 0),
+    ] {
+        let err = parse_metadata_probe(&host_said(&stdout, stderr, exit_code))
+            .expect_err("a banner is not metadata");
+        assert!(
+            format!("{err}").contains(&format!("{stdout:?}")),
+            "error must name the text it could not read, got: {err}"
+        );
+    }
+}
+
+/// Callers sort a missing privilege from other failures by the text, so the
+/// reason has to survive into the error.
+#[test]
+fn metadata_probe_reports_a_denied_parent_as_a_permission_failure() {
+    let err =
+        parse_metadata_probe(&host_said("", STAT_DENIED, 1)).expect_err("denied is not absent");
     assert!(
-        message.contains("unrecognised path_exists probe output"),
-        "error must name what was actually received, got: {message}"
+        hardener_common::error::is_permission_denied(&err),
+        "the reason must reach the caller: {err:#}"
     );
 }
 
 #[test]
 fn metadata_probe_confirms_existence_and_reads_stat_in_one_round_trip() {
-    let cmd = metadata_probe_command(Path::new("/etc/shadow"));
+    let path = Path::new("/etc/shadow");
+    let cmd = metadata_probe_command(path);
     assert!(
-        cmd.contains("test -e"),
-        "absence must be positively confirmed, not inferred from stat failing"
+        cmd.ends_with(&path_exists_probe_command(path)),
+        "the existence probe must run last, so that the exit code is its own: {cmd}"
     );
-    assert!(cmd.contains("stat -c '%F %a %s %u %g'"));
-    assert!(cmd.contains("echo E") && cmd.contains("echo N"));
     assert!(
-        cmd.contains("LC_ALL=C stat -c"),
+        cmd.contains("LC_ALL=C stat -c '%F %a %s %u %g'"),
         "the locale pin must sit on `stat` itself, since %F is translated and \
          the parser matches English only (#155): {cmd}"
-    );
-    assert!(
-        !cmd.contains("NOTFOUND"),
-        "the sentinel that conflated absent with unreadable must be gone"
     );
 }
 
@@ -254,7 +364,23 @@ fn metadata_probe_escapes_a_path_with_spaces() {
     );
 }
 
-// The two tests above assert on substrings of the command text. A command
+/// No remote command may print its answer with `|| echo`, which gives the same
+/// marker for every way a command can fail. Two probes here did, and both read
+/// a permission failure as absence. Comments are skipped so they can still name
+/// the pattern.
+#[test]
+fn no_remote_command_prints_its_answer_on_failure() {
+    let offenders: Vec<&str> = include_str!("../ssh.rs")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//") && line.contains("|| echo"))
+        .collect();
+    assert!(
+        offenders.is_empty(),
+        "read the command's own message or exit code instead: {offenders:?}"
+    );
+}
+
+// The tests above assert on substrings of the command text. A command
 // with `&&`/`||` swapped, or a `stat` gated on the wrong branch, still
 // contains every one of those substrings and would still pass them - that
 // textual match is exactly how the original `|| echo 'NOTFOUND'` survived
@@ -291,23 +417,41 @@ impl Drop for ScratchDir {
     }
 }
 
-/// Runs `metadata_probe_command(path)` through a real `/bin/sh -c`,
+/// Runs a probe command through a real `/bin/sh -c`,
 /// optionally shadowing PATH lookups with `fake_bin_dir` prepended ahead
-/// of the real PATH (used to make `stat` resolve to a binary that always
-/// fails), and returns raw stdout for `parse_metadata_probe` to classify.
+/// of the real PATH (used to make `stat` resolve to a stand-in that
+/// fails on metadata), and returns what the matching parser classifies.
 /// The shell itself is located by absolute path so overriding PATH for
 /// `stat` resolution never breaks finding `sh`.
-fn run_probe(path: &Path, fake_bin_dir: Option<&Path>) -> String {
+fn run_probe(probe: &str, fake_bin_dir: Option<&Path>) -> CommandOutput {
     let mut command = std::process::Command::new("/bin/sh");
-    command.arg("-c").arg(metadata_probe_command(path));
+    command.arg("-c").arg(probe);
     if let Some(dir) = fake_bin_dir {
         let real_path = std::env::var("PATH").unwrap_or_default();
         command.env("PATH", format!("{}:{real_path}", dir.display()));
     }
-    let output = command
-        .output()
-        .expect("run the metadata probe under a real shell");
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    captured(command.output().expect("run the probe under a real shell"))
+}
+
+/// Converts a finished process the way `SshExecutor::run_command` does.
+fn captured(output: std::process::Output) -> CommandOutput {
+    host_said(
+        &String::from_utf8_lossy(&output.stdout),
+        &String::from_utf8_lossy(&output.stderr),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// Writes `script` as an executable `stat` in a new directory under `dir`, and
+/// returns that directory for [`run_probe`] to put first on PATH.
+fn fake_stat(dir: &ScratchDir, script: &str) -> PathBuf {
+    let fake_bin = dir.path().join("fakebin");
+    std::fs::create_dir_all(&fake_bin).expect("create fake bin dir");
+    let program = fake_bin.join("stat");
+    std::fs::write(&program, script).expect("write fake stat");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+        .expect("make fake stat executable");
+    fake_bin
 }
 
 #[test]
@@ -316,12 +460,12 @@ fn metadata_probe_execution_confirms_an_existing_readable_path() {
     let file = dir.path().join("target");
     std::fs::write(&file, b"content").expect("write fixture file");
 
-    let stdout = run_probe(&file, None);
+    let output = run_probe(&metadata_probe_command(&file), None);
     assert!(
-        stdout.starts_with("E\n"),
-        "an existing path must be positively confirmed, got: {stdout:?}"
+        output.stdout.ends_with("\nE\n"),
+        "an existing path must be positively confirmed, got: {output:?}"
     );
-    let meta = parse_metadata_probe(&stdout).expect("existing readable path must parse");
+    let meta = parse_metadata_probe(&output).expect("existing readable path must parse");
     assert!(meta.exists, "readable existing path must report exists");
 }
 
@@ -330,13 +474,8 @@ fn metadata_probe_execution_confirms_an_absent_path() {
     let dir = ScratchDir::new("absent");
     let missing = dir.path().join("does-not-exist");
 
-    let stdout = run_probe(&missing, None);
-    assert_eq!(
-        stdout.trim(),
-        "N",
-        "an absent path must yield a bare N marker, got: {stdout:?}"
-    );
-    let meta = parse_metadata_probe(&stdout).expect("confirmed absence must not be an error");
+    let output = run_probe(&metadata_probe_command(&missing), None);
+    let meta = parse_metadata_probe(&output).expect("confirmed absence must not be an error");
     assert!(!meta.exists, "absent path must report exists = false");
 }
 
@@ -346,34 +485,139 @@ fn metadata_probe_execution_flags_an_existing_unreadable_path_as_unverifiable() 
     let file = dir.path().join("target");
     std::fs::write(&file, b"content").expect("write fixture file");
 
-    // Shadow `stat` on PATH with a binary that always fails, so the path
-    // genuinely exists while the stat probe genuinely produces nothing -
-    // the same shape an incompatible `stat` or a permission error
-    // produces on a real host. `test` and `echo` are shell builtins, so
-    // they still resolve correctly under this restricted PATH.
-    let fake_bin = dir.path().join("fakebin");
-    std::fs::create_dir_all(&fake_bin).expect("create fake bin dir");
-    let fake_stat = fake_bin.join("stat");
-    std::fs::write(&fake_stat, b"#!/bin/sh\nexit 1\n").expect("write fake stat binary");
-    let mut perms = std::fs::metadata(&fake_stat)
-        .expect("stat the fake stat binary")
-        .permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&fake_stat, perms).expect("make fake stat executable");
+    // Shadow `stat` on PATH with one that answers the existence probe and
+    // fails the metadata one, the shape a `stat` without these format
+    // letters produces on a real host.
+    let fake_bin = fake_stat(&dir, "#!/bin/sh\n[ \"$1\" = -L ] && echo E\n");
 
-    let stdout = run_probe(&file, Some(&fake_bin));
+    let output = run_probe(&metadata_probe_command(&file), Some(&fake_bin));
     assert_eq!(
-        stdout.trim(),
+        output.stdout.trim(),
         "E",
-        "existing path with a failing stat must yield a bare E marker, got: {stdout:?}"
+        "existing path with a failing stat must yield a bare E marker, got: {output:?}"
     );
-    let err = parse_metadata_probe(&stdout)
+    let err = parse_metadata_probe(&output)
         .expect_err("a path that exists but cannot be stat'd must never read as absent");
     let message = format!("{err:#}");
     assert!(
         message.contains("could not be read"),
         "error must say the metadata was unreadable, got: {message}"
     );
+}
+
+/// A `stat` that cannot start says nothing about the path, so neither probe may
+/// call an existing file absent. The stand-in answers as the dynamic loader
+/// does: the message on stderr and exit code 127, whatever the arguments.
+#[test]
+fn probes_refuse_to_call_a_path_absent_when_stat_cannot_start() {
+    let dir = ScratchDir::new("loader");
+    let file = dir.path().join("target");
+    std::fs::write(&file, b"content").expect("write fixture file");
+    let script = format!("#!/bin/sh\ncat >&2 <<'EOF'\n{STAT_CANNOT_START}EOF\nexit 127\n");
+    let fake_bin = fake_stat(&dir, &script);
+
+    let existence = run_probe(&path_exists_probe_command(&file), Some(&fake_bin));
+    let metadata = run_probe(&metadata_probe_command(&file), Some(&fake_bin));
+    let errors = [
+        parse_path_exists_probe(&existence).expect_err("a stat that never ran is no answer"),
+        parse_metadata_probe(&metadata).expect_err("a stat that never ran is not absence"),
+    ];
+    for err in errors {
+        assert!(
+            format!("{err}").contains("error while loading shared libraries"),
+            "the error must carry what the host said, got: {err}"
+        );
+    }
+}
+
+/// A preload library that is gone makes the dynamic loader warn on stderr before
+/// each program and then run it normally, so both probes must still answer.
+///
+/// The warning is what the test is about, so a system whose loader stays quiet,
+/// as musl does, cannot ask the question.
+#[test]
+fn probes_still_answer_when_the_loader_warns_about_a_missing_preload_library() {
+    let dir = ScratchDir::new("preload");
+    let file = dir.path().join("target");
+    std::fs::write(&file, b"content").expect("write fixture file");
+
+    for (path, present) in [(file, true), (dir.path().join("gone"), false)] {
+        let run = |probe: String| {
+            run_probe(
+                &format!("export LD_PRELOAD=/nonexistent/libgone.so; {probe}"),
+                None,
+            )
+        };
+        let existence = run(path_exists_probe_command(&path));
+        let metadata = run(metadata_probe_command(&path));
+        if !existence.stderr.contains("libgone.so") {
+            eprintln!("unaskable: the loader here does not warn about a missing preload library");
+            return;
+        }
+
+        let exists = parse_path_exists_probe(&existence).expect("a warning is not a failure");
+        assert_eq!(exists, present, "path_exists, from {existence:?}");
+        let meta = parse_metadata_probe(&metadata).expect("a warning is not a failure");
+        assert_eq!(meta.exists, present, "file_metadata, from {metadata:?}");
+        assert_eq!(meta.is_file, present, "the metadata line must be read");
+    }
+}
+
+/// A path below a directory this user may not search is unknown to both
+/// probes, through a real shell and the real `stat`.
+///
+/// Root searches any directory, so the premise is checked first and the test
+/// steps aside where it cannot hold.
+#[test]
+fn probes_refuse_to_call_a_path_under_a_denied_parent_absent() {
+    let dir = ScratchDir::new("denied");
+    let closed = dir.path().join("closed");
+    let file = closed.join("target");
+    std::fs::create_dir(&closed).expect("create the directory to close");
+    std::fs::write(&file, b"content").expect("write fixture file");
+    let set_mode = |mode| {
+        std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode))
+            .expect("change the directory mode")
+    };
+
+    set_mode(0o000);
+    let searchable_anyway = std::fs::metadata(&file).is_ok();
+    let existence = run_probe(&path_exists_probe_command(&file), None);
+    let metadata = run_probe(&metadata_probe_command(&file), None);
+    // Reopened before any assertion, so a failing one leaves nothing behind.
+    set_mode(0o700);
+    if searchable_anyway {
+        eprintln!("unaskable: this user searches a 0000 directory, so nothing is denied");
+        return;
+    }
+
+    let errors = [
+        parse_path_exists_probe(&existence).expect_err("a denied path is not absent"),
+        parse_metadata_probe(&metadata).expect_err("denied metadata is not absence"),
+    ];
+    for err in errors {
+        assert!(
+            hardener_common::error::is_permission_denied(&err),
+            "the reason must be the permission failure: {err:#}"
+        );
+    }
+}
+
+/// `path_exists` follows a link, so one that leads nowhere is absent. The
+/// metadata probe still sees the link, which is what lets a checkpoint record
+/// it as a link rather than as a path to delete.
+#[test]
+fn a_dangling_link_is_absent_to_one_probe_and_a_link_to_the_other() {
+    let dir = ScratchDir::new("dangling");
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink("nowhere", &link).expect("create the link");
+
+    let existence = run_probe(&path_exists_probe_command(&link), None);
+    assert!(!parse_path_exists_probe(&existence).expect("a dangling link is an answer"));
+
+    let metadata = run_probe(&metadata_probe_command(&link), None);
+    let meta = parse_metadata_probe(&metadata).expect("the link itself is readable");
+    assert!(meta.exists && !meta.is_file && !meta.is_dir);
 }
 
 /// An installed locale under which `stat -c '%F'` answers in another language,
@@ -434,26 +678,27 @@ fn the_metadata_probe_answers_in_english_under_a_translated_locale() {
     };
 
     for (path, is_file, is_dir) in [(file.as_path(), true, false), (dir.path(), false, true)] {
-        let output = std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg(metadata_probe_command(path))
-            .env("LC_ALL", &locale)
-            .output()
-            .expect("run the metadata probe under a translated locale");
-        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let output = captured(
+            std::process::Command::new("/bin/sh")
+                .arg("-c")
+                .arg(metadata_probe_command(path))
+                .env("LC_ALL", &locale)
+                .output()
+                .expect("run the metadata probe under a translated locale"),
+        );
 
-        let meta = parse_metadata_probe(&stdout)
+        let meta = parse_metadata_probe(&output)
             .unwrap_or_else(|e| panic!("probe under {locale} must still parse: {e:#}"));
         assert_eq!(
             meta.is_file,
             is_file,
-            "is_file for {} under {locale}, from probe output {stdout:?}",
+            "is_file for {} under {locale}, from probe output {output:?}",
             path.display()
         );
         assert_eq!(
             meta.is_dir,
             is_dir,
-            "is_dir for {} under {locale}, from probe output {stdout:?}",
+            "is_dir for {} under {locale}, from probe output {output:?}",
             path.display()
         );
     }
@@ -708,15 +953,15 @@ fn the_heredoc_delimiter_grows_until_the_content_cannot_contain_it() {
     );
 }
 
-/// A stat line short of its five fields parses to nothing, and saying so is the
-/// only safe answer.
+/// A stat line short of its five fields, or with a word where a number belongs,
+/// parses to nothing, and saying so is the only safe answer.
 ///
 /// `rsplitn(5, ' ')` yields at most five parts, so a length check written the
 /// other way round can never fire and the parse indexes past the end of a short
 /// line. The complete line beside it is the control: a guard that refused
 /// everything would pass the first two assertions on its own.
 #[test]
-fn a_stat_line_missing_fields_parses_to_nothing() {
+fn a_stat_line_missing_or_garbling_fields_parses_to_nothing() {
     assert!(
         parse_stat_fields("regular file 640").is_none(),
         "three fields cannot fill five, and a partial parse would invent a mode"
@@ -725,6 +970,17 @@ fn a_stat_line_missing_fields_parses_to_nothing() {
         parse_stat_fields("").is_none(),
         "an empty line is the shape a failed `stat` leaves behind"
     );
+    for line in [
+        "regular file rw- 1234 0 42",
+        "regular file 640 big 0 42",
+        "regular file 640 1234 root 42",
+        "regular file 640 1234 0 shadow",
+    ] {
+        assert!(
+            parse_stat_fields(line).is_none(),
+            "a word in a numeric field must not become 0: {line}"
+        );
+    }
     assert!(
         parse_stat_fields("regular file 640 1234 0 42").is_some(),
         "the control: a complete line still parses"

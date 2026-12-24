@@ -997,12 +997,12 @@ fn mode_transition_description(current_mode: Option<u32>, target: u32) -> String
 /// exception; this function reuses it rather than reading the metadata
 /// again. `None` means the mode could not be verified (the `stat` behind it
 /// failed) even though the path may still exist - `path_exists` below is
-/// then the authority on existence. On `SshExecutor` that is a genuinely
-/// independent check (a separate `test -e` command against the `stat`
-/// command behind `file_metadata`), so the two can disagree for reasons
-/// beyond timing. On `LocalExecutor`, `path_exists` is `path.exists()`,
-/// which runs the very same `fs::metadata` syscall `file_metadata` reads
-/// its mode from, just as a separate, later call; the two can therefore
+/// then the authority on existence. On `SshExecutor` that is a separate
+/// `stat -L` which asks only whether the path is there, and it can succeed
+/// where the metadata format behind `file_metadata` fails, so the two can
+/// disagree for reasons beyond timing. On `LocalExecutor`, `path_exists`
+/// matches on the result of `fs::metadata`, the same syscall `file_metadata`
+/// reads its mode from, just as a separate, later call; the two can therefore
 /// only disagree via a race, which makes this whole branch effectively
 /// SSH-only in practice. An unverified mode never satisfies a policy
 /// exception (the caller already enforces that before reaching here), but
@@ -1025,8 +1025,8 @@ async fn apply_path_permissions(
     let path = Path::new(directive.permission_path);
 
     // The existence authority when `current_mode` is unverified (see the doc
-    // comment above: genuinely independent of the failed `stat` on SSH, but only
-    // a race locally).
+    // comment above: on SSH it can succeed where the metadata `stat` failed, but
+    // locally the two differ only by a race).
     //
     // An errored probe is not an absence, and reading it as one returned None,
     // which records no `Change` at all. An omitted change cannot be a failed one,
