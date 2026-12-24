@@ -74,7 +74,9 @@ test.describe('Modal shell', () => {
   // T-MODAL-03: A stage with no control keeps focus on the dialog
   //
   // Restoring has no button. The result stage that replaces it does, and
-  // Shift+Tab must find it without the dialog having been remounted.
+  // Shift+Tab must find it without the dialog having been remounted. A press on
+  // the backdrop does not dismiss while Restoring, and must not move focus to
+  // the page behind either.
   test('T-MODAL-03: the trap follows a dialog that swaps its contents', async ({ page }) => {
     await loadApp(page, '/hardening', 'rollback_mode=hold');
     await openRollbackModal(page);
@@ -85,6 +87,11 @@ test.describe('Modal shell', () => {
     await page.keyboard.press('Tab');
     await expect(dialog(page)).toBeFocused();
     await page.keyboard.press('Shift+Tab');
+    await expect(dialog(page)).toBeFocused();
+
+    await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(dialog(page)).toBeFocused();
 
     // The mock installs the release function after its own latency.

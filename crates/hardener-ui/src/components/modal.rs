@@ -24,7 +24,9 @@
 //! handler wraps Tab and Shift+Tab at the two ends. The controls are looked up
 //! on every press rather than once on mount, because a dialog can swap its
 //! contents or disable a button while it is open. The handler sees only presses
-//! that start inside the dialog, so it relies on focus staying there.
+//! that start inside the dialog, so it relies on focus staying there. A mouse
+//! press on the backdrop would move focus to the page's `<main>`, which can
+//! take it, so the backdrop cancels that default. The click still fires.
 //!
 //! On close, focus goes back to whatever held it before the dialog mounted.
 //! Otherwise it drops to `<body>` and a keyboard user starts again from the
@@ -153,7 +155,12 @@ pub fn Modal(
         <div
             class="modal-backdrop"
             on:mousedown=move |ev: web_sys::MouseEvent| {
-                pressed_on_backdrop.set_value(ev.target() == ev.current_target());
+                let on_backdrop = ev.target() == ev.current_target();
+                pressed_on_backdrop.set_value(on_backdrop);
+                if on_backdrop {
+                    // Keeps focus in the dialog when the press does not dismiss.
+                    ev.prevent_default();
+                }
             }
             on:click=move |_| {
                 if pressed_on_backdrop.get_value() {
