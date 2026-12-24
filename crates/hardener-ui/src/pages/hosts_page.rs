@@ -15,6 +15,7 @@ use hardener_types::remote::{
     FLEET_PROGRESS_EVENT, FleetProgress, RemoteConnectionInfo, RemoteConnectionStatus,
     RemoteHostProfile,
 };
+use leptos::html;
 use leptos::prelude::*;
 use std::collections::{HashMap, HashSet};
 
@@ -32,20 +33,18 @@ pub fn HostsPage() -> impl IntoView {
     let expanded = RwSignal::new(None::<String>);
     let connecting_host = RwSignal::new(None::<String>);
     let modal_open = RwSignal::new(false);
+    let dialog_ref = NodeRef::<html::Div>::new();
     let editing = RwSignal::new(None::<RemoteHostProfile>);
     let adhoc_draft = RwSignal::new(String::new());
     let adhoc_error = RwSignal::new(None::<String>);
     let adhoc_open = RwSignal::new(false);
 
-    let load_hosts = move || {
-        leptos::task::spawn_local(async move {
-            match invoke_list_remote_hosts().await {
-                Ok(list) => app.remote_hosts.set(list),
-                Err(e) => error.set(Some(e)),
-            }
-        });
-    };
-    load_hosts();
+    leptos::task::spawn_local(async move {
+        match invoke_list_remote_hosts().await {
+            Ok(list) => app.remote_hosts.set(list),
+            Err(e) => error.set(Some(e)),
+        }
+    });
 
     // --- selection helpers ---
     let saved_names = move || {
@@ -241,10 +240,12 @@ pub fn HostsPage() -> impl IntoView {
         editing.set(Some(profile));
         modal_open.set(true);
     };
+    // No reload here: `HostForm` reloads after a save, and a reload after Cancel
+    // or Escape would rebuild the rows and remove the Edit button that `Modal`
+    // has just given focus back to.
     let on_modal_close = move |_: ()| {
         modal_open.set(false);
         editing.set(None);
-        load_hosts();
     };
 
     // --- per-host connection state ---
@@ -371,8 +372,9 @@ pub fn HostsPage() -> impl IntoView {
                 <Modal
                     on_dismiss=Callback::new(move |_| on_modal_close(()))
                     aria_label="Host details"
+                    dialog_ref=dialog_ref
                 >
-                    <HostForm existing=editing.get() on_close=on_modal_close />
+                    <HostForm existing=editing.get() on_close=on_modal_close dialog_ref=dialog_ref />
                 </Modal>
             </Show>
         </div>

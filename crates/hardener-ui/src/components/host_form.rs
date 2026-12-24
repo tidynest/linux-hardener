@@ -3,6 +3,7 @@
 use crate::state::AppState;
 use crate::tauri_bindings::{invoke_list_remote_hosts, invoke_save_remote_host};
 use hardener_types::remote::RemoteHostProfile;
+use leptos::html;
 use leptos::prelude::*;
 
 /// Modal-style form for creating or editing a remote host profile.
@@ -17,6 +18,8 @@ pub fn HostForm(
     /// Callback when form is submitted or cancelled.
     #[prop(into)]
     on_close: Callback<()>,
+    /// The enclosing dialog, which takes focus while a save runs.
+    dialog_ref: NodeRef<html::Div>,
 ) -> impl IntoView {
     let app_state = expect_context::<AppState>();
     let is_edit = existing.is_some();
@@ -43,6 +46,19 @@ pub fn HostForm(
     );
     let host_key_checking = RwSignal::new(existing.as_ref().is_none_or(|p| p.host_key_checking));
     let is_saving = RwSignal::new(false);
+
+    // Saving disables both buttons, including the Save that was just pressed,
+    // and a browser may drop focus from a disabled control to `<body>`. If the
+    // save then failed, neither Tab nor Escape would reach the open dialog.
+    // Focus moves only when a save starts, so that a failure does not pull the
+    // user out of a field they have since moved to.
+    Effect::new(move |_| {
+        if is_saving.get()
+            && let Some(dialog) = dialog_ref.get_untracked()
+        {
+            let _ = dialog.focus();
+        }
+    });
 
     let is_valid = move || !name.get().trim().is_empty() && !hostname.get().trim().is_empty();
 
@@ -76,8 +92,11 @@ pub fn HostForm(
         leptos::task::spawn_local(async move {
             match invoke_save_remote_host(profile).await {
                 Ok(()) => {
-                    if let Ok(hosts) = invoke_list_remote_hosts().await {
-                        app_state.remote_hosts.set(hosts);
+                    match invoke_list_remote_hosts().await {
+                        Ok(hosts) => app_state.remote_hosts.set(hosts),
+                        Err(e) => app_state.error_message.set(Some(format!(
+                            "Host saved, but the list could not be reloaded: {e}"
+                        ))),
                     }
                     on_close.run(());
                 }

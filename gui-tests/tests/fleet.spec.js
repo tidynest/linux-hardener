@@ -1,5 +1,5 @@
 // =============================================================================
-// FLEET SCAN TESTS (T-FLEET-01..13) - Linux Hardener GUI Tests
+// FLEET SCAN TESTS (T-FLEET-01..14) - Linux Hardener GUI Tests
 // =============================================================================
 // Read-only multi-host scan: host selection, per-host results, expandable rows,
 // and the failed-host path.
@@ -295,6 +295,30 @@ test.describe('Fleet Scan', () => {
     await expect(page.getByText('Delete?')).toHaveCount(0);
     await expect(button(page, 'Delete')).toBeVisible();
     await expect(selectHost(page, 'db-01')).toBeVisible();
+    await expect(selectHost(page, 'web-01')).toBeVisible();
+  });
+
+  // T-FLEET-14: A host list that fails to reload after a save says so
+  //
+  // The form does the only reload after a save. Without a message the page
+  // would show the old list as though the save had not happened.
+  test('T-FLEET-14: a failed reload after a save is reported', async ({ page }) => {
+    // The first load has to succeed, or there would be nothing to go stale.
+    await expect(selectHost(page, 'web-01')).toBeVisible();
+    await page.evaluate(() => {
+      const { core } = window.__TAURI__;
+      const invoke = core.invoke;
+      core.invoke = (cmd, args) =>
+        cmd === 'list_remote_hosts' ? Promise.reject('config unreadable') : invoke(cmd, args);
+    });
+
+    await button(page, 'Add Host').click();
+    await page.getByLabel('Display Name').fill('web-09');
+    await page.getByLabel('Hostname / IP').fill('192.0.2.9');
+    await button(page, 'Save').click();
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByText(/could not be reloaded: .*config unreadable/)).toBeVisible();
     await expect(selectHost(page, 'web-01')).toBeVisible();
   });
 });

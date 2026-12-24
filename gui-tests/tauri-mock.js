@@ -4,8 +4,8 @@
 // Injected before WASM loads to simulate window.__TAURI__.core.invoke().
 // Field names match Rust struct definitions exactly (serde snake_case).
 //
-// Error mode: add ?error_mode=scan|apply|authCancel|checkpoint|export|exception|all to
-// URL to trigger errors. Outcome shape: ?apply_mode=mixed,
+// Error mode: add ?error_mode=scan|apply|authCancel|checkpoint|export|exception|configPick|hostSave|all
+// to URL to trigger errors. Outcome shape: ?apply_mode=mixed,
 // ?rollback_mode=partial|reload_failed|error|cancelled|hold,
 // ?checkpoint_source=unreadable, ?fleet_scan=hold.
 // =============================================================================
@@ -100,6 +100,9 @@
     // validate_config, so the status line carries that rejection instead and
     // the assertion would pass on the wrong sentence.
     if (errorMode === 'configPick' && cmd === 'pick_config_file') return true;
+    // `hostSave` fails only the host save, which leaves the Hosts dialog open
+    // after its focused Save button was disabled and enabled again.
+    if (errorMode === 'hostSave' && cmd === 'save_remote_host') return true;
     return false;
   }
 

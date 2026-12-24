@@ -274,6 +274,7 @@ Key CSS defensive measures:
 - Skip link as first focusable element (`<a class="skip-link">Skip to main content</a>`)
 - `<main id="main-content" tabindex="-1">` for skip link target
 - Tab components with full WAI-ARIA pattern (`aria-controls`, `aria-labelledby`, `tabindex`)
+- Modal dialogs (`components/modal.rs`) wrap Tab and Shift+Tab inside the dialog and return focus to the opener on close
 - Utility class `.sr-only` for screen-reader-only text
 - Visible focus states via `:focus-visible` with accent colour ring
 - Touch targets given `min-height: 44px` via `@media (pointer: coarse)`, on
