@@ -2022,6 +2022,9 @@ test_per_plugin_lifecycle() {
         if "$BINARY" apply --plugin "$full_id" --format json \
             > "$life_json" 2>"$life_err"; then
             log_pass "Lifecycle apply: $full_id"
+        elif apply_errored_outright "$life_err"; then
+            log_fail "Lifecycle apply: $full_id (the apply was refused or broke off)"
+            surface_tool_error "$life_err"
         elif [[ "$CONTAINER_MODE" == "true" ]] \
             && produced_result_document "$life_json" apply_plugin_id; then
             log_pass "Lifecycle apply: $full_id (partial: expected in container)"
