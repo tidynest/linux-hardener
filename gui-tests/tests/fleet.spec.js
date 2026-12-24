@@ -1,5 +1,5 @@
 // =============================================================================
-// FLEET SCAN TESTS (T-FLEET-01..12) - Linux Hardener GUI Tests
+// FLEET SCAN TESTS (T-FLEET-01..13) - Linux Hardener GUI Tests
 // =============================================================================
 // Read-only multi-host scan: host selection, per-host results, expandable rows,
 // and the failed-host path.
@@ -249,6 +249,37 @@ test.describe('Fleet Scan', () => {
     const unlabelled = row('Kernel pointers exposed');
     await expect(unlabelled).toHaveCount(1);
     await expect(unlabelled.locator('.finding-source')).toHaveCount(0);
+  });
+
+  // T-FLEET-13: An ad-hoc target that is already a saved host is refused
+  //
+  // web-01 is saved as admin@192.168.1.10 on port 22. The same machine listed
+  // twice is scanned twice, and on Fleet Apply it also inflates the number of
+  // hosts the confirmation names, so both pages are checked.
+  //
+  // The other port is the control: it is a different target, and a guard that
+  // compared hostnames alone would refuse it too.
+  test('T-FLEET-13: an ad-hoc target that is a saved host is refused', async ({ page }) => {
+    const target = page.getByRole('textbox', { name: 'Ad-hoc SSH target' });
+    const refusal = "'admin@192.168.1.10:22' is already saved as 'web-01'";
+
+    await expect(selectHost(page, 'web-01')).toBeVisible();
+    await page.getByRole('button', { name: 'Add ad-hoc target' }).click();
+    await target.fill('admin@192.168.1.10');
+    await button(page, 'Add').click();
+    await expect(page.getByRole('alert')).toHaveText(refusal);
+    await expect(selectHost(page, 'admin@192.168.1.10:22')).toHaveCount(0);
+
+    await target.fill('admin@192.168.1.10:2222');
+    await button(page, 'Add').click();
+    await expect(selectHost(page, 'admin@192.168.1.10:2222')).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await loadApp(page, '/fleet-apply');
+    await expect(page.getByText('web-01 (192.168.1.10)')).toBeVisible();
+    await target.fill('admin@192.168.1.10:22');
+    await button(page, 'Add').click();
+    await expect(page.getByRole('alert')).toHaveText(refusal);
   });
 
   // T-FLEET-09: The armed state is reversible, and reverting it deletes nothing

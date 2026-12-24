@@ -88,7 +88,7 @@ pub fn HostsPage() -> impl IntoView {
     // --- ad-hoc add/remove ---
     let add_adhoc = move || {
         let raw = adhoc_draft.get().trim().to_string();
-        match adhoc_target_error(&raw, &adhoc.get()) {
+        match adhoc_target_error(&raw, &adhoc.get(), &app.remote_hosts.get()) {
             Some(e) => adhoc_error.set(Some(e)),
             None => {
                 adhoc.update(|v| v.push(adhoc_canonical(&raw)));

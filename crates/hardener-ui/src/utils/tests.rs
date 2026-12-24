@@ -1036,12 +1036,12 @@ fn framework_score_cells_rounds_then_bands() {
 
 #[test]
 fn adhoc_target_error_mirrors_the_backend_guard() {
-    assert!(adhoc_target_error("", &[]).is_some());
-    assert!(adhoc_target_error("-oProxyCommand=x", &[]).is_some());
-    assert!(adhoc_target_error("admin@", &[]).is_some());
-    assert!(adhoc_target_error("admin@web-01:2222", &[]).is_none());
-    assert!(adhoc_target_error("root@10.242.117.2", &[]).is_none());
-    assert!(adhoc_target_error("root@10.242.117.2, scan:22", &[]).is_some());
+    assert!(adhoc_target_error("", &[], &[]).is_some());
+    assert!(adhoc_target_error("-oProxyCommand=x", &[], &[]).is_some());
+    assert!(adhoc_target_error("admin@", &[], &[]).is_some());
+    assert!(adhoc_target_error("admin@web-01:2222", &[], &[]).is_none());
+    assert!(adhoc_target_error("root@10.242.117.2", &[], &[]).is_none());
+    assert!(adhoc_target_error("root@10.242.117.2, scan:22", &[], &[]).is_some());
 }
 
 #[test]
@@ -1052,7 +1052,45 @@ fn adhoc_canonical_matches_the_user_host_port_form() {
 #[test]
 fn adhoc_target_error_rejects_a_duplicate_canonical() {
     let existing = vec!["admin@web-01:22".to_string()];
-    assert!(adhoc_target_error("admin@web-01:22", &existing).is_some());
+    assert!(adhoc_target_error("admin@web-01:22", &existing, &[]).is_some());
+    assert!(
+        adhoc_target_error("admin@web-01", &existing, &[]).is_some(),
+        "the default port is the same target"
+    );
+}
+
+/// A saved host whose name is not its hostname, so a message naming either one
+/// cannot pass for the other.
+fn saved_web() -> Vec<RemoteHostProfile> {
+    vec![RemoteHostProfile {
+        name: "web".to_string(),
+        ..RemoteHostProfile::from_target("root@10.0.0.7", 22, None, true)
+    }]
+}
+
+#[test]
+fn adhoc_target_error_names_the_saved_host_it_repeats() {
+    let expected = Some("'root@10.0.0.7:22' is already saved as 'web'".to_string());
+    assert_eq!(
+        adhoc_target_error("root@10.0.0.7", &[], &saved_web()),
+        expected
+    );
+    assert_eq!(
+        adhoc_target_error("root@10.0.0.7:22", &[], &saved_web()),
+        expected
+    );
+}
+
+#[test]
+fn adhoc_target_error_allows_another_user_or_port_on_a_saved_host() {
+    assert_eq!(
+        adhoc_target_error("admin@10.0.0.7", &[], &saved_web()),
+        None
+    );
+    assert_eq!(
+        adhoc_target_error("root@10.0.0.7:2222", &[], &saved_web()),
+        None
+    );
 }
 
 // --- Task 5b: fleet outcome mappers ---
