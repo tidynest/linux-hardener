@@ -79,7 +79,9 @@ This document describes the data flow for all major operations in the system.
 │  │     /usr/etc copy of any /etc path the host does not hold │
 │  │     [B]                                                   │
 │  │   • Audit: auditctl -l and systemctl is-active [R];       │
-│  │     systemctl is-enabled [S]; whether auditd exists [B]   │
+│  │     systemctl is-enabled [S]; whether auditd exists, and  │
+│  │     whether the loaded rules are in                       │
+│  │     /etc/audit/rules.d/*.rules [B]                        │
 │  │   • MAC: /sys/fs/selinux, /sys/kernel/security/apparmor,  │
 │  │     getenforce, aa-status [R]                             │
 │  │   • Updates: package manager queries, the age of the      │
@@ -1003,7 +1005,7 @@ Every path is shell-escaped before interpolation (`shell_escape` in
 | `write_file(path, content)` | `sudo tee {path} > /dev/null` fed by a quoted heredoc (`tee_command`) |
 | `path_exists(path)` | `LC_ALL=C stat -L -c E {path}` (`path_exists_probe_command`) |
 | `file_metadata(path)` | `LC_ALL=C stat -c '%F %a %s %u %g' {path} 2>/dev/null \|\| true; ` and then the `path_exists` command (`metadata_probe_command`) |
-| `read_dir(path)` | `find {path} -mindepth 1 -maxdepth 1 2>/dev/null` |
+| `read_dir(path)` | `LC_ALL=C find {path} -mindepth 1 -maxdepth 1` (`listing_command`). A missing directory lists as empty, and any other failure is an error |
 | `execute_command(prog, args)` | Direct SSH command execution |
 | `read_link(path)` | `readlink -n -- {path}` (trait default, not SSH-specific) |
 | `link_target_as_writer(path)` | `sh -c <probe> _ {path} "sudo -n"`, with the path and the elevation both passed as positional arguments. The probe runs its whole body inside one `sudo -n sh -c` invocation, so it answers at the privilege `write_file` writes at (trait default; a local executor passes an empty elevation instead) |

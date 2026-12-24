@@ -866,7 +866,8 @@ not carry the detected backend: an exception written on a host running ufw goes
 on being honoured when the same policy reaches a host running firewalld.
 
 `auditd-never-task` also decides what an apply does with the rule. Without the
-exception, the apply reads the `*.rules` files in `/etc/audit/rules.d/` and
+exception, the apply reads the `*.rules` files in `/etc/audit/rules.d/`, except
+one whose name starts with a dot, which `augenrules` never loads, and
 comments out a line that is exactly `-a task,never` or `-a never,task`, the
 line Fedora and openSUSE ship. The original text stays in the file behind a
 `#`. A rule with anything more on the line, a filter or a key, is left in
@@ -879,7 +880,10 @@ long-running services finishes the job and the next run is clean. With the
 exception declared, the apply writes to none of those files and lists the rule
 as skipped. Its preview line quotes the rule as the file holds it, for example
 `left at '-a task,never'`, and not `left at 'unchanged'`: this is one case where the
-plugin has a reading from the host to print.
+plugin has a reading from the host to print. Where no rule was found and a file
+could not be read, the dry run names that file. An exception past its expiry
+date accepts nothing, so the apply edits the rule, and the dry run says the
+exception expired and when.
 
 Two keys accept an outcome rather than a finding: `second-factor-lockout`,
 whose value lists the accounts an opted-in SSH second factor would leave with

@@ -24,8 +24,8 @@ use hardener_core::{
     ApplyResult, Change, ChangeType, PluginConfig, ValidationIssue, ValidationReport,
     context::Context,
     plugin::{
-        Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource, UncheckedBlocker,
-        UncheckedCheck,
+        ExceptionOutcome, Finding, HardeningPlugin, PluginMetadata, ScanResult, StateSource,
+        UncheckedBlocker, UncheckedCheck,
     },
 };
 use hardener_types::time;
@@ -526,6 +526,193 @@ fn is_never_task_rule(rule: &str) -> bool {
     never_task::classify_never_task_line(rule).is_some()
 }
 
+/// Whether any of `rules` carries `category`, the one test the scan, the dry
+/// run and the apply put to a rule set. It asks for the category's name in the
+/// line, because the kernel and the files spell the same key differently.
+fn holds_category(rules: &[String], category: &str) -> bool {
+    rules.iter().any(|rule| rule.contains(category))
+}
+
+/// Each category this plugin wants that none of `rules` carries, named once,
+/// in table order. A category under a valid exception is left out.
+fn categories_absent_from(rules: &[String], config: &PluginConfig) -> Vec<&'static str> {
+    let mut absent: Vec<&'static str> = Vec::new();
+    for category in AUDIT_RULES.iter().map(|rule| rule.audit_rule_category) {
+        if !absent.contains(&category)
+            && config.has_valid_exception(category).is_none()
+            && !holds_category(rules, category)
+        {
+            absent.push(category);
+        }
+    }
+    absent
+}
+
+/// A path under [`AUDIT_RULES_DIR`] that could not be read.
+struct UnreadPath {
+    path: PathBuf,
+    /// The whole error chain, because the executor puts the path in the outer
+    /// layer and the cause under it.
+    reason: String,
+    /// Whether the read failed for lack of privilege, which root would settle.
+    refused: bool,
+}
+
+/// The path and content of every `*.rules` file directly under
+/// [`AUDIT_RULES_DIR`], sorted by path, or why one could not be read.
+///
+/// `augenrules` compiles exactly those files, so nothing else in the
+/// directory can load a rule: Not a backup whose name ends in a timestamp and
+/// not a file in a subdirectory. It finds them with the shell glob `*.rules`,
+/// which passes over a name that starts with a dot, so a hidden file is left
+/// out as well. A directory whose own name ends in `.rules` holds no rule
+/// either, so it is skipped rather than returned as a file nobody could read.
+///
+/// An absent directory lists as empty, which the executor contract promises,
+/// and is a host with nothing to read. A directory the executor failed to list
+/// is returned as the one entry, with the reason, because files nobody could
+/// name are not files that are not there.
+async fn read_rules_files(
+    ctx: &Context,
+) -> Vec<std::result::Result<(PathBuf, String), UnreadPath>> {
+    let unread = |path, e| UnreadPath {
+        path,
+        refused: hardener_common::error::is_permission_denied(&e),
+        reason: format!("{e:#}"),
+    };
+    let directory = Path::new(AUDIT_RULES_DIR);
+    let mut paths = match ctx.executor().read_dir(directory).await {
+        Ok(paths) => paths,
+        Err(e) => return vec![Err(unread(directory.to_path_buf(), e))],
+    };
+    paths.retain(|path| {
+        path.extension()
+            .is_some_and(|extension| extension == "rules")
+            && path
+                .file_name()
+                .is_some_and(|name| !name.as_encoded_bytes().starts_with(b"."))
+    });
+    paths.sort();
+
+    let mut files = Vec::with_capacity(paths.len());
+    for path in paths {
+        let content = ctx.executor().read_file(&path).await;
+        // Asked only after a failed read, because reading a directory always
+        // fails. A path whose metadata cannot be read keeps its error.
+        if content.is_err()
+            && matches!(ctx.executor().file_metadata(&path).await, Ok(metadata) if metadata.is_dir)
+        {
+            continue;
+        }
+        files.push(match content {
+            Ok(content) => Ok((path, content)),
+            Err(e) => Err(unread(path, e)),
+        });
+    }
+    files
+}
+
+/// The rules the next load or boot takes from [`AUDIT_RULES_DIR`].
+#[derive(Default)]
+struct SavedRules {
+    /// Every live line of every file that could be read. A commented line
+    /// loads nothing, so it is not here.
+    rules: Vec<String>,
+    /// Every path that could not be read. While there is one, a rule missing
+    /// from `rules` may still be saved.
+    unread: Vec<UnreadPath>,
+}
+
+/// Reads every live line of the files [`read_rules_files`] returns.
+async fn read_saved_rules(ctx: &Context) -> SavedRules {
+    let mut saved = SavedRules::default();
+    for file in read_rules_files(ctx).await {
+        match file {
+            Ok((_, content)) => saved.rules.extend(
+                content
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                    .map(str::to_string),
+            ),
+            Err(unread) => saved.unread.push(unread),
+        }
+    }
+    saved
+}
+
+/// The id the comparison of loaded with saved rules reports under, as a
+/// finding when they differ and as an unchecked entry when the files could not
+/// be read.
+const NOT_SAVED_CHECK_ID: &str = "audit_rules_not_saved";
+
+/// The finding for categories the kernel has loaded and no rules file holds
+/// (#240).
+///
+/// One finding for all of them, because one apply saves them all.
+fn not_saved_finding(categories: &[&str]) -> Finding {
+    Finding {
+        finding_category: FindingCategory::Audit,
+        finding_current_value: format!("loaded, not saved: {}", categories.join(", ")),
+        finding_description: "The kernel has audit rules loaded that no rules file holds"
+            .to_string(),
+        finding_explanation: format!(
+            "augenrules builds the rules for each boot from the files in {AUDIT_RULES_DIR}. A \
+             rule that is loaded and in none of them was added by hand, or its file has been \
+             changed since the last load"
+        ),
+        finding_id: NOT_SAVED_CHECK_ID.to_string(),
+        finding_impact: "These rules are lost at the next reboot or rule load, and the events \
+             they record are no longer audited"
+            .to_string(),
+        finding_recommended_value: format!("every loaded category saved in {AUDIT_RULES_DIR}"),
+        finding_remediation_steps: vec![
+            "Run hardener apply --plugin audit-hardening: It saves this plugin's rules and loads \
+             them"
+                .to_string(),
+            format!(
+                "A rule of your own is not saved by the apply, and the load can remove it. List \
+                 the loaded rules first: auditctl -l, and add the ones you keep to a file in \
+                 {AUDIT_RULES_DIR}"
+            ),
+        ],
+        finding_severity: Severity::Medium,
+        finding_title: "Loaded audit rules are not saved".to_string(),
+        finding_compliance: get_audit_compliance_mappings("rules"),
+        // No single key covers a list of categories. Each is accepted under its
+        // own key, which takes it out of the list before this is built.
+        finding_exception: ExceptionOutcome::NotConfigured,
+        finding_exception_key: None,
+        finding_state_source: StateSource::Both,
+    }
+}
+
+/// The unchecked entry for the same comparison, for a scan that could not read
+/// all the files. A loaded rule may be saved in the one it could not read.
+async fn not_saved_unchecked(ctx: &Context, unread: &[UnreadPath]) -> UncheckedCheck {
+    // Root is offered only when it would settle the question, so one failure
+    // that is not a refusal is enough to withhold it.
+    let refused = unread.iter().all(|unread| unread.refused);
+    let failures: Vec<String> = unread
+        .iter()
+        .map(|unread| format!("{} ({})", unread.path.display(), unread.reason))
+        .collect();
+    UncheckedCheck {
+        unchecked_check_id: NOT_SAVED_CHECK_ID.to_string(),
+        unchecked_title: "Loaded audit rules are saved".to_string(),
+        unchecked_category: FindingCategory::Audit,
+        unchecked_reason: format!(
+            "could not read {}, so whether every loaded audit rule is saved is not known",
+            failures.join(", ")
+        ),
+        unchecked_blocker: match refused {
+            true => crate::refusal_blocker(ctx).await,
+            false => UncheckedBlocker::Unknown,
+        },
+        unchecked_compliance: get_audit_compliance_mappings("rules"),
+    }
+}
+
 /// What the kernel's `loaded` rules lack that the files under
 /// [`AUDIT_RULES_DIR`] would load, worded for a report, or `None` where the
 /// two agree as far as this plugin can tell (#211).
@@ -553,15 +740,7 @@ async fn rules_the_kernel_is_behind_on(
 ) -> Option<String> {
     let mut behind = Vec::new();
 
-    let mut missing: Vec<&str> = Vec::new();
-    for category in AUDIT_RULES.iter().map(|rule| rule.audit_rule_category) {
-        if !missing.contains(&category)
-            && config.has_valid_exception(category).is_none()
-            && !loaded.iter().any(|rule| rule.contains(category))
-        {
-            missing.push(category);
-        }
-    }
+    let missing = categories_absent_from(loaded, config);
     if !missing.is_empty() {
         behind.push(format!("no loaded rule for {}", missing.join(", ")));
     }
@@ -1474,7 +1653,14 @@ impl HardeningPlugin for AuditHardeningPlugin {
         // decision this function makes any differently than it did before.
         // The divergence probe (audit/divergence.rs) is the caller that
         // wants the distinction, and reads the un-normalised result itself.
-        let rules_result = match read_current_audit_rules(ctx).await {
+        let rules_as_read = read_current_audit_rules(ctx).await;
+        // The saved files are compared with a list the kernel gave, so they
+        // are read only when it gave one (#240).
+        let saved = match &rules_as_read {
+            AuditRulesResult::Rules(_) => read_saved_rules(ctx).await,
+            _ => SavedRules::default(),
+        };
+        let rules_result = match rules_as_read {
             AuditRulesResult::UnrecognisedFailure(_) => AuditRulesResult::Rules(Vec::new()),
             other => other,
         };
@@ -1495,18 +1681,41 @@ impl HardeningPlugin for AuditHardeningPlugin {
                 // Successfully read rules - check each required rule.
                 for rule in AUDIT_RULES {
                     // Check if this rule category is present in current rules.
-                    let rule_exists = current_rules
-                        .iter()
-                        .any(|current_rule| current_rule.contains(rule.audit_rule_category));
-
-                    if !rule_exists {
+                    let category = rule.audit_rule_category;
+                    if !holds_category(&current_rules, category) {
+                        // Saved and not loaded needs a load, not an edit, so
+                        // the finding says which of the two this host is.
+                        let (current, state, steps) = if holds_category(&saved.rules, category) {
+                            (
+                                "saved, not loaded",
+                                format!(
+                                    "is saved in {AUDIT_RULES_DIR} and the running kernel has \
+                                     not loaded it"
+                                ),
+                                vec![
+                                    "Load the saved rules: augenrules --load".to_string(),
+                                    "If the audit configuration is locked (auditctl -s shows \
+                                     enabled 2), reboot instead"
+                                        .to_string(),
+                                ],
+                            )
+                        } else {
+                            (
+                                "not configured",
+                                "is not configured".to_string(),
+                                vec![
+                                    format!("Add rule: {}", rule.audit_rule_content),
+                                    "Restart auditd: systemctl restart auditd".to_string(),
+                                ],
+                            )
+                        };
                         findings.push(Finding {
                             finding_category: FindingCategory::Audit,
-                            finding_current_value: "not configured".to_string(),
+                            finding_current_value: current.to_string(),
                             finding_description: rule.audit_rule_description.to_string(),
                             finding_explanation: format!(
-                                "Audit rule for {} is not configured. This rule monitors: {}",
-                                rule.audit_rule_category, rule.audit_rule_description
+                                "Audit rule for {category} {state}. This rule monitors: {}",
+                                rule.audit_rule_description
                             ),
                             finding_id: format!(
                                 "audit_rule_{}",
@@ -1516,10 +1725,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                                 "Security events in this category are not being audited"
                                     .to_string(),
                             finding_recommended_value: rule.audit_rule_content.to_string(),
-                            finding_remediation_steps: vec![
-                                format!("Add rule: {}", rule.audit_rule_content),
-                                "Restart auditd: systemctl restart auditd".to_string(),
-                            ],
+                            finding_remediation_steps: steps,
                             finding_severity: rule.audit_rule_severity,
                             finding_title: format!(
                                 "Missing audit rule: {}",
@@ -1531,6 +1737,20 @@ impl HardeningPlugin for AuditHardeningPlugin {
                             finding_exception_key: Some(rule.audit_rule_category.to_string()),
                             finding_state_source: StateSource::Running,
                         });
+                    }
+                }
+
+                // The other direction (#240): A category that passed above
+                // and is gone after the next boot, because no file holds it.
+                let not_saved: Vec<&str> = categories_absent_from(&saved.rules, config)
+                    .into_iter()
+                    .filter(|category| holds_category(&current_rules, category))
+                    .collect();
+                if !not_saved.is_empty() {
+                    if saved.unread.is_empty() {
+                        findings.push(not_saved_finding(&not_saved));
+                    } else {
+                        unchecked.push(not_saved_unchecked(ctx, &saved.unread).await);
                     }
                 }
             }
@@ -2185,9 +2405,7 @@ impl HardeningPlugin for AuditHardeningPlugin {
                             config
                                 .has_valid_exception(rule.audit_rule_category)
                                 .is_none()
-                                && !current_rules
-                                    .iter()
-                                    .any(|current| current.contains(rule.audit_rule_category))
+                                && !holds_category(&current_rules, rule.audit_rule_category)
                         })
                         .count();
 
