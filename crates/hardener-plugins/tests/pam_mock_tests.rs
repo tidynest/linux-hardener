@@ -5540,7 +5540,7 @@ async fn apply_collapses_a_weak_later_definition_and_then_settles() {
     ];
     let mut executor = secure_pam_executor();
     for (path, content, _) in &files {
-        executor = with_backup_cp(executor.with_file(*path, content.as_str()), path);
+        executor = with_backup_cp(executor.with_file(path, content.as_str()), path);
     }
     let executor = Arc::new(executor);
     let mut ctx = Context::with_executor(executor.clone());
