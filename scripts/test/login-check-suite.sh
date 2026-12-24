@@ -3,7 +3,7 @@
 #
 # Unit tests pin how a login is classified and judged; only a real sshd can
 # show that an apply over SSH notices a login it broke. Three cases per
-# distribution, each on a container this run created:
+# distribution and two more on arch, each on a container this run created:
 #
 #   negative   A `DenyUsers root` drop-in is written but not loaded, so the
 #              baseline login works and the apply's own sshd restart loads it.
@@ -17,15 +17,25 @@
 #              the same either way.
 #   positive   `apply --plugin ssh --plugin firewall` exits 0 and reports a
 #              login that works.
+#   key-step   Arch only. A `Match User root` block asks for the key and then
+#              the account password, and lets root answer with one
+#              (`PermitRootLogin yes`). The apply runs through a master that
+#              answered the prompt from a script. It must exit 0 and warn that
+#              only the key step was checked.
+#   root-step  Arch only. The same block with `PermitRootLogin
+#              prohibit-password`, under which sshd refuses root the password
+#              step. Written but not loaded, as in the negative case. The apply
+#              must exit non-zero and give that refusal as the reason.
+#
+# Both second-factor cases log in as root because an SSH apply needs a root
+# session: only file writes go through sudo, so the plugin's backup copy into
+# /etc/ssh and its sshd restart would both fail as testuser.
 #
 # Between cases /etc/ssh is put back to a snapshot taken after setup, so the
 # next apply has real work: an apply that changes nothing makes no
 # after-check, and a negative control would then pass on silence. The whole
 # directory, because the SSH plugin writes the main sshd_config as well as its
 # drop-in, and deleting only the drop-in left the next apply nothing to do.
-#
-# The key-then-password case (a second factor) is not here yet; it waits on a
-# first run showing what the SSH plugin does to keyboard-interactive.
 #
 # Usage, once, with one password prompt:
 #   cargo build -p hardener-cli
@@ -95,11 +105,52 @@ systemctl restart sshd
 INNER
 }
 
+# Makes root's login on MACHINE ask for the key and then the account password,
+# without loading it. PERMIT is root's PermitRootLogin inside the block, which
+# decides whether sshd lets root take the second step. The SSH plugin holds the
+# global KbdInteractiveAuthentication at no, so the block sets its own.
+write_second_factor() { # machine permit
+    in_machine "$1" << INNER
+set -euo pipefail
+cat > /etc/ssh/sshd_config.d/60-login-check-second-factor.conf << 'CONF'
+Match User root
+    AuthenticationMethods publickey,keyboard-interactive
+    KbdInteractiveAuthentication yes
+    PermitRootLogin $2
+CONF
+sshd -t
+INNER
+}
+
+# Gives root on MACHINE a password and loads what /etc/ssh holds. The password
+# goes in on stdin, so no process list shows it.
+load_with_password() { # machine password
+    in_machine "$1" << INNER
+set -euo pipefail
+chpasswd <<< 'root:$2'
+systemctl reset-failed sshd
+systemctl restart sshd
+INNER
+}
+
+# The script ssh asks for the throwaway password. It holds that password, so it
+# goes whichever way the run ends.
+askpass=""
+trap 'rm -f "$askpass"' EXIT
 
 failures=0
 record() { # distro case verdict detail
     printf '%-9s %-9s %-4s %s\n' "$1" "$2" "$3" "$4" | tee -a "$SUMMARY"
     [[ "$3" == PASS ]] || failures=$((failures + 1))
+}
+
+# Resets between cases. A container whose sshd stays down is stopped, and the
+# caller moves on to the next distribution.
+reset_or_stop() { # distro machine
+    reset_ssh "$2" && return
+    record "$1" reset FAIL "sshd did not come back between cases"
+    machinectl stop "$2" 2> /dev/null || true
+    return 1
 }
 
 # Runs one apply as the operator, the whole output to LOG, and echoes the
@@ -169,11 +220,7 @@ INNER
     else
         record "$distro" negative FAIL "exit $rc, see $distro-negative.log"
     fi
-    if ! reset_ssh "$machine"; then
-        record "$distro" reset FAIL "sshd did not come back between cases"
-        machinectl stop "$machine" 2> /dev/null || true
-        continue
-    fi
+    reset_or_stop "$distro" "$machine" || continue
 
     # --- refused: sshd down when the baseline login is made ------------------
     sock="$(as_user mktemp -u /tmp/login-check-XXXXXX.sock)"
@@ -207,10 +254,67 @@ INNER
     else
         record "$distro" refused FAIL "exit $rc, see $distro-refused.log"
     fi
-    if ! reset_ssh "$machine"; then
-        record "$distro" reset FAIL "sshd did not come back between cases"
-        machinectl stop "$machine" 2> /dev/null || true
-        continue
+    reset_or_stop "$distro" "$machine" || continue
+
+    if [[ "$distro" == arch ]]; then
+        # --- key-step: a second step the check cannot answer -----------------
+        log="$OUT/$distro-key-step.log"
+        password="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+        askpass="$(as_user mktemp /tmp/login-check-askpass-XXXXXX)"
+        # Written as the operator: the kernel's protected_regular stops root
+        # opening another user's file in /tmp with O_CREAT.
+        printf '#!/bin/sh\necho %s\n' "$password" | as_user tee "$askpass" > /dev/null
+        as_user chmod 700 "$askpass"
+        sock="$(as_user mktemp -u /tmp/login-check-XXXXXX.sock)"
+        rc="not run"
+        if write_second_factor "$machine" yes > "$log" 2>&1 \
+            && load_with_password "$machine" "$password" >> "$log" 2>&1 \
+            && as_user env SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force \
+                ssh -M -S "$sock" -o ControlPersist=yes -fN -o ConnectTimeout=10 \
+                -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 \
+                -o IdentitiesOnly=yes -i "$KEY" "root@$IP" 2>> "$log"; then
+            rc="$(apply_as_user "$log.apply" --ssh-control-path "$sock" apply --plugin ssh)"
+            cat "$log.apply" >> "$log" && rm -f "$log.apply"
+            as_user ssh -S "$sock" -O exit "root@$IP" > /dev/null 2>&1 || true
+        else
+            echo "no ssh master past the second step, so no apply was run" >> "$log"
+        fi
+        rm -f "$askpass"
+        # What the apply left in force, for the log and the verdict: off for
+        # everyone else, still on inside root's block.
+        in_machine "$machine" >> "$log" 2>&1 << 'INNER' || true
+for user in root testuser; do
+    echo "$user: $(sshd -T -C "user=$user,host=203.0.113.254,addr=203.0.113.254" \
+        | grep '^kbdinteractiveauthentication')"
+done
+INNER
+        if [[ "$rc" == 0 ]] \
+            && grep -q 'got past the key. The second step needs a person' "$log" \
+            && grep -qx 'root: kbdinteractiveauthentication yes' "$log" \
+            && grep -qx 'testuser: kbdinteractiveauthentication no' "$log"; then
+            record "$distro" key-step PASS "exit 0, warned that only the key step was checked"
+        else
+            record "$distro" key-step FAIL "exit $rc, see $distro-key-step.log"
+        fi
+        reset_or_stop "$distro" "$machine" || continue
+
+        # --- root-step: a second step sshd refuses root ----------------------
+        # The baseline login still works, because the block loads only with the
+        # apply's own restart. Loaded earlier it would fail the baseline too,
+        # and the check only warns when the login was already broken.
+        log="$OUT/$distro-root-step.log"
+        rc="not run"
+        if write_second_factor "$machine" prohibit-password > "$log" 2>&1; then
+            rc="$(apply_as_user "$log.apply" apply --plugin ssh)"
+            cat "$log.apply" >> "$log" && rm -f "$log.apply"
+        fi
+        if [[ "$rc" != 0 ]] && grep -q 'Error: A fresh SSH login failed after the apply' "$log" \
+            && grep -q 'sshd refuses root every second step' "$log"; then
+            record "$distro" root-step PASS "exit $rc, refused second step named"
+        else
+            record "$distro" root-step FAIL "exit $rc, see $distro-root-step.log"
+        fi
+        reset_or_stop "$distro" "$machine" || continue
     fi
 
     # --- positive: the apply leaves logins working ---------------------------
