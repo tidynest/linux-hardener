@@ -1,7 +1,11 @@
 //! Integration tests for PAM hardening plugin
 
-use hardener_core::{Context, PluginConfig, plugin::HardeningPlugin};
+mod common;
+
+use common::apply_context;
+use hardener_core::{Context, LocalExecutor, PluginConfig, plugin::HardeningPlugin};
 use hardener_plugins::PamHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_pam_plugin_metadata() {
@@ -94,7 +98,7 @@ async fn test_pam_validate_checks_config_files() {
 #[ignore = "Requires root privileges and modifies system PAM configuration"]
 async fn test_pam_apply_requires_root() {
     let plugin = PamHardeningPlugin::new();
-    let mut context = Context::new();
+    let mut context = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     // Run only under `--ignored` as root, so a failure here is a real failure

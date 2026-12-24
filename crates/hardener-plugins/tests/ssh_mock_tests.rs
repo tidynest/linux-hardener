@@ -18,6 +18,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 mod common;
+use common::apply_context;
 
 /// Creates a mock executor with a typical secure SSH config.
 ///
@@ -1106,7 +1107,7 @@ fn apply_ready_executor(config: &str) -> MockExecutor {
 /// Runs a default-config apply against a clone of the mock (clones share
 /// state, so the caller can inspect files and logs afterwards).
 async fn run_ssh_apply(executor: &MockExecutor) -> ApplyResult {
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     SshHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
         .await
@@ -2167,7 +2168,7 @@ ClientAliveInterval 300
 ClientAliveCountMax 2
 ";
     let executor = apply_ready_executor(hardened);
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let mut config = PluginConfig::default();
     config.exceptions.insert(
@@ -2255,7 +2256,7 @@ PasswordAuthentication yes
 X11Forwarding yes
 ",
     );
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = SshHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -2733,7 +2734,7 @@ async fn an_exception_documenting_a_drop_ins_value_binds_scan_preview_and_apply(
         report.validation_report_exceptions
     );
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let result = plugin.apply(&mut ctx, &config).await.unwrap();
     let change = result
         .apply_changes
@@ -3259,7 +3260,7 @@ async fn apply_writes_only_the_dropin_on_a_vendor_only_host() {
 
     let result = SshHardeningPlugin::new()
         .apply(
-            &mut Context::with_executor(Arc::new(executor.clone())),
+            &mut apply_context(Arc::new(executor.clone())).await,
             &PluginConfig::default(),
         )
         .await
@@ -3772,7 +3773,7 @@ async fn ssh_apply_clamps_an_operator_override_that_would_loosen() {
         .insert("X11Forwarding".to_string(), "yes".to_string());
 
     let executor = apply_ready_executor("# minimal config\n");
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     SshHardeningPlugin::new()
         .apply(&mut ctx, &config)
         .await
@@ -3813,7 +3814,7 @@ async fn apply_does_not_loosen_a_vendor_host_through_its_own_fragment() {
 
     SshHardeningPlugin::new()
         .apply(
-            &mut Context::with_executor(Arc::new(executor.clone())),
+            &mut apply_context(Arc::new(executor.clone())).await,
             &PluginConfig::default(),
         )
         .await
@@ -4484,7 +4485,7 @@ fn second_factor_config() -> PluginConfig {
 }
 
 async fn run_ssh_apply_with(executor: &MockExecutor, config: &PluginConfig) -> ApplyResult {
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     SshHardeningPlugin::new()
         .apply(&mut ctx, config)
         .await

@@ -272,7 +272,8 @@ impl PluginManager {
     ///
     /// This method creates no checkpoint and rolls nothing back. Checkpoints are
     /// each plugin's own: A plugin that changes files takes one before it edits
-    /// its configuration, which needs a checkpoint manager in `ctx`.
+    /// its configuration. Without a checkpoint manager in `ctx`, or when the
+    /// checkpoint cannot be created, it returns an error and changes nothing.
     /// A plugin that fails or returns an error is recorded in the results, and
     /// the remaining plugins still run. Changes already made stay in place.
     ///

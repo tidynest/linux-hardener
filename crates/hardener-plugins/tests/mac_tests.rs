@@ -1,7 +1,11 @@
 //! Integration tests for MAC (Mandatory Access Control) Hardening plugin
 
-use hardener_core::{Context, PluginConfig, plugin::HardeningPlugin};
+mod common;
+
+use common::apply_context;
+use hardener_core::{Context, LocalExecutor, PluginConfig, plugin::HardeningPlugin};
 use hardener_plugins::MacHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_mac_plugin_metadata() {
@@ -94,7 +98,7 @@ async fn mac_validate_runs_against_the_host_smoke_test() {
 #[ignore = "Requires root privileges and modifies MAC system configuration"]
 async fn test_mac_apply_requires_root() {
     let plugin = MacHardeningPlugin::new();
-    let mut context = Context::new();
+    let mut context = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     let result = plugin.apply(&mut context, &config).await;

@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::test_checkpoint_manager;
+use common::{apply_context, test_checkpoint_manager};
 use hardener_common::types::{PluginId, Severity};
 use hardener_core::{
     CommandOutput, Context, ExceptionOutcome, MockExecutor, PluginConfig, PolicyException,
@@ -625,7 +625,7 @@ async fn test_services_apply_skips_exceptions() {
             },
         );
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = ServicesHardeningPlugin::new();
 
     let mut config = PluginConfig::default();

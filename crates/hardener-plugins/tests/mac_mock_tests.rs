@@ -2,6 +2,9 @@
 //!
 //! These tests verify plugin behavior without touching real SELinux/AppArmor.
 
+mod common;
+
+use common::apply_context;
 use hardener_common::types::{FindingCategory, PluginId, Severity};
 use hardener_core::{
     ChangeType, CommandOutput, Context, ExceptionOutcome, FileMetadata, MockExecutor, PluginConfig,
@@ -785,7 +788,7 @@ async fn test_mac_apply_skips_exceptions() {
     // SELinux permissive, but NO setenforce command registered.
     // If the plugin tries to call setenforce, the mock will error → test fails.
     let executor = selinux_permissive_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = MacHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -920,7 +923,7 @@ async fn test_mac_apply_no_mac_system_is_graceful_skip() {
     // successful no-op skip, not a plugin failure: a failure here makes every
     // all-plugin apply abort with "One or more plugins failed to apply".
     let executor = no_mac_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = MacHardeningPlugin::new();
 
     let result = plugin
@@ -954,7 +957,7 @@ async fn test_mac_apply_exception_skips_carry_skipped_change_type() {
     // the no-MAC-system skip: nothing was touched on the host, so they must
     // not be counted as applied changes either.
     let executor = selinux_permissive_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = MacHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -988,7 +991,7 @@ async fn test_mac_apply_selinux_already_enforcing_is_a_skip() {
     // no-op, not a counted ConfigFile change, so a compliant host reports zero
     // applied changes rather than "1 change(s) applied".
     let executor = selinux_enforcing_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = MacHardeningPlugin::new();
 
     let result = plugin
@@ -1031,7 +1034,7 @@ async fn test_mac_apply_apparmor_advisory_is_not_counted_as_applied() {
     // no-MAC-system skip fixed: it must read as a skip, not "1 change(s)
     // applied".
     let executor = apparmor_enforcing_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = MacHardeningPlugin::new();
 
     let result = plugin
@@ -1170,7 +1173,7 @@ fn undetectable_mac_executor() -> MockExecutor {
 
 #[tokio::test]
 async fn mac_apply_does_not_report_success_when_detection_failed() {
-    let mut ctx = Context::with_executor(Arc::new(undetectable_mac_executor()));
+    let mut ctx = apply_context(Arc::new(undetectable_mac_executor())).await;
     let plugin = MacHardeningPlugin::new();
 
     let result = plugin

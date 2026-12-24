@@ -2,6 +2,9 @@
 //!
 //! These tests verify plugin behaviour without touching the real /proc/sys filesystem.
 
+mod common;
+
+use common::apply_context;
 use hardener_common::types::{PluginId, Severity};
 use hardener_core::{
     ChangeType, CommandOutput, Context, ExceptionOutcome, FileMetadata, MockExecutor, PluginConfig,
@@ -452,7 +455,7 @@ async fn kernel_validate_one_drifted_lists_exactly_that_parameter() {
 #[tokio::test]
 async fn kernel_apply_all_compliant_writes_no_runtime_params() {
     let executor = Arc::new(fully_secure_kernel_executor());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = KernelHardeningPlugin::new();
 
     let result = plugin
@@ -490,7 +493,7 @@ async fn kernel_apply_all_compliant_writes_no_runtime_params() {
 #[tokio::test]
 async fn kernel_apply_second_run_writes_nothing_at_all() {
     let executor = Arc::new(fully_secure_kernel_executor());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = KernelHardeningPlugin::new();
 
     // First run creates /etc/sysctl.d/99-hardener.conf.
@@ -531,7 +534,7 @@ async fn kernel_apply_second_run_writes_nothing_at_all() {
 async fn kernel_apply_one_drifted_writes_only_that_parameter() {
     let executor =
         Arc::new(fully_secure_kernel_executor().with_file("/proc/sys/kernel/kptr_restrict", "0"));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = KernelHardeningPlugin::new();
 
     let result = plugin
@@ -732,7 +735,7 @@ async fn test_kernel_scan_with_remote_executor() {
 #[tokio::test]
 async fn test_kernel_apply_respects_directives() {
     let executor = insecure_kernel_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = KernelHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -767,7 +770,7 @@ async fn test_kernel_apply_respects_directives() {
 #[tokio::test]
 async fn test_kernel_apply_skips_exceptions() {
     let executor = insecure_kernel_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = KernelHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -813,7 +816,7 @@ async fn apply_ignores_exception_whose_value_does_not_match() {
     // The host has randomize_va_space = 0, but the exception documents 2.
     // An exception that does not describe the host must not stop hardening.
     let executor = insecure_kernel_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = KernelHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -1132,7 +1135,7 @@ async fn kernel_scan_does_not_report_a_stricter_host_as_violating() {
 #[tokio::test]
 async fn kernel_apply_never_loosens_a_stricter_host() {
     let executor = Arc::new(stricter_than_baseline_kernel_executor());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     KernelHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1190,7 +1193,7 @@ async fn kernel_validate_does_not_promise_to_loosen_a_stricter_host() {
 #[tokio::test]
 async fn kernel_apply_clamps_an_operator_override_that_would_loosen() {
     let executor = Arc::new(insecure_kernel_executor());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let mut config = PluginConfig::default();
     config
@@ -1294,7 +1297,7 @@ async fn kernel_apply_creates_the_sysctl_directory_when_it_is_absent() {
             .with_path_exists(SYSCTL_DIR, false)
             .with_command("mkdir", &["-p", SYSCTL_DIR], command_output("", 0)),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = KernelHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1330,7 +1333,7 @@ async fn kernel_apply_creates_the_sysctl_directory_when_the_probe_cannot_answer(
             .with_path_exists_error(SYSCTL_DIR)
             .with_command("mkdir", &["-p", SYSCTL_DIR], command_output("", 0)),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     KernelHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1364,7 +1367,7 @@ async fn kernel_apply_reports_why_the_sysctl_directory_could_not_be_created() {
                 ),
             ),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = KernelHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1401,54 +1404,52 @@ async fn kernel_apply_reports_why_the_sysctl_directory_could_not_be_created() {
     );
 }
 
-/// The directory has to exist before the checkpoint, not merely before the
-/// write.
+/// A sysctl directory the host lacks is created below the checkpoint, and the
+/// checkpoint says nothing about it.
 ///
-/// The checkpoint captures /etc/sysctl.d, and `hardener-state` stores an absent
-/// path with a zero mode, which a rollback reads as "remove this". A directory
-/// created after that capture therefore turns a clean rollback into a refusal:
-/// the path sits in `UNDELETABLE_ROLLBACK_PATHS`, whose branch refuses a path
-/// the checkpoint called absent and the host now has. Created before the
-/// capture, it is recorded present and the rollback restores it.
-///
-/// A run that writes nothing is the case that separates the two placements: a
-/// creation hung off the write cannot happen here, and one that runs ahead of
-/// the checkpoint still does.
+/// The order is what lets an apply whose checkpoint fails change nothing. The
+/// row has to be left out because `hardener-state` stores an absent path with a
+/// zero mode, which a rollback reads as "remove this": The directory sits in
+/// `UNDELETABLE_ROLLBACK_PATHS`, whose branch refuses a path the checkpoint
+/// called absent and the host now has, so a clean rollback would report a
+/// failure.
 #[tokio::test]
-async fn kernel_apply_creates_the_sysctl_directory_even_when_it_writes_nothing() {
-    let executor = Arc::new(
-        fully_secure_kernel_executor()
-            .with_path_exists_error(SYSCTL_DIR)
-            .with_command("mkdir", &["-p", SYSCTL_DIR], command_output("", 0)),
-    );
-    let mut ctx = Context::with_executor(executor.clone());
-    let plugin = KernelHardeningPlugin::new();
+async fn kernel_apply_keeps_a_missing_sysctl_directory_out_of_the_checkpoint() {
+    let executor = Arc::new(fully_secure_kernel_executor().with_command(
+        "mkdir",
+        &["-p", SYSCTL_DIR],
+        command_output("", 0),
+    ));
+    let mut ctx = apply_context(executor.clone()).await;
 
-    // The first apply leaves the persistent file holding exactly what the
-    // second would write, so the second has nothing to write.
-    plugin
+    let result = KernelHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
         .await
-        .expect("the first apply should not error");
-    executor.clear_log();
+        .expect("kernel apply should not error");
 
-    let result = plugin
-        .apply(&mut ctx, &PluginConfig::default())
-        .await
-        .expect("the second apply should not error");
-
-    assert!(
-        result.apply_changes.iter().any(|change| change.is_skipped()
-            && change.change_description.contains("already up to date")),
-        "this test is only meaningful on a run that writes nothing, changes: {:?}",
-        result.apply_changes
-    );
     assert_eq!(
         sysctl_mkdir_count(&executor),
         1,
-        "the directory must be ensured before the checkpoint, not before the write, \
-         commands: {:?}",
+        "the missing directory must be created, commands: {:?}",
         executor.log().commands_executed
+    );
+    let checkpoint_id = result
+        .apply_checkpoint_id
+        .expect("the apply must take a checkpoint");
+    let (_, captured) = ctx
+        .checkpoint_manager()
+        .expect("the context carries a checkpoint manager")
+        .get_checkpoint(&hardener_state::CheckpointId::new(checkpoint_id))
+        .await
+        .expect("the checkpoint just taken must be readable");
+    let paths: Vec<&str> = captured
+        .iter()
+        .map(|state| state.file_path.as_str())
+        .collect();
+    assert!(!paths.contains(&SYSCTL_DIR), "captured: {paths:?}");
+    assert!(
+        paths.contains(&HARDENER_CONF),
+        "the file the apply creates must be captured, or a rollback leaves it: {paths:?}"
     );
 }
 
@@ -1457,7 +1458,7 @@ async fn kernel_apply_creates_the_sysctl_directory_even_when_it_writes_nothing()
 #[tokio::test]
 async fn kernel_apply_issues_no_mkdir_when_the_sysctl_directory_is_there() {
     let executor = Arc::new(fully_secure_kernel_executor().with_directory(SYSCTL_DIR));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     KernelHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1507,7 +1508,7 @@ fn change_subject(line: &str) -> Option<&str> {
 /// what a test says it writes. The executor is left holding the file, so a
 /// `validate` on the same one afterwards sees the host a second apply would.
 async fn config_the_apply_writes(executor: &Arc<MockExecutor>, config: &PluginConfig) -> String {
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     KernelHardeningPlugin::new()
         .apply(&mut ctx, config)
         .await
@@ -1655,7 +1656,7 @@ async fn kernel_preview_and_apply_agree_the_persistent_file_is_pending() {
         .validate(&Context::with_executor(executor.clone()), &config)
         .await
         .expect("kernel validate should not error");
-    let mut apply_ctx = Context::with_executor(executor.clone());
+    let mut apply_ctx = apply_context(executor.clone()).await;
     let applied = KernelHardeningPlugin::new()
         .apply(&mut apply_ctx, &config)
         .await
@@ -2074,12 +2075,12 @@ async fn the_apply_writes_nothing_new_for_a_parameter_another_package_overrides(
         ),
     );
 
-    let mut plain_ctx = Context::with_executor(plain.clone());
+    let mut plain_ctx = apply_context(plain.clone()).await;
     let plain_apply = KernelHardeningPlugin::new()
         .apply(&mut plain_ctx, &PluginConfig::default())
         .await
         .expect("kernel apply should not error");
-    let mut overridden_ctx = Context::with_executor(overridden.clone());
+    let mut overridden_ctx = apply_context(overridden.clone()).await;
     let overridden_apply = KernelHardeningPlugin::new()
         .apply(&mut overridden_ctx, &PluginConfig::default())
         .await

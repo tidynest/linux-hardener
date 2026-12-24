@@ -1,6 +1,10 @@
+mod common;
+
+use common::apply_context;
 use hardener_common::types::{FindingCategory, PluginId};
-use hardener_core::{PluginConfig, context::Context, plugin::HardeningPlugin};
+use hardener_core::{LocalExecutor, PluginConfig, context::Context, plugin::HardeningPlugin};
 use hardener_plugins::ssh::SshHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_ssh_plugin_metadata() {
@@ -131,7 +135,7 @@ async fn ssh_validate_on_this_host_smoke_test() {
 #[ignore] // Requires root privileges - run with: cargo test --test ssh_tests -- --ignored
 async fn test_ssh_apply_requires_root() {
     let plugin = SshHardeningPlugin::new();
-    let mut ctx = Context::new();
+    let mut ctx = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     let result = plugin.apply(&mut ctx, &config).await;

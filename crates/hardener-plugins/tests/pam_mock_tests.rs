@@ -2,6 +2,11 @@
 //!
 //! These tests verify plugin behavior without touching real PAM configuration.
 
+mod common;
+#[path = "common/host_that_reacts.rs"]
+mod host_that_reacts;
+
+use common::apply_context;
 use hardener_common::types::{ComplianceFramework, PluginId, Severity};
 use hardener_core::{
     Change, CommandOutput, Context, ExceptionOutcome, MockExecutor, PasswordPolicy, PluginConfig,
@@ -10,6 +15,7 @@ use hardener_core::{
 };
 use hardener_plugins::PamHardeningPlugin;
 use hardener_types::{DeclineReason, StateSource};
+use host_that_reacts::HostThatReacts;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -599,7 +605,7 @@ SHA_CRYPT_MAX_ROUNDS 100000
 #[tokio::test]
 async fn test_pam_apply_respects_directives() {
     let executor = insecure_pam_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = PamHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -651,7 +657,7 @@ async fn test_pam_apply_never_loosens_stricter_thresholds() {
             .with_file("/etc/security/faillock.conf", "deny = 3\n")
             .with_file("/etc/security/pwhistory.conf", "remember = 10\n"),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let result = plugin
@@ -731,7 +737,7 @@ async fn test_pam_apply_tightens_looser_thresholds() {
         }
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     plugin
@@ -761,7 +767,7 @@ async fn test_pam_apply_tightens_looser_thresholds() {
 #[tokio::test]
 async fn test_pam_apply_skips_exceptions() {
     let executor = insecure_pam_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = PamHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -807,7 +813,7 @@ async fn test_pam_apply_skips_exceptions() {
 #[tokio::test]
 async fn apply_ignores_exception_whose_value_does_not_match() {
     let executor = insecure_pam_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = PamHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -1055,7 +1061,7 @@ async fn validate_ignores_exception_whose_value_does_not_match() {
 #[tokio::test]
 async fn pam_apply_all_compliant_writes_nothing_and_makes_no_backups() {
     let executor = Arc::new(secure_pam_executor());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let result = plugin
@@ -1130,7 +1136,7 @@ async fn pam_apply_one_drifted_rewrites_one_file_with_one_backup() {
         );
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let result = plugin
@@ -1182,48 +1188,35 @@ async fn pam_apply_one_drifted_rewrites_one_file_with_one_backup() {
     );
 }
 
+/// A config the apply would rewrite and cannot read cannot be put back either,
+/// so the checkpoint fails and the apply stops there: Nothing is written, not
+/// even to the files that could be read, and the refusal names the file.
 #[tokio::test]
-async fn apply_refuses_to_rewrite_an_unreadable_security_conf() {
-    // The file exists with a non-compliant value, so apply wants to rewrite it,
-    // but its contents cannot be read. Merging directives into an empty buffer
-    // would replace the host's file with ours, so the write must not happen.
-    // The refusal is detected, and the function returns, before any backup is
-    // attempted, so no `cp` is registered here: a registration that never runs
-    // would misleadingly suggest that path is exercised.
-    let path = "/etc/security/faillock.conf";
-    let executor = secure_pam_executor()
-        .with_file(path, "deny = 10\n")
-        .with_read_permission_denied(path);
-    let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
-    let plugin = PamHardeningPlugin::new();
+async fn apply_is_refused_when_a_managed_file_cannot_be_read() {
+    for path in [
+        "/etc/security/faillock.conf",
+        "/etc/security/pwquality.conf",
+        "/etc/login.defs",
+    ] {
+        let executor = Arc::new(secure_pam_executor().with_read_permission_denied(path));
+        let mut ctx = apply_context(executor.clone()).await;
 
-    let result = plugin
-        .apply(&mut ctx, &PluginConfig::default())
-        .await
-        .expect("apply must run rather than abort");
+        let refusal = PamHardeningPlugin::new()
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .expect_err("an apply without its checkpoint must be refused")
+            .to_string();
 
-    let log = executor.log();
-    assert!(
-        !log.files_written
-            .iter()
-            .any(|(written, _)| written.to_str() == Some(path)),
-        "an unreadable config must never be rewritten, but got: {:?}",
-        log.files_written
-    );
-    assert!(
-        !result.apply_success,
-        "refusing to harden a file must be reported, not silently swallowed"
-    );
-    assert!(
-        result
-            .apply_changes
-            .iter()
-            .any(|change| { !change.change_success && change.change_description.contains(path) }),
-        "the refusal must be reported as a failed change naming {}, got: {:?}",
-        path,
-        result.apply_changes
-    );
+        assert!(refusal.contains("nothing was changed"), "{refusal}");
+        assert!(refusal.contains(path), "{refusal}");
+        let log = executor.log();
+        assert!(log.files_written.is_empty(), "{:?}", log.files_written);
+        assert!(
+            log.commands_executed.is_empty(),
+            "{:?}",
+            log.commands_executed
+        );
+    }
 }
 
 #[tokio::test]
@@ -1256,7 +1249,7 @@ async fn apply_still_creates_an_absent_security_conf() {
         );
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     plugin
@@ -1274,78 +1267,6 @@ async fn apply_still_creates_an_absent_security_conf() {
     );
 }
 
-#[tokio::test]
-async fn apply_refuses_to_rewrite_an_unreadable_pwquality() {
-    // pwquality.conf exists with a drifted value, so apply wants to rewrite it,
-    // but cannot read it. Rewriting would discard every directive the host has.
-    // No `cp` is registered, for the reason given in
-    // `apply_refuses_to_rewrite_an_unreadable_security_conf`: the refusal is
-    // recorded at read time and every directive for the file is skipped, so no
-    // backup is ever attempted, and a registration that cannot run would
-    // misleadingly suggest that path is exercised.
-    let path = "/etc/security/pwquality.conf";
-    let executor = secure_pam_executor()
-        .with_file(path, "minlen 8\n")
-        .with_read_permission_denied(path);
-    let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
-    let plugin = PamHardeningPlugin::new();
-
-    let result = plugin
-        .apply(&mut ctx, &PluginConfig::default())
-        .await
-        .expect("apply must run rather than abort");
-
-    let log = executor.log();
-    assert!(
-        !log.files_written
-            .iter()
-            .any(|(written, _)| written.to_str() == Some(path)),
-        "an unreadable pwquality.conf must never be rewritten, got: {:?}",
-        log.files_written
-    );
-    assert_refusal_is_the_only_change(&result.apply_changes, "pwquality.conf");
-    assert!(
-        !result.apply_success,
-        "refusing to harden a file must be reported"
-    );
-}
-
-/// Mirrors `apply_refuses_to_rewrite_an_unreadable_pwquality` for login.defs:
-/// a genuinely distinct code path (its own read, its own write gate), so it
-/// needs its own proof rather than relying on the pwquality coverage above.
-#[tokio::test]
-async fn apply_refuses_to_rewrite_an_unreadable_login_defs() {
-    // No `cp` is registered here either: the refusal returns before any backup
-    // is attempted, so a registration would only suggest a path that cannot run.
-    let path = "/etc/login.defs";
-    let executor = secure_pam_executor()
-        .with_file(path, "PASS_MAX_DAYS 99999\n")
-        .with_read_permission_denied(path);
-    let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
-    let plugin = PamHardeningPlugin::new();
-
-    let result = plugin
-        .apply(&mut ctx, &PluginConfig::default())
-        .await
-        .expect("apply must run rather than abort");
-
-    let log = executor.log();
-    assert!(
-        !log.files_written
-            .iter()
-            .any(|(written, _)| written.to_str() == Some(path)),
-        "an unreadable login.defs must never be rewritten, got: {:?}",
-        log.files_written
-    );
-    assert_refusal_is_the_only_change(&result.apply_changes, "login.defs");
-    assert!(
-        !result.apply_success,
-        "refusing to harden a file must be reported"
-    );
-}
-
 /// Guard against over-correction on the other two files this task touches:
 /// neither pwquality.conf nor login.defs is registered, so both are Absent
 /// (a confirmed non-existence), which must still start from an empty buffer
@@ -1354,7 +1275,7 @@ async fn apply_refuses_to_rewrite_an_unreadable_login_defs() {
 #[tokio::test]
 async fn apply_still_creates_absent_pwquality_and_login_defs() {
     let executor = Arc::new(missing_pam_config_executor());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     plugin
@@ -1398,7 +1319,7 @@ PASS_MAX_DAYS = 90
         secure_pam_executor().with_file(path, REAL_LOGIN_DEFS),
         path,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1457,7 +1378,7 @@ async fn apply_leaves_a_compliant_file_ending_in_a_blank_line_alone() {
         ),
         path,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1490,7 +1411,7 @@ PASS_WARN_AGE = 7
         secure_pam_executor().with_file(path, LOGIN_DEFS),
         path,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1547,7 +1468,7 @@ PASS_MAX_DAYS = 90
         secure_pam_executor().with_file(path, APPENDED_ONLY),
         path,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1593,7 +1514,7 @@ PASS_MAX_DAYS = 90
         secure_pam_executor().with_file(path, &written),
         path,
     ));
-    let mut ctx = Context::with_executor(second.clone());
+    let mut ctx = apply_context(second.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1628,7 +1549,7 @@ maxrepeat = 3
         secure_pam_executor().with_file(path, SPACE_SEPARATED_MINLEN),
         path,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1667,7 +1588,7 @@ maxrepeat = 3
         secure_pam_executor().with_file(path, &written),
         path,
     ));
-    let mut ctx = Context::with_executor(second.clone());
+    let mut ctx = apply_context(second.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1681,39 +1602,42 @@ maxrepeat = 3
     );
 }
 
-/// The refusal is per file, not per run: one unreadable config must not stop
-/// the other three being hardened, and must contribute exactly one change, the
-/// refusal itself.
+/// A file that turns unreadable after the checkpoint holds it is refused on its
+/// own: It must not stop the others being hardened, must never be rewritten
+/// from an empty buffer, and must contribute exactly one change, the refusal.
 ///
-/// Built on a context with no checkpoint manager, which is the only place this
-/// fallback is reachable. Where a manager is present, which is every path a
-/// `hardener` command takes, the unreadable declared path fails the pre-apply
-/// capture and aborts the whole apply before this loop runs.
-#[tokio::test]
-async fn apply_refuses_only_the_unreadable_file_and_hardens_the_rest() {
-    let unreadable = "/etc/security/pwquality.conf";
-    let written = [
-        "/etc/login.defs",
-        "/etc/security/faillock.conf",
-        "/etc/security/pwhistory.conf",
-    ];
-
-    // Every file drifts, so apply wants to rewrite all four; only pwquality.conf
-    // cannot be read.
-    let mut executor = MockExecutor::new()
-        .with_file(unreadable, "minlen 8\n")
-        .with_read_permission_denied(unreadable)
-        .with_file(
+/// One that was unreadable before the checkpoint stops the whole apply, see
+/// `apply_is_refused_when_a_managed_file_cannot_be_read`.
+async fn assert_only_the_unreadable_file_is_refused(
+    unreadable: &str,
+    react: fn(&MockExecutor, &str, &[&str]),
+) {
+    let managed = [
+        ("/etc/security/pwquality.conf", "minlen 8\n"),
+        (
             "/etc/login.defs",
             "PASS_MAX_DAYS 99999\nPASS_MIN_DAYS 0\nPASS_WARN_AGE 7\n",
-        )
-        .with_file("/etc/security/faillock.conf", "deny = 10\n")
-        .with_file("/etc/security/pwhistory.conf", "remember = 2\n");
-    for path in written {
-        executor = with_backup_cp(executor, path);
+        ),
+        ("/etc/security/faillock.conf", "deny = 10\n"),
+        ("/etc/security/pwhistory.conf", "remember = 2\n"),
+    ];
+    // Every file drifts, so apply wants to rewrite all four.
+    let mut executor = MockExecutor::new().with_command_program("rm", command_output("", 0));
+    for (path, content) in managed {
+        executor = with_backup_cp(executor.with_file(path, content), path);
+    }
+    // One more backup than the apply keeps, so its first command below the
+    // checkpoint is the `rm` that prunes it, which is what `react` waits for.
+    for stamp in 1784374759..1784374763 {
+        let backup = format!("/etc/security/pwquality.conf.backup-{stamp}");
+        executor = executor.with_file(&backup, "minlen 8\n");
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(Arc::new(HostThatReacts {
+        inner: executor.clone(),
+        react,
+    }))
+    .await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1721,29 +1645,50 @@ async fn apply_refuses_only_the_unreadable_file_and_hardens_the_rest() {
         .expect("apply must run rather than abort");
 
     let log = executor.log();
-    assert!(
-        !log.files_written
-            .iter()
-            .any(|(path, _)| path.to_str() == Some(unreadable)),
-        "the unreadable file must never be rewritten, got: {:?}",
-        log.files_written
-    );
-    for path in written {
-        assert!(
+    for (path, _) in managed {
+        assert_eq!(
             log.files_written
                 .iter()
-                .any(|(p, _)| p.to_str() == Some(path)),
-            "one unreadable file must not stop {} being hardened, got: {:?}",
-            path,
+                .any(|(written, _)| written.to_str() == Some(path)),
+            path != unreadable,
+            "with {unreadable} unreadable, {path}: {:?}",
             log.files_written
         );
     }
-
-    assert_refusal_is_the_only_change(&result.apply_changes, "pwquality.conf");
+    let name = unreadable.rsplit('/').next().expect("a file name");
+    assert_refusal_is_the_only_change(&result.apply_changes, name);
     assert!(
         !result.apply_success,
         "refusing to harden a file must be reported, not silently swallowed"
     );
+}
+
+// assertions-in-helper: assert_only_the_unreadable_file_is_refused
+#[tokio::test]
+async fn apply_refuses_only_an_unreadable_pwquality_and_hardens_the_rest() {
+    assert_only_the_unreadable_file_is_refused(
+        "/etc/security/pwquality.conf",
+        |host, program, _| {
+            if program == "rm" {
+                let _ = host
+                    .clone()
+                    .with_read_permission_denied("/etc/security/pwquality.conf");
+            }
+        },
+    )
+    .await;
+}
+
+/// Its own read and its own write gate in the plugin, so its own proof.
+// assertions-in-helper: assert_only_the_unreadable_file_is_refused
+#[tokio::test]
+async fn apply_refuses_only_an_unreadable_login_defs_and_hardens_the_rest() {
+    assert_only_the_unreadable_file_is_refused("/etc/login.defs", |host, program, _| {
+        if program == "rm" {
+            let _ = host.clone().with_read_permission_denied("/etc/login.defs");
+        }
+    })
+    .await;
 }
 
 /// State-aware validate: a fully compliant host lists zero pending directives;
@@ -1853,8 +1798,8 @@ async fn pam_validate_reports_requires_root_when_pwquality_is_root_only() {
 
 /// The `PwQuality`/`LoginDefs` arm of validate must describe a host the way
 /// apply treats it. Apply refuses to rewrite a file whose current contents it
-/// could not read, which `apply_refuses_to_rewrite_an_unreadable_pwquality` and
-/// `apply_refuses_to_rewrite_an_unreadable_login_defs` both assert, so a preview
+/// could not read, which `apply_refuses_only_an_unreadable_pwquality_and_hardens_the_rest`
+/// and its login.defs sibling both assert, so a preview
 /// offering to set the directive "only if it differs" describes a conditional
 /// write no apply will attempt.
 ///
@@ -2068,7 +2013,7 @@ async fn pam_validate_security_conf_estimate_reuses_observed_value() {
 ///
 /// This pinned `"deny <= 5 (current value requires root; applied only if
 /// currently looser)"` until the promise in it was checked against what apply
-/// does with the same host. `apply_refuses_to_rewrite_an_unreadable_security_conf`
+/// does with the same host. `apply_is_refused_when_a_managed_file_cannot_be_read`
 /// asserts the file is never written, so the preview was describing a
 /// conditional write no apply would attempt, and the two tests described one
 /// host two ways. The wording asserted here is the one that matches.
@@ -2208,7 +2153,7 @@ async fn pam_apply_refuses_inline_pamd_override() {
                 "auth required pam_faillock.so preauth silent deny=10\n",
             ),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let result = plugin
@@ -2436,7 +2381,7 @@ async fn pam_apply_honours_stricter_override() {
         );
     }
     let executor_tighten = Arc::new(executor_tighten);
-    let mut ctx_tighten = Context::with_executor(executor_tighten.clone());
+    let mut ctx_tighten = apply_context(executor_tighten.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let mut config_tighten = PluginConfig::default();
@@ -2474,7 +2419,7 @@ async fn pam_apply_honours_stricter_override() {
             .with_file("/etc/security/faillock.conf", "deny = 5\n")
             .with_file("/etc/security/pwhistory.conf", "remember = 10\n"),
     );
-    let mut ctx_clamp = Context::with_executor(executor_clamp.clone());
+    let mut ctx_clamp = apply_context(executor_clamp.clone()).await;
 
     let mut config_clamp = PluginConfig::default();
     config_clamp
@@ -2538,7 +2483,7 @@ async fn apply_materialises_the_vendor_file_before_editing_it() {
                 },
             ),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -2596,7 +2541,7 @@ async fn a_materialised_file_wears_the_vendor_mode_not_the_temporary_file_s() {
                 },
             ),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -2628,7 +2573,7 @@ async fn apply_refuses_when_it_cannot_tell_whether_a_vendor_file_exists() {
         .without_file("/etc/login.defs")
         .with_path_exists_error("/usr/etc/login.defs");
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let result = plugin
@@ -2676,7 +2621,7 @@ async fn apply_materialises_a_vendor_security_conf_before_editing_it() {
                 },
             ),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -2826,7 +2771,7 @@ async fn a_compliant_vendor_security_conf_needs_neither_a_write_nor_a_refusal() 
         "/usr/etc/security/faillock.conf",
         "deny = 3\naudit\nsilent\n",
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3217,7 +3162,7 @@ async fn apply_refuses_to_write_the_conf_when_the_pam_stack_cannot_be_read() {
         );
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3458,7 +3403,7 @@ async fn apply_reports_a_file_it_wrote_that_nothing_reads() {
         stack_without_pwquality(),
         "/etc/security/pwquality.conf",
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3560,7 +3505,7 @@ async fn apply_without_pwquality(config: &PluginConfig) -> (ApplyResult, Arc<Moc
         stack_without_pwquality(),
         "/etc/security/pwquality.conf",
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, config)
         .await
@@ -3738,7 +3683,7 @@ async fn apply_does_not_loosen_a_host_stricter_than_the_baseline() {
         ),
         "/etc/security/pwquality.conf",
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3849,7 +3794,7 @@ async fn apply_replaces_a_disabled_maximum_age_with_the_baseline() {
         ),
         "/etc/login.defs",
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3897,7 +3842,7 @@ async fn an_override_that_disables_expiry_is_not_written_as_a_tightening() {
         "the override switches expiry off, so it must lose the clamp"
     );
 
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     PamHardeningPlugin::new()
         .apply(&mut ctx, &config)
         .await
@@ -3931,7 +3876,7 @@ async fn lockout_switched_off_is_reported_and_restored() {
         .expect("deny = 0 switches lockout off and must not read as compliant");
     assert_eq!(finding.finding_recommended_value, "5");
 
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
         .await
@@ -3995,7 +3940,7 @@ async fn pam_apply_creates_the_security_directory_when_it_is_absent() {
             .with_path_exists(SECURITY_DIR, false)
             .with_command("mkdir", &["-p", SECURITY_DIR], command_output("", 0)),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -4031,7 +3976,7 @@ async fn pam_apply_creates_the_security_directory_when_the_probe_cannot_answer()
             .with_path_exists_error(SECURITY_DIR)
             .with_command("mkdir", &["-p", SECURITY_DIR], command_output("", 0)),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -4065,7 +4010,7 @@ async fn pam_apply_reports_why_the_security_directory_could_not_be_created() {
                 ),
             ),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -4114,7 +4059,7 @@ async fn pam_apply_issues_no_mkdir_when_the_config_file_already_exists() {
         .with_path_exists(SECURITY_DIR, false)
         .with_command("mkdir", &["-p", SECURITY_DIR], command_output("", 0)),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -4343,11 +4288,8 @@ async fn a_pam_finding_for_an_absent_module_offers_a_key_for_that_state_only() {
 
 /// The prune has to run on an apply that rewrites nothing.
 ///
-/// PAM's checkpoint is taken at the top of `apply`, before anything is read,
-/// and it captures `/etc/security` and `/etc/pam.d`. So a compliant host that
-/// rewrites no file still copies every dead backup into a fresh checkpoint on
-/// every apply, and a rollback of that apply restores them. The copy-side
-/// prune cannot reach this: no rewrite means no copy means no prune. Measured
+/// The copy-side prune cannot reach a compliant host: No rewrite means no copy
+/// means no prune, so every dead backup stays. Measured
 /// in the sibling `audit-hardening` case on the development host on
 /// 2026-08-11, where a no-op apply left all 17 backups standing.
 ///
@@ -4375,7 +4317,7 @@ async fn a_no_op_pam_apply_still_prunes_the_backups_it_did_not_add() {
         executor = executor.with_file(backup, "minlen = 14\n");
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone() as Arc<dyn SystemExecutor>);
+    let mut ctx = apply_context(executor.clone() as Arc<dyn SystemExecutor>).await;
 
     PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -4744,7 +4686,7 @@ async fn the_nist_policy_apply_writes_length_and_names_each_relaxation() {
         with_backup_cp(secure_pam_executor(), "/etc/login.defs"),
         "/etc/security/pwquality.conf",
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &nist_config())
@@ -4965,7 +4907,7 @@ async fn the_nist_policy_switches_off_minclass_and_maxclassrepeat_on_a_hardened_
     }
 
     let executor = Arc::new(hardened_host());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let result = plugin
         .apply(&mut ctx, &nist_config())
         .await
@@ -5070,7 +5012,7 @@ async fn a_value_that_meets_neither_policy_is_one_finding_and_its_repair_is_no_r
     }
 
     let executor = Arc::new(broken_host());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let result = plugin
         .apply(&mut ctx, &nist_config())
         .await
@@ -5262,7 +5204,7 @@ async fn a_negative_class_rule_is_already_off_under_the_nist_policy() {
     );
 
     let executor = Arc::new(off_host());
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let result = plugin
         .apply(&mut ctx, &nist_config())
         .await
@@ -5558,7 +5500,7 @@ async fn an_ageing_value_too_large_for_shadow_is_not_a_pass() {
         let too_large = secure.replace(good, &format!("{name} 3000000000\n"));
         let executor = secure_pam_executor().with_file(LOGIN_DEFS, too_large.as_str());
         let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
-        let mut ctx = Context::with_executor(executor.clone());
+        let mut ctx = apply_context(executor.clone()).await;
         let plugin = PamHardeningPlugin::new();
 
         let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
@@ -5607,7 +5549,7 @@ async fn apply_keeps_the_stricter_login_defs_line_and_ignores_another_case() {
         let executor =
             secure_pam_executor().with_file(LOGIN_DEFS, login_defs_with_max_days(lines).as_str());
         let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
-        let mut ctx = Context::with_executor(executor.clone());
+        let mut ctx = apply_context(executor.clone()).await;
 
         let result = PamHardeningPlugin::new()
             .apply(&mut ctx, &PluginConfig::default())
@@ -5663,7 +5605,7 @@ async fn apply_leaves_one_pwhistory_line_whatever_case_or_value_it_had() {
     for content in ["Remember = 2\nremember = 10\n", "remember\nremember = 10\n"] {
         let executor = with_backup_cp(secure_pam_executor().with_file(CONF, content), CONF);
         let executor = Arc::new(executor);
-        let mut ctx = Context::with_executor(executor.clone());
+        let mut ctx = apply_context(executor.clone()).await;
         let plugin = PamHardeningPlugin::new();
 
         let first = plugin
@@ -5708,7 +5650,7 @@ async fn apply_replaces_a_hashing_line_only_pam_unix_obeys() {
                  password required pam_pwhistory.so\n",
             );
         let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
-        let mut ctx = Context::with_executor(executor.clone());
+        let mut ctx = apply_context(executor.clone()).await;
 
         let result = PamHardeningPlugin::new()
             .apply(&mut ctx, &PluginConfig::default())
@@ -5753,7 +5695,7 @@ async fn apply_collapses_a_weak_later_definition_and_then_settles() {
         executor = with_backup_cp(executor.with_file(path, content.as_str()), path);
     }
     let executor = Arc::new(executor);
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let first = plugin

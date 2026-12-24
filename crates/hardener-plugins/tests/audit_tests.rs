@@ -1,7 +1,11 @@
 //! Integration tests for Audit Hardening plugin
 
-use hardener_core::{Context, PluginConfig, plugin::HardeningPlugin};
+mod common;
+
+use common::apply_context;
+use hardener_core::{Context, LocalExecutor, PluginConfig, plugin::HardeningPlugin};
 use hardener_plugins::AuditHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_audit_plugin_metadata() {
@@ -93,7 +97,7 @@ async fn audit_validate_host_smoke_test() {
 #[ignore = "Requires root privileges and modifies system audit configuration"]
 async fn test_audit_apply_requires_root() {
     let plugin = AuditHardeningPlugin::new();
-    let mut context = Context::new();
+    let mut context = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     let result = plugin.apply(&mut context, &config).await;

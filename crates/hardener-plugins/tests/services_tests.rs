@@ -7,8 +7,12 @@
 //! are host state, and are pinned deterministically in
 //! `services_mock_tests.rs` where a `MockExecutor` supplies that state.
 
-use hardener_core::{Context, PluginConfig, plugin::HardeningPlugin};
+mod common;
+
+use common::apply_context;
+use hardener_core::{Context, LocalExecutor, PluginConfig, plugin::HardeningPlugin};
 use hardener_plugins::ServicesHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_services_plugin_metadata() {
@@ -81,7 +85,7 @@ async fn services_validate_on_the_host_smoke_test() {
 #[ignore = "Requires root privileges and modifies system services"]
 async fn test_services_apply_requires_root() {
     let plugin = ServicesHardeningPlugin::new();
-    let mut context = Context::new();
+    let mut context = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     let result = plugin.apply(&mut context, &config).await;

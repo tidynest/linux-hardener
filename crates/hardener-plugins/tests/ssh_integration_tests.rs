@@ -38,7 +38,7 @@
 
 mod common;
 
-use common::test_checkpoint_manager;
+use common::{apply_context, test_checkpoint_manager};
 use hardener_core::{
     Context, PluginConfig, SystemExecutor,
     executor::ssh::{SshConfig, SshExecutor},
@@ -605,7 +605,7 @@ async fn the_remote_apply_keeps_the_connection_it_arrived_on() {
         .await
         .expect("SSH connect to the fixture container failed"),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     // The fixture asserts exactly one input hook before this runs, in its own
     // table, so nftables is the backend selection will choose and the reading
@@ -700,7 +700,7 @@ async fn a_second_remote_apply_reports_every_rule_already_present() {
         .await
         .expect("SSH connect to the fixture container failed"),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = hardener_plugins::FirewallHardeningPlugin::new();
     let config = hardener_core::PluginConfig::default();
 

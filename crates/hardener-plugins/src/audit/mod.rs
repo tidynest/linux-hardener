@@ -1869,18 +1869,13 @@ impl HardeningPlugin for AuditHardeningPlugin {
         // directory, so the rules file failed to write there with an error
         // naming only the file.
         //
-        // Ahead of the checkpoint rather than next to the write it exists for.
-        // The checkpoint captures AUDIT_RULES_DIR, and an absent path is stored
-        // with a zero mode, which a rollback reads as "remove this". A
-        // directory created after that capture would make a later rollback run
-        // `rm -f` on a directory, which `rm` refuses, so the apply's own
-        // rollback reported a failure. Created first, the capture records it
-        // present and the rollback restores it, leaving behind an empty
-        // standard directory. The reason travels to the write site, which is
-        // where a failure to create it is reported and where it stops the
-        // write.
-        let rules_dir_error = crate::ensure_directory(ctx, AUDIT_RULES_DIR).await;
-
+        // Such a host gets the directory once the checkpoint exists, never
+        // before: An apply that cannot save its checkpoint changes nothing. The
+        // checkpoint stores an absent path with a zero mode, which a rollback
+        // reads as "remove this", and `rm -f` refuses a directory, so a missing
+        // one is left out and a rollback leaves an empty standard directory
+        // behind.
+        //
         // Create checkpoint before changes.
         //
         // AUDIT_RULES_PATH is named alongside the directory that holds it, and
@@ -1962,20 +1957,33 @@ impl HardeningPlugin for AuditHardeningPlugin {
         // measured on the development host on 2026-08-11, an apply reporting
         // "already matches desired content" left all 17 backups standing.
         //
-        // Above the capture rather than below it, which the copy-side call
-        // cannot be. The declared path above captures the rules directory
-        // recursively, so every backup on disk is copied into this checkpoint
-        // and restored by a rollback of it; pruning first is what stops that,
-        // and it is why a rollback no longer resurrects what a prune removed.
+        // Listed above the capture and removed below it. The declared path
+        // above captures the rules directory recursively, so every backup on
+        // disk would be copied into this checkpoint and restored by a rollback
+        // of it; leaving the listed ones out is what stops that. Removing them
+        // first would have changed a host whose checkpoint then failed.
         // Nothing here can be the file the apply is about to write: the prefix
         // matches only names this plugin generates for its own backups.
-        crate::prune_timestamped_backups(ctx, &audit_backup_prefix(), crate::BACKUPS_KEPT).await;
+        let surplus =
+            crate::surplus_backups(ctx, &audit_backup_prefix(), crate::BACKUPS_KEPT).await;
 
-        let checkpoint_id =
-            crate::create_checkpoint_for_apply(ctx, "audit-hardening-pre-apply", &audit_paths)
-                .await?;
+        let checkpoint_id = crate::create_checkpoint_leaving_out(
+            ctx,
+            "audit-hardening-pre-apply",
+            &audit_paths,
+            &|state| {
+                surplus.contains(&state.file_path)
+                    || crate::is_missing_directory(state, AUDIT_RULES_DIR)
+            },
+        )
+        .await?;
 
         changes.extend(crate::checkpoint_change(&checkpoint_id));
+
+        crate::remove_backups(ctx, &surplus).await;
+        // The reason travels to the write site, which is where a failure to
+        // create it is reported and where it stops the write.
+        let rules_dir_error = crate::ensure_directory(ctx, AUDIT_RULES_DIR).await;
 
         // Enable auditd if not enabled.
         //

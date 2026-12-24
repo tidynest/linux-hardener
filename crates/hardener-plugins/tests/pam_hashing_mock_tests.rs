@@ -10,6 +10,9 @@
 //! Kept in its own file so the hashing work and the rest of the PAM suite can
 //! change without touching each other.
 
+mod common;
+
+use common::apply_context;
 use hardener_common::types::Severity;
 use hardener_core::{
     CommandOutput, Context, ExceptionOutcome, MockExecutor, PluginConfig, PolicyException,
@@ -122,7 +125,7 @@ async fn ubuntu_2404_is_moved_to_yescrypt_in_login_defs_and_nothing_else() {
         UBUNTU_2404_COMMON_PASSWORD,
         Some(UBUNTU_2404_PROBE),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -212,7 +215,7 @@ async fn rhel9_is_held_to_sha512_and_left_alone() {
         "password    sufficient    pam_unix.so sha512 shadow nullok use_authtok\n",
         Some(RHEL9_PROBE),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -241,7 +244,7 @@ async fn a_stack_line_naming_sha512_is_reported_and_left_to_the_operator() {
         "password    sufficient    pam_unix.so sha512 shadow nullok use_authtok\n",
         Some(MODERN_PROBE),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -296,7 +299,7 @@ async fn a_newusers_service_naming_sha512_is_a_manual_step() {
         "auth\t\trequired\tpam_unix.so\npassword \trequired \tpam_unix.so sha512 shadow\n",
         Some(MODERN_PROBE),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -340,7 +343,7 @@ async fn a_stack_line_in_usr_lib_pam_d_is_read_and_named_as_it_is() {
         "password\trequired\tpam_unix.so\tsha512 nullok\n",
         Some(MODERN_PROBE),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -381,7 +384,7 @@ async fn a_fips_host_on_yescrypt_is_not_moved_down() {
         "password sufficient pam_unix.so yescrypt shadow\n",
         Some(&probe),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let scan = plugin
@@ -411,7 +414,7 @@ async fn a_fips_host_on_md5_is_moved_to_sha512_not_yescrypt() {
         "password sufficient pam_unix.so shadow\n",
         Some(&probe),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
 
     let scan = plugin
@@ -457,7 +460,7 @@ async fn a_raised_cost_is_refused_on_a_host_too_small_to_check_it() {
         ),
         1024 * 1024,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = config_with("YESCRYPT_COST_FACTOR", "9");
 
@@ -515,7 +518,7 @@ async fn a_raised_cost_is_written_where_the_host_can_afford_it() {
         ),
         16 * 1024 * 1024,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let config = config_with("YESCRYPT_COST_FACTOR", "9");
 
     let result = PamHardeningPlugin::new()
@@ -539,7 +542,7 @@ async fn on_pam_1_5_a_raised_cost_also_needs_rounds_on_the_stack_line() {
         ),
         16 * 1024 * 1024,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let config = config_with("YESCRYPT_COST_FACTOR", "7");
 
     let result = PamHardeningPlugin::new()
@@ -584,7 +587,7 @@ async fn on_pam_1_5_an_unaffordable_cost_is_refused_once_and_never_advised_as_ro
         ),
         1024 * 1024,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = config_with("YESCRYPT_COST_FACTOR", "9");
 
@@ -698,7 +701,7 @@ async fn a_hand_set_cost_of_11_on_a_2_gib_host_is_reported_and_left_alone() {
         ),
         2 * 1024 * 1024,
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -734,7 +737,7 @@ async fn an_exception_for_sha512_is_honoured_by_scan_apply_and_dry_run() {
         "password required pam_unix.so sha512 shadow\n",
         Some(MODERN_PROBE),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     let plugin = PamHardeningPlugin::new();
     let mut config = PluginConfig::default();
     config.exceptions.insert(
@@ -802,7 +805,7 @@ async fn opensuse_vendor_login_defs_is_carried_over_and_moved_to_yescrypt() {
         .without_file("/etc/login.defs")
         .with_file("/usr/etc/login.defs", vendor),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = PamHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())

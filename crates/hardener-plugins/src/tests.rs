@@ -49,20 +49,151 @@ fn test_macro_generates_plugin() {
     assert_eq!(deps.len(), 0);
 }
 
-/// Many callers apply with no checkpoint manager, so its absence must stay a
-/// `None` from both helpers and never become an error.
+/// A checkpoint manager on a temporary database. With `open` false the database
+/// is closed, so every checkpoint fails where it has to be stored.
+async fn checkpoint_manager(open: bool) -> hardener_core::CheckpointManager {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let pool = hardener_state::init_db(Some(&dir.path().join("checkpoints.db")))
+        .await
+        .expect("init_db");
+    let signer = hardener_state::CheckpointSigner::new_with_path(&dir.path().join("test.key"))
+        .expect("signer");
+    if !open {
+        pool.close().await;
+    }
+    // Keeps the directory for as long as the manager may use it.
+    std::mem::forget(dir);
+    hardener_core::CheckpointManager::new_with_signer(pool, signer).expect("manager")
+}
+
+/// The context an apply needs: `executor`, and a checkpoint manager.
+pub(crate) async fn apply_context(
+    executor: std::sync::Arc<dyn hardener_core::SystemExecutor>,
+) -> hardener_core::Context {
+    hardener_core::Context::with_executor_and_checkpoint(executor, checkpoint_manager(true).await)
+}
+
+/// A host every plugin has work on, with old backups for the three that prune
+/// and without the two directories an apply creates.
+fn host_with_work_for_every_plugin() -> hardener_core::MockExecutor {
+    let mut host = hardener_core::MockExecutor::new()
+        .with_command_exists("auditd", true)
+        .with_command_exists("ufw", true)
+        .with_file("/etc/ssh/sshd_config", "PermitRootLogin yes\n")
+        .with_file("/etc/login.defs", "PASS_MAX_DAYS 99999\n");
+    for prefix in [
+        "/etc/ssh/sshd_config.backup.",
+        "/etc/login.defs.backup-",
+        "/etc/audit/rules.d/hardening.rules.backup.",
+    ] {
+        for stamp in 1784374759..1784374764 {
+            host = host.with_file(&format!("{prefix}{stamp}"), "old\n");
+        }
+    }
+    host
+}
+
+/// An apply that could not be rolled back must not start, in any plugin and
+/// whether the manager is missing or cannot store what it captured.
+///
+/// Every registered plugin is asked, so a new one cannot skip the rule. The
+/// updates plugin is the one exception, because its apply changes nothing.
+/// The host is compared as a whole, and the commands are held to the ones that
+/// only read, so a prune or a `mkdir` above the checkpoint fails this too.
 #[tokio::test]
-async fn without_a_checkpoint_manager_no_checkpoint_is_reported() {
+async fn an_apply_without_a_checkpoint_is_refused_and_changes_nothing() {
+    const CHANGES_THE_HOST: [&str; 9] = [
+        "rm",
+        "mkdir",
+        "cp",
+        "chmod",
+        "chown",
+        "augenrules",
+        "setenforce",
+        "ufw",
+        "systemctl",
+    ];
+    // The words a probe passes to the last two.
+    const ONLY_READS: [&str; 5] = [
+        "status",
+        "is-enabled",
+        "is-active",
+        "show",
+        "list-unit-files",
+    ];
+
+    let registry = crate::create_plugin_registry();
+    let mut refused = 0;
+    for metadata in registry.list().expect("the registry lists its plugins") {
+        let id = metadata.plugin_id.as_str();
+        if id == "updates-latency" {
+            continue;
+        }
+        let plugin = registry
+            .get(&metadata.plugin_id)
+            .expect("the registry answers")
+            .expect("a listed plugin is registered");
+
+        for manager in [None, Some(checkpoint_manager(false).await)] {
+            let missing = manager.is_none();
+            let host = host_with_work_for_every_plugin();
+            let files_before = host.files();
+            let mut ctx = hardener_core::Context::with_executor(std::sync::Arc::new(host.clone()));
+            if let Some(manager) = manager {
+                ctx.set_checkpoint_manager(manager);
+            }
+
+            let refusal = match plugin.apply(&mut ctx, &Default::default()).await {
+                Ok(result) => panic!("{id} applied without a checkpoint: {result:?}"),
+                Err(refusal) => refusal.to_string(),
+            };
+
+            assert!(refusal.contains("nothing was changed"), "{id}: {refusal}");
+            let remedy = if missing {
+                "hardener apply"
+            } else {
+                "apply again"
+            };
+            assert!(refusal.contains(remedy), "{id}: {refusal}");
+            assert!(refusal.contains("--dry-run"), "{id}: {refusal}");
+
+            assert_eq!(host.files(), files_before, "{id} changed a file");
+            for (program, args) in host.log().commands_executed {
+                let reads = args.iter().any(|arg| ONLY_READS.contains(&arg.as_str()));
+                assert!(
+                    reads || !CHANGES_THE_HOST.contains(&program.as_str()),
+                    "{id} ran {program} {args:?}"
+                );
+            }
+            refused += 1;
+        }
+    }
+    assert_eq!(refused, 16, "eight plugins, each refused in two ways");
+}
+
+/// The control for the test above: A scan and a dry run save nothing, so they
+/// need no manager.
+#[tokio::test]
+async fn a_scan_and_a_dry_run_need_no_checkpoint_manager() {
+    let registry = crate::create_plugin_registry();
     let ctx = hardener_core::Context::with_executor(std::sync::Arc::new(
-        hardener_common::executor::MockExecutor::new(),
+        host_with_work_for_every_plugin(),
     ));
-
-    let full = crate::create_checkpoint_for_apply(&ctx, "test-pre-apply", &[]).await;
-    assert!(matches!(full, Ok(None)));
-
-    let metadata =
-        crate::create_checkpoint_metadata_only_for_apply(&ctx, "test-pre-apply", &[]).await;
-    assert!(matches!(metadata, Ok(None)));
+    let mut errors = Vec::new();
+    for metadata in registry.list().expect("the registry lists its plugins") {
+        let plugin = registry
+            .get(&metadata.plugin_id)
+            .expect("the registry answers")
+            .expect("a listed plugin is registered");
+        errors.extend(plugin.scan(&ctx, &Default::default()).await.err());
+        errors.extend(plugin.validate(&ctx, &Default::default()).await.err());
+    }
+    assert!(
+        !errors
+            .iter()
+            .any(|error| error.to_string().contains("checkpoint")),
+        "asked for a checkpoint: {errors:?}"
+    );
 }
 
 /// `coverage_for` returning `None` for a real plugin would silently strip

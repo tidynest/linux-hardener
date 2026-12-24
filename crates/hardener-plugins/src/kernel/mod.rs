@@ -8,7 +8,9 @@
 //! - Core dump restrictions
 //!
 //! The plugin reads current values, compares against secure baselines,
-//! and can apply hardening configurations with automatic rollback support.
+//! and can apply hardening configurations. An apply saves a checkpoint of the
+//! sysctl files first and refuses to start without one. Nothing rolls back by
+//! itself: `hardener rollback` restores those files when the operator asks.
 
 use crate::strictness::Strictness;
 use async_trait::async_trait;
@@ -1119,16 +1121,13 @@ impl HardeningPlugin for KernelHardeningPlugin {
         // that package in has no such directory, which cost those hosts the
         // persistence half of every apply.
         //
-        // Ahead of the checkpoint rather than next to the write it exists for.
-        // The checkpoint captures SYSCTL_DROPIN_DIR, and an absent path is
-        // stored with a zero mode, which a rollback reads as "remove this". A
-        // directory created after that capture would turn a clean rollback into
-        // a refusal. Created first, the checkpoint records it present and a
-        // rollback restores it, leaving behind an empty standard directory.
-        // The reason travels to the write site, which is where a failure to
-        // create it is reported and where it stops the write.
-        let sysctl_dir_error = crate::ensure_directory(ctx, SYSCTL_DROPIN_DIR).await;
-
+        // Such a host gets the directory once the checkpoint exists, never
+        // before: An apply that cannot save its checkpoint changes nothing. The
+        // checkpoint stores an absent path with a zero mode, which a rollback
+        // reads as "remove this" and refuses for this directory, so a missing
+        // one is left out and a rollback leaves an empty standard directory
+        // behind.
+        //
         // Create checkpoint to capture sysctl config files before changes.
         // Include our hardener file if it exists.
         let sysctl_paths: Vec<&Path> = vec![
@@ -1136,11 +1135,19 @@ impl HardeningPlugin for KernelHardeningPlugin {
             Path::new(SYSCTL_DROPIN_DIR),
             hardener_sysctl_path,
         ];
-        let checkpoint_id =
-            crate::create_checkpoint_for_apply(ctx, "kernel-hardening-pre-apply", &sysctl_paths)
-                .await?;
+        let checkpoint_id = crate::create_checkpoint_leaving_out(
+            ctx,
+            "kernel-hardening-pre-apply",
+            &sysctl_paths,
+            &|state| crate::is_missing_directory(state, SYSCTL_DROPIN_DIR),
+        )
+        .await?;
 
         apply_changes.extend(crate::checkpoint_change(&checkpoint_id));
+
+        // The reason travels to the write site, which is where a failure to
+        // create it is reported and where it stops the write.
+        let sysctl_dir_error = crate::ensure_directory(ctx, SYSCTL_DROPIN_DIR).await;
 
         // Build sysctl.d config file content for persistence.
         let mut sysctl_config_content = String::from(SYSCTL_CONFIG_HEADER);

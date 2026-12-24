@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::test_checkpoint_manager;
+use common::{apply_context, test_checkpoint_manager};
 use std::sync::Arc;
 
 /// Creates a mock executor where UFW is installed and active.
@@ -395,7 +395,7 @@ fn ufw_apply_executor(ssh_port: &str) -> MockExecutor {
 #[tokio::test]
 async fn test_firewall_apply_respects_directives() {
     let executor = ufw_apply_executor("2222");
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = FirewallHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -540,7 +540,7 @@ async fn apply_and_validate_name_an_excepted_rule_the_same_way() {
     let executor = ufw_exception_executor();
     let config = ssh_exception_config();
 
-    let mut apply_ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut apply_ctx = apply_context(Arc::new(executor.clone())).await;
     let applied = FirewallHardeningPlugin::new()
         .apply(&mut apply_ctx, &config)
         .await
@@ -588,7 +588,7 @@ async fn apply_and_validate_name_an_excepted_rule_the_same_way() {
 async fn test_firewall_apply_skips_exceptions() {
     let executor = ufw_exception_executor();
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = FirewallHardeningPlugin::new();
     let config = ssh_exception_config();
 
@@ -1121,7 +1121,7 @@ async fn test_backend_selection_ignores_docker_style_nat_table_falls_back_to_ufw
 #[tokio::test]
 async fn test_ufw_established_rule_is_skipped_not_executed() {
     let executor = ufw_apply_executor("22");
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = FirewallHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1181,7 +1181,7 @@ async fn test_ufw_established_rule_is_skipped_not_executed() {
 #[tokio::test]
 async fn test_ufw_drop_default_rule_uses_default_deny_incoming() {
     let executor = ufw_apply_executor("22");
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = FirewallHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1676,7 +1676,7 @@ async fn test_nftables_plugin_apply_ensures_chain_when_foreign_hook_input_presen
             &["-f", "/run/linux-hardener-nftables-check.nft"],
             nft_ok(),
         );
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = FirewallHardeningPlugin::new();
 
     let result = plugin
@@ -2169,7 +2169,7 @@ async fn a_remote_apply_that_would_sever_its_own_session_installs_nothing() {
                 exit_code: 0,
             },
         );
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &ssh_exception_config())
@@ -2794,7 +2794,7 @@ fn ufw_needs_enabling_executor() -> MockExecutor {
 #[tokio::test]
 async fn enabling_the_firewall_is_recorded_as_a_change() {
     let executor = ufw_needs_enabling_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -2840,7 +2840,7 @@ async fn enabling_the_firewall_is_recorded_as_a_change() {
 
 #[tokio::test]
 async fn a_firewall_that_was_already_enabled_is_recorded_as_a_no_op() {
-    let mut ctx = Context::with_executor(Arc::new(ufw_apply_executor("22")));
+    let mut ctx = apply_context(Arc::new(ufw_apply_executor("22"))).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3063,7 +3063,7 @@ fn logged_systemctl_enable_ufw(executor: &MockExecutor) -> bool {
 #[tokio::test]
 async fn a_running_firewall_whose_unit_is_disabled_is_repaired_by_apply() {
     let executor = ufw_active_with_unit_state_apply_executor("disabled", 1);
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3108,7 +3108,7 @@ async fn a_running_firewall_whose_unit_is_disabled_is_repaired_by_apply() {
 #[tokio::test]
 async fn a_unit_already_wanted_at_boot_is_recorded_as_a_no_op() {
     let executor = ufw_active_with_unit_state_apply_executor("enabled", 0);
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3165,7 +3165,7 @@ async fn the_preview_and_the_run_agree_that_a_unit_is_not_wanted_at_boot() {
     // carrying a boot line no dry run would have shown.
     let executor = ufw_active_with_unit_state_apply_executor("disabled", 1);
 
-    let mut apply_ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut apply_ctx = apply_context(Arc::new(executor.clone())).await;
     let applied = FirewallHardeningPlugin::new()
         .apply(&mut apply_ctx, &PluginConfig::default())
         .await
@@ -3261,7 +3261,7 @@ async fn a_unit_already_wanted_at_boot_is_previewed_as_nothing_pending() {
     // pending list's length is what a renderer prints as the change count.
     let executor = ufw_active_with_unit_state_apply_executor("enabled", 0);
 
-    let mut apply_ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut apply_ctx = apply_context(Arc::new(executor.clone())).await;
     let applied = FirewallHardeningPlugin::new()
         .apply(&mut apply_ctx, &PluginConfig::default())
         .await
@@ -3509,7 +3509,7 @@ fn ufw_enable_refused_executor() -> MockExecutor {
 #[tokio::test]
 async fn an_enable_failure_is_reported_as_a_result_rather_than_a_bare_error() {
     let executor = ufw_enable_refused_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -3628,7 +3628,7 @@ fn nft_chain_refused_executor() -> MockExecutor {
 #[tokio::test]
 async fn a_rule_failure_keeps_the_changes_already_recorded() {
     let executor = nft_chain_refused_executor();
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = FirewallHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())

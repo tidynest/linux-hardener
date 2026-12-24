@@ -30,7 +30,7 @@ pub(crate) use crate::context::Context;
 
 // Re-export checkpoint types from hardener-state
 #[cfg(feature = "system")]
-pub use hardener_state::{Checkpoint, CheckpointId, CheckpointManager};
+pub use hardener_state::{Checkpoint, CheckpointId, CheckpointManager, FileState};
 
 /// Core trait that all hardening plugins must implement.
 ///
@@ -74,7 +74,10 @@ pub trait HardeningPlugin: Send + Sync {
 
     /// Applies hardening changes based on the provided configuration.
     ///
-    /// Should create a checkpoint before making changes.
+    /// A plugin that changes the host must create a checkpoint first, and must
+    /// return an error with nothing changed when `ctx` has no checkpoint manager
+    /// or the checkpoint cannot be created. One with nothing to change may take
+    /// none.
     async fn apply(&self, ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult>;
 
     /// Whether a rollback that restored `path` needs this plugin to reload.

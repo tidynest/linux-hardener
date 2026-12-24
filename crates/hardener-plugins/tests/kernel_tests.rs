@@ -1,6 +1,10 @@
+mod common;
+
+use common::apply_context;
 use hardener_common::types::FindingCategory;
-use hardener_core::{Context, PluginConfig, plugin::HardeningPlugin};
+use hardener_core::{Context, LocalExecutor, PluginConfig, plugin::HardeningPlugin};
 use hardener_plugins::KernelHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_kernel_plugin_metadata() {
@@ -99,7 +103,7 @@ async fn kernel_validate_host_smoke_test() {
 #[ignore] // Run manually with: sudo cargo test kernel_apply -- --ignored --nocapture
 async fn test_kernel_apply_requires_root() {
     let plugin = KernelHardeningPlugin::new();
-    let mut ctx = Context::new();
+    let mut ctx = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     let result = plugin.apply(&mut ctx, &config).await;

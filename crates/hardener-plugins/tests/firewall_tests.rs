@@ -11,10 +11,14 @@
 //! box reports the box rather than the code, and one guarded by `if` reports
 //! nothing at all on the hosts that skip it.
 
+mod common;
+
+use common::apply_context;
 use hardener_common::types::FindingCategory;
-use hardener_core::{PluginConfig, context::Context, plugin::HardeningPlugin};
+use hardener_core::{LocalExecutor, PluginConfig, context::Context, plugin::HardeningPlugin};
 use hardener_plugins::FirewallHardeningPlugin;
 use hardener_plugins::firewall::FirewallBackend;
+use std::sync::Arc;
 
 #[test]
 fn test_firewall_plugin_metadata() {
@@ -84,7 +88,7 @@ async fn firewall_validate_on_the_host_smoke_test() {
 #[ignore] // Requires root privileges to enable firewall and apply rules
 async fn test_firewall_apply_requires_root() {
     let plugin = FirewallHardeningPlugin::new();
-    let mut ctx = Context::new();
+    let mut ctx = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     // This test should only be run with root privileges

@@ -48,25 +48,23 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
         Path::new("/etc/security/faillock.conf"),
         Path::new("/etc/security/pwhistory.conf"),
     ];
-    // Pruned here as well as beside the copy, and this is the call that
-    // does the work on a host that is already compliant. The copy-side
-    // prune runs only when a copy is taken, so an apply that rewrites
-    // nothing pruned nothing, while the capture above still copied every
-    // dead backup in /etc/security into a fresh checkpoint for a rollback
-    // to restore. Sixteen had accumulated on the development host by
-    // 2026-08-11.
-    //
-    // Above the capture rather than below it, which the copy-side call
-    // cannot be: that is what stops the checkpoint holding them, and why a
-    // rollback no longer resurrects what a prune removed.
-    for path in PAM_BACKED_UP_FILES {
-        crate::prune_timestamped_backups(ctx, &pam_backup_prefix(path), crate::BACKUPS_KEPT).await;
-    }
-
     let checkpoint_id =
         crate::create_checkpoint_for_apply(ctx, "pam-hardening-pre-apply", &pam_paths).await?;
 
     changes.extend(crate::checkpoint_change(&checkpoint_id));
+
+    // Pruned here as well as beside the copy, and this is the call that
+    // does the work on a host that is already compliant. The copy-side
+    // prune runs only when a copy is taken, so an apply that rewrites
+    // nothing pruned nothing. Sixteen had accumulated on the development
+    // host by 2026-08-11.
+    //
+    // Below the checkpoint, so an apply that cannot save one removes
+    // nothing. The checkpoint names files rather than /etc/security, so it
+    // holds none of these copies and a rollback does not bring them back.
+    for path in PAM_BACKED_UP_FILES {
+        crate::prune_timestamped_backups(ctx, &pam_backup_prefix(path), crate::BACKUPS_KEPT).await;
+    }
 
     // Step 1: Read current configuration files. Backups are created later,
     // and only for a file that will actually be rewritten, so a compliant

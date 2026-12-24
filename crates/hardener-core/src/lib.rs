@@ -49,7 +49,7 @@ pub use testing::MockPlugin;
 
 // Re-export system-specific plugin types
 #[cfg(feature = "system")]
-pub use plugin::{Checkpoint, CheckpointId, CheckpointManager, HardeningPlugin};
+pub use plugin::{Checkpoint, CheckpointId, CheckpointManager, FileState, HardeningPlugin};
 
 // Re-export system-specific types only when feature is enabled
 #[cfg(feature = "system")]

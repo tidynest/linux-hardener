@@ -80,31 +80,49 @@ pub async fn refusal_blocker(ctx: &hardener_core::Context) -> hardener_core::Unc
     }
 }
 
-/// The checkpoint manager an apply records into, or `None` with a warning
-/// that this apply cannot be rolled back.
+/// The checkpoint manager an apply records into, or the refusal of an apply
+/// that has none.
 ///
-/// Both checkpoint helpers go through here, so neither can skip a checkpoint
-/// without saying so at a level an operator sees.
-fn manager_for_apply<'a>(
+/// Every checkpoint helper goes through here. A plugin calls its helper before
+/// it changes anything, so the refusal leaves the host as it was.
+pub(crate) fn manager_for_apply<'a>(
     ctx: &'a hardener_core::Context,
     checkpoint_name: &str,
-) -> Option<&'a std::sync::Arc<hardener_core::CheckpointManager>> {
-    let manager = ctx.checkpoint_manager();
-    if manager.is_none() {
-        tracing::warn!(
-            "No checkpoint manager, so checkpoint {checkpoint_name} was not created and this apply cannot be rolled back"
-        );
-    }
-    manager
+) -> hardener_common::error::Result<&'a std::sync::Arc<hardener_core::CheckpointManager>> {
+    ctx.checkpoint_manager().ok_or_else(|| {
+        hardener_common::error::HardeningError::State(format!(
+            "Apply refused, nothing was changed: No checkpoint store is open, so \
+             {checkpoint_name} could not be saved and the apply could not be rolled back. \
+             Run it through `hardener apply`, which opens the store, or preview it with \
+             `--dry-run`, which needs none"
+        ))
+    })
+}
+
+/// The refusal of an apply whose checkpoint could not be created.
+fn checkpoint_failed(
+    checkpoint_name: &str,
+    cause: hardener_common::error::HardeningError,
+) -> hardener_common::error::HardeningError {
+    hardener_common::error::HardeningError::State(format!(
+        "Apply refused, nothing was changed: The checkpoint {checkpoint_name} could not be \
+         created, so the apply could not be rolled back. Fix the cause below, such as an \
+         unreadable file or a full disk, then apply again. A `--dry-run` needs no checkpoint. \
+         Cause: {cause}"
+    ))
 }
 
 /// Creates a checkpoint before applying changes.
 ///
 /// This function captures the current state of the specified files so they can
-/// be restored later via rollback. Returns the checkpoint ID if successful.
+/// be restored later via rollback. The id comes back as `Some`, the shape
+/// `ApplyResult::apply_checkpoint_id` takes.
 ///
-/// A context with no checkpoint manager gives `Ok(None)` and a warning, not an
-/// error. The caller's apply then goes ahead with nothing to roll back to.
+/// # Errors
+/// A context with no checkpoint manager, a path that cannot be captured and a
+/// database that cannot store the result are all errors that say what to do.
+/// Pass them on with `?`, before the plugin has changed anything: An apply that
+/// cannot be rolled back must not start.
 ///
 /// # Arguments
 /// * `ctx` - Execution context containing the checkpoint manager
@@ -117,17 +135,42 @@ pub async fn create_checkpoint_for_apply(
     checkpoint_name: &str,
     file_paths: &[&std::path::Path],
 ) -> hardener_common::error::Result<Option<String>> {
-    let Some(manager) = manager_for_apply(ctx, checkpoint_name) else {
-        return Ok(None);
-    };
+    create_checkpoint_leaving_out(ctx, checkpoint_name, file_paths, &|_| false).await
+}
 
-    let checkpoint_id = manager
-        .create_checkpoint(ctx.executor().as_ref(), checkpoint_name, file_paths)
-        .await?;
+/// [`create_checkpoint_for_apply`] without the rows `leave_out` picks.
+///
+/// For a plugin that creates a directory or prunes old backups. Doing either
+/// first would change a host whose checkpoint then fails, and doing it second
+/// would put the wrong row in the checkpoint: A missing directory is stored
+/// as "remove this", and a doomed backup comes back with a rollback.
+pub(crate) async fn create_checkpoint_leaving_out(
+    ctx: &hardener_core::Context,
+    checkpoint_name: &str,
+    file_paths: &[&std::path::Path],
+    leave_out: &(dyn Fn(&hardener_core::FileState) -> bool + Sync),
+) -> hardener_common::error::Result<Option<String>> {
+    let checkpoint_id = manager_for_apply(ctx, checkpoint_name)?
+        .create_checkpoint_leaving_out(
+            ctx.executor().as_ref(),
+            checkpoint_name,
+            file_paths,
+            leave_out,
+        )
+        .await
+        .map_err(|cause| checkpoint_failed(checkpoint_name, cause))?;
 
     tracing::info!("Created checkpoint: {}", checkpoint_id.as_str());
 
     Ok(Some(checkpoint_id.as_str().to_string()))
+}
+
+/// Whether `state` records `dir` as missing from the host.
+///
+/// A zero mode is how a checkpoint writes that down, and a rollback reads it as
+/// "remove this path".
+pub(crate) fn is_missing_directory(state: &hardener_core::FileState, dir: &str) -> bool {
+    state.file_path == dir && state.file_permissions == 0
 }
 
 /// Creates a metadata-only checkpoint before applying permission changes.
@@ -135,20 +178,17 @@ pub async fn create_checkpoint_for_apply(
 /// Captures only mode/uid/gid for each path: no file contents, no recursion.
 /// Suitable for plugins that only modify permissions or ownership.
 ///
-/// A missing checkpoint manager is handled as in
-/// [`create_checkpoint_for_apply`].
+/// # Errors
+/// As [`create_checkpoint_for_apply`].
 pub async fn create_checkpoint_metadata_only_for_apply(
     ctx: &hardener_core::Context,
     checkpoint_name: &str,
     file_paths: &[&std::path::Path],
 ) -> hardener_common::error::Result<Option<String>> {
-    let Some(manager) = manager_for_apply(ctx, checkpoint_name) else {
-        return Ok(None);
-    };
-
-    let checkpoint_id = manager
+    let checkpoint_id = manager_for_apply(ctx, checkpoint_name)?
         .create_checkpoint_metadata_only(ctx.executor().as_ref(), checkpoint_name, file_paths)
-        .await?;
+        .await
+        .map_err(|cause| checkpoint_failed(checkpoint_name, cause))?;
 
     tracing::info!(
         "Created metadata-only checkpoint: {}",
@@ -159,8 +199,8 @@ pub async fn create_checkpoint_metadata_only_for_apply(
 }
 
 /// Builds the bookkeeping [`Change`](hardener_core::Change) that records a
-/// rollback checkpoint in an apply result, or `None` when no checkpoint was
-/// created (e.g. no checkpoint manager in context).
+/// rollback checkpoint in an apply result, or `None` where the plugin had
+/// nothing to change and took no checkpoint.
 ///
 /// Every plugin records the same entry after creating its pre-apply
 /// checkpoint, so this is the single source for it. It is typed
@@ -193,11 +233,11 @@ pub fn checkpoint_change(checkpoint_id: &Option<String>) -> Option<hardener_core
 /// failed, and an unchecked one would let a failed mkdir be followed by a write
 /// that cannot land.
 ///
-/// Where the directory is itself captured by the calling plugin's checkpoint,
-/// the call has to run above that checkpoint: a checkpoint stores an absent
-/// path with a zero mode, which a rollback reads as "remove this", so a
-/// directory created after the capture turns a clean rollback into a refusal.
-/// The call site owns that decision; this helper does not.
+/// Call it below the checkpoint, so an apply whose checkpoint fails has created
+/// nothing. Where that checkpoint captures the directory itself, leave the
+/// missing directory out with [`create_checkpoint_leaving_out`]: A checkpoint
+/// stores an absent path with a zero mode, which a rollback reads as "remove
+/// this", and removing a directory that way fails.
 pub(crate) async fn ensure_directory(ctx: &hardener_core::Context, dir: &str) -> Option<String> {
     if matches!(
         ctx.executor().path_exists(std::path::Path::new(dir)).await,
@@ -229,60 +269,37 @@ pub(crate) async fn ensure_directory(ctx: &hardener_core::Context, dir: &str) ->
 /// Nothing pruned any of them until #154, and the accumulation was measured on
 /// the development host on 2026-08-11: 17 in `/etc/audit/rules.d`, 17 in
 /// `/etc/ssh`, 16 across `/etc/security` and `/etc/pam.d`. The cost is not the
-/// disk. Each plugin's checkpoint captures the directory its backups sit in, so
-/// every copy is written into every later checkpoint and restored by every
-/// rollback: a rollback of one `audit-hardening` apply reported 24 files of
-/// which 17 were dead backups.
+/// disk. A checkpoint that captured the directory its backups sat in took every
+/// copy with it, and every rollback restored them: A rollback of one
+/// `audit-hardening` apply reported 24 files of which 17 were dead backups.
 pub(crate) const BACKUPS_KEPT: usize = 3;
 
-/// Removes every backup carrying `prefix` beyond the newest [`BACKUPS_KEPT`].
+/// The backups carrying `prefix` beyond the newest `keep`, oldest first.
+///
+/// Reads the directory and changes nothing.
 ///
 /// `prefix` is the whole of what makes a path a candidate, and it is a full
-/// path rather than a directory and a pattern: the directory to read is the
+/// path rather than a directory and a pattern: The directory to read is the
 /// prefix's own parent. The file being backed up never matches its own backups'
-/// prefix, so the three call sites cannot delete the thing they just copied,
-/// and nor can they touch a neighbour some other tool owns.
+/// prefix, so no call site can delete the thing it just copied, and nor can one
+/// touch a neighbour some other tool owns.
 ///
 /// The names sort chronologically as text because the timestamp is the last
 /// component of each. That holds across the two shapes `/etc/ssh` still carries
 /// side by side, unix seconds and `%Y%m%d_%H%M%S`, for as long as the seconds
 /// are ten digits beginning with a 1, which is until 2033; the plugins generate
 /// neither shape any more and both are still on disk to be removed.
-///
-/// Never fails an apply, and returns nothing to record. The configuration is
-/// written either way, the operator keeps every copy they already had, and the
-/// next apply prunes again; refusing an apply, or reporting a failure the
-/// operator cannot act on, would be a larger harm than the disk the copies
-/// occupy.
-///
-/// **Where a caller sits relative to its checkpoint decides what a rollback
-/// does with the pruned copies**, and both positions are in use deliberately.
-///
-/// Above the capture, which `audit-hardening` and `pam-hardening` each call
-/// once per apply: the copies are gone before the checkpoint records the
-/// directory, so they are not carried into it and a rollback does not bring
-/// them back. That is what a retention limit is for, and it is the only
-/// position that reaches a compliant host at all, because the copy-side call
-/// runs only when a copy is taken. An apply that rewrites nothing pruned
-/// nothing while its checkpoint went on capturing every dead backup, which was
-/// measured on the development host on 2026-08-11 and is the reason this
-/// paragraph replaced one arguing the opposite.
-///
-/// Below it, beside the copy: a rollback of that same apply restores what the
-/// prune removed, because the capture predates it. Left as it is rather than
-/// moved, because it keeps the count exact immediately after a rewrite, and
-/// what it restores the next apply prunes again.
-pub(crate) async fn prune_timestamped_backups(
+pub(crate) async fn surplus_backups(
     ctx: &hardener_core::Context,
     prefix: &str,
     keep: usize,
-) {
+) -> Vec<String> {
     use std::path::Path;
-    use tracing::{info, warn};
+    use tracing::warn;
 
     let Some(directory) = Path::new(prefix).parent() else {
         warn!("Not pruning backups of {prefix}: it names no directory to read");
-        return;
+        return Vec::new();
     };
     let entries = match ctx.executor().read_dir(directory).await {
         Ok(entries) => entries,
@@ -291,7 +308,7 @@ pub(crate) async fn prune_timestamped_backups(
                 "Could not list {} to prune old backups of {prefix}: {e}",
                 directory.display()
             );
-            return;
+            return Vec::new();
         }
     };
 
@@ -301,11 +318,24 @@ pub(crate) async fn prune_timestamped_backups(
         .filter(|path| path.starts_with(prefix))
         .map(str::to_string)
         .collect();
-    if backups.len() <= keep {
+    backups.sort_unstable();
+    backups.truncate(backups.len().saturating_sub(keep));
+    backups
+}
+
+/// Removes the backups [`surplus_backups`] listed.
+///
+/// Never fails an apply, and returns nothing to record. The configuration is
+/// written either way, the operator keeps every copy they already had, and the
+/// next apply prunes again; refusing an apply, or reporting a failure the
+/// operator cannot act on, would be a larger harm than the disk the copies
+/// occupy.
+pub(crate) async fn remove_backups(ctx: &hardener_core::Context, backups: &[String]) {
+    use tracing::{info, warn};
+
+    if backups.is_empty() {
         return;
     }
-    backups.sort_unstable();
-    backups.truncate(backups.len() - keep);
 
     // `--` because `rm` reads a leading dash as a flag. Every path here is
     // absolute and cannot begin with one, but the guard costs a word and the
@@ -314,17 +344,35 @@ pub(crate) async fn prune_timestamped_backups(
     args.extend(backups.iter().map(String::as_str));
     match ctx.executor().execute_command("rm", &args).await {
         // execute_command returns Ok for a command that ran and failed.
-        Ok(output) if output.success() => info!(
-            "Pruned {} old backup(s) of {prefix}, keeping the newest {keep}",
-            backups.len()
-        ),
+        Ok(output) if output.success() => info!("Pruned {} old backup(s)", backups.len()),
         Ok(output) => warn!(
-            "Could not prune old backups of {prefix}: rm exited {} ({})",
+            "Could not prune old backups: rm exited {} ({})",
             output.exit_code,
             output.stderr.trim()
         ),
-        Err(e) => warn!("Could not prune old backups of {prefix}: {e}"),
+        Err(e) => warn!("Could not prune old backups: {e}"),
     }
+}
+
+/// Removes every backup carrying `prefix` beyond the newest `keep`.
+///
+/// Call it below the apply's checkpoint, so an apply whose checkpoint fails has
+/// removed nothing. Every apply prunes, also one that rewrites no file: The
+/// call beside the copy alone never reached a compliant host, which was
+/// measured on the development host on 2026-08-11.
+///
+/// `audit-hardening` captures the directory its backups sit in, so it lists the
+/// surplus with [`surplus_backups`] first and leaves it out of the checkpoint.
+/// Without that, a rollback would bring back what the prune removed. The copy
+/// that apply makes afterwards is pruned beside the copy, below the capture, so
+/// a rollback does restore what that call removes, and the next apply prunes it
+/// again. The other plugins' checkpoints hold no backups at all.
+pub(crate) async fn prune_timestamped_backups(
+    ctx: &hardener_core::Context,
+    prefix: &str,
+    keep: usize,
+) {
+    remove_backups(ctx, &surplus_backups(ctx, prefix, keep).await).await;
 }
 
 pub use audit::AuditHardeningPlugin;

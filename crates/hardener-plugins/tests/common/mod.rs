@@ -25,3 +25,11 @@ pub async fn test_checkpoint_manager() -> hardener_state::CheckpointManager {
 
     hardener_state::CheckpointManager::new_with_signer(db_pool, signer).expect("CheckpointManager")
 }
+
+/// The context an apply needs: `executor`, and a checkpoint manager on a
+/// temporary database. An apply without a manager is refused.
+pub async fn apply_context(
+    executor: std::sync::Arc<dyn hardener_core::SystemExecutor>,
+) -> hardener_core::Context {
+    hardener_core::Context::with_executor_and_checkpoint(executor, test_checkpoint_manager().await)
+}

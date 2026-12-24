@@ -30,8 +30,16 @@ use hardener_types::time;
 use std::path::Path;
 use tracing::{error, info, warn};
 
+/// The name `hardener batch rollback` derives from the plugin id.
+const CHECKPOINT_NAME: &str = "ssh-hardening-pre-apply";
+
 pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<ApplyResult> {
     let plugin_id = PluginId::new("ssh-hardening");
+
+    // Asked first, because a run with nothing to rewrite takes no checkpoint
+    // and still prunes old backups: Without a manager it must not do that
+    // either.
+    crate::manager_for_apply(ctx, CHECKPOINT_NAME)?;
 
     // Step 1: Find the config actually in force, then lock it. openSUSE
     // ships no /etc/ssh/sshd_config and keeps the vendor one under
@@ -71,24 +79,6 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
     // remote target, so it is taken only for a local executor, matching
     // what the permissions plugin does at permissions/mod.rs:845.
     let _lock = (!ctx.executor().is_remote()).then(|| lock_config_path(config_path));
-
-    // Pruned here as well as beside the copy, and this is the call that
-    // reaches a compliant host at all. The copy-side prune runs only when
-    // the config drifts, and the guard below returns before any of that,
-    // so a host with nothing to rewrite keeps every backup it has ever
-    // accumulated: 17 in /etc/ssh on the development host on 2026-08-11,
-    // against a dry run reporting "0 change(s) to apply".
-    //
-    // Unlike audit's and pam's, this call sits above no checkpoint, because
-    // a no-op here creates none. That changes nothing about what it may
-    // remove: in all three plugins the prune runs before the capture, so
-    // the copies it removes are absent from that apply's checkpoint either
-    // way. Older checkpoints still hold them.
-    //
-    // Above the no-op guard rather than inside it, so the retention is one
-    // rule rather than two: every apply prunes, whether or not it goes on
-    // to write anything.
-    crate::prune_timestamped_backups(ctx, &backup_prefix(config_path), crate::BACKUPS_KEPT).await;
 
     let original_content = main.content.clone();
 
@@ -218,6 +208,14 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
     let dropin_changed = desired_dropin.as_deref() != current_dropin.as_deref();
 
     if config_content == original_content && !dropin_changed {
+        // Pruned here as well as beside the copy, and this is the call that
+        // reaches a compliant host at all: 17 backups stood in /etc/ssh on the
+        // development host on 2026-08-11, against a dry run reporting "0
+        // change(s) to apply". No checkpoint is taken on this path, and none
+        // would hold these copies, because the ssh checkpoint names two files
+        // and never the directory.
+        crate::prune_timestamped_backups(ctx, &backup_prefix(config_path), crate::BACKUPS_KEPT)
+            .await;
         changes.push(Change {
             change_description:
                 "sshd_config already compliant - not rewritten, service not restarted".to_string(),
@@ -270,8 +268,10 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
         vec![Path::new(dropin::DROPIN_PATH)]
     };
     let checkpoint_id =
-        crate::create_checkpoint_for_apply(ctx, "ssh-hardening-pre-apply", &capture_paths).await?;
+        crate::create_checkpoint_for_apply(ctx, CHECKPOINT_NAME, &capture_paths).await?;
     committed.extend(crate::checkpoint_change(&checkpoint_id));
+    // Below the checkpoint, so an apply that cannot save one removes nothing.
+    crate::prune_timestamped_backups(ctx, &backup_prefix(config_path), crate::BACKUPS_KEPT).await;
     // Ahead of everything that can return early, so every result this run
     // can produce carries it.
     committed.extend(refusal_change);

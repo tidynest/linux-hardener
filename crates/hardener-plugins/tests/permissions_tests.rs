@@ -1,7 +1,11 @@
 //! Integration tests for File Permissions Hardening plugin
 
-use hardener_core::{Context, PluginConfig, plugin::HardeningPlugin};
+mod common;
+
+use common::apply_context;
+use hardener_core::{Context, LocalExecutor, PluginConfig, plugin::HardeningPlugin};
 use hardener_plugins::PermissionsHardeningPlugin;
+use std::sync::Arc;
 
 #[test]
 fn test_permissions_plugin_metadata() {
@@ -98,7 +102,7 @@ async fn permissions_validate_runs_against_the_host_smoke_test() {
 #[ignore = "Requires root privileges and modifies system file permissions"]
 async fn test_permissions_apply_requires_root() {
     let plugin = PermissionsHardeningPlugin::new();
-    let mut context = Context::new();
+    let mut context = apply_context(Arc::new(LocalExecutor::new())).await;
     let config = PluginConfig::default();
 
     let result = plugin.apply(&mut context, &config).await;

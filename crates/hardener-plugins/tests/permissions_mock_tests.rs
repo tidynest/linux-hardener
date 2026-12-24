@@ -2,6 +2,9 @@
 //!
 //! These tests verify plugin behavior without touching real file permissions.
 
+mod common;
+
+use common::apply_context;
 use hardener_common::types::{PluginId, Severity};
 use hardener_core::{
     CommandOutput, Context, ExceptionOutcome, FileMetadata, MockExecutor, PluginConfig,
@@ -402,7 +405,7 @@ async fn validate_stays_silent_about_a_path_confirmed_absent() {
 #[tokio::test]
 async fn apply_records_a_failure_when_existence_cannot_be_determined() {
     let executor = secure_permissions_executor().with_path_exists_error("/etc/shadow");
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
 
     let result = PermissionsHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -538,7 +541,7 @@ async fn apply_reports_a_mode_that_did_not_move_after_a_successful_chmod() {
             },
         );
 
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = PermissionsHardeningPlugin::new();
     let config = hardener_core::PluginConfig::default();
 
@@ -623,7 +626,7 @@ async fn test_permissions_apply_respects_directives() {
 
     // 0500 sets no bit outside the 0700 baseline, so it is the target.
     let tightening = loose_boot().with_command("chmod", &["0500", "/boot"], ok.clone());
-    let mut ctx = Context::with_executor(Arc::new(tightening.clone()));
+    let mut ctx = apply_context(Arc::new(tightening.clone())).await;
     let mut config = PluginConfig::default();
     config
         .directives
@@ -640,7 +643,7 @@ async fn test_permissions_apply_respects_directives() {
 
     // 0755 adds group and world read and execute, so the baseline stands.
     let loosening = loose_boot().with_command("chmod", &["0700", "/boot"], ok);
-    let mut ctx = Context::with_executor(Arc::new(loosening.clone()));
+    let mut ctx = apply_context(Arc::new(loosening.clone())).await;
     let mut config = PluginConfig::default();
     config
         .directives
@@ -674,7 +677,7 @@ async fn test_permissions_apply_skips_exceptions() {
         },
     );
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = PermissionsHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -743,7 +746,7 @@ async fn apply_ignores_exception_whose_mode_does_not_match() {
                 exit_code: 0,
             },
         );
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = PermissionsHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -825,7 +828,7 @@ async fn apply_ignores_exception_when_mode_is_unverified() {
         },
     );
 
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = PermissionsHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -1409,7 +1412,7 @@ async fn test_permissions_apply_nonposix_fs_skips_chmod() {
             .with_file_metadata("/boot", "", dir_mode(0o755));
     executor = findmnt_fstype(executor, "/boot", "vfat");
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = PermissionsHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1468,8 +1471,10 @@ async fn test_permissions_validate_nonposix_fs_not_pending() {
 }
 
 /// Covers the branch `apply_path_permissions` takes when a path is confirmed
-/// present (`path_exists` true) but its mode could not be read (`file_metadata`
-/// errors), the state a real `SshExecutor` produces when `stat` fails mid-scan.
+/// present (`path_exists` true) but its mode is not known, because
+/// `file_metadata` answered with its "not there" sentinel. A `file_metadata`
+/// that errors never gets this far: The checkpoint reads the same metadata and
+/// refuses the apply, see `apply_is_refused_when_a_mode_cannot_be_read`.
 /// `/etc/passwd` is an exact directive (`permission_max_mask: false`, baseline
 /// 0o644 per `CRITICAL_PERMISSIONS`), so `unverified_mode_target` yields
 /// `Some(0o644)` regardless of the unknown current mode, and apply must still
@@ -1480,7 +1485,6 @@ async fn test_permissions_validate_nonposix_fs_not_pending() {
 async fn apply_hardens_an_exact_directive_with_an_unverifiable_mode() {
     let executor = MockExecutor::new()
         .remote()
-        .with_metadata_error("/etc/passwd")
         .with_path_exists("/etc/passwd", true)
         .with_command(
             "chmod",
@@ -1491,7 +1495,7 @@ async fn apply_hardens_an_exact_directive_with_an_unverifiable_mode() {
                 exit_code: 0,
             },
         );
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = PermissionsHardeningPlugin::new();
 
     plugin
@@ -1521,9 +1525,8 @@ async fn apply_hardens_an_exact_directive_with_an_unverifiable_mode() {
 async fn apply_records_a_skip_for_an_unverifiable_max_mask_directive() {
     let executor = MockExecutor::new()
         .remote()
-        .with_metadata_error("/etc/shadow")
         .with_path_exists("/etc/shadow", true);
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = PermissionsHardeningPlugin::new();
 
     let result = plugin
@@ -1546,6 +1549,34 @@ async fn apply_records_a_skip_for_an_unverifiable_max_mask_directive() {
         .filter(|(program, args)| program == "chmod" && args.iter().any(|a| a == "/etc/shadow"))
         .collect();
     assert!(chmods.is_empty(), "a max-mask target is uncomputable here");
+}
+
+/// A mode nobody could read cannot be put back, so the checkpoint fails and
+/// the apply stops there, naming why and touching no path.
+#[tokio::test]
+async fn apply_is_refused_when_a_mode_cannot_be_read() {
+    let executor = MockExecutor::new()
+        .remote()
+        .with_metadata_error("/etc/passwd")
+        .with_path_exists("/etc/passwd", true);
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
+
+    let refusal = PermissionsHardeningPlugin::new()
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .expect_err("an apply without its checkpoint must be refused")
+        .to_string();
+
+    assert!(refusal.contains("nothing was changed"), "{refusal}");
+    assert!(
+        refusal.contains("metadata unavailable: /etc/passwd"),
+        "the refusal must carry its cause: {refusal}"
+    );
+    assert!(
+        executor.log().commands_executed.is_empty(),
+        "{:?}",
+        executor.log().commands_executed
+    );
 }
 
 #[tokio::test]

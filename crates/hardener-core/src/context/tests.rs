@@ -61,8 +61,8 @@ async fn a_checkpoint_manager() -> CheckpointManager {
 /// survived being replaced by nothing, all three discarding the manager they
 /// were handed; the accessor survived returning `None`, which hides one that
 /// was attached. Either way `checkpoint_manager()` answers `None`, and a
-/// plugin that finds none takes no checkpoint: an apply proceeds with nothing
-/// to roll back to, and reports success.
+/// plugin that finds none refuses the apply, so a lost manager would stop every
+/// apply on every host.
 ///
 /// The `with_executor_and_checkpoint` case also asserts the executor, because
 /// `Default::default()` discards both and an assertion on the manager alone
@@ -72,8 +72,7 @@ async fn a_context_keeps_the_checkpoint_manager_it_was_given() {
     let built = Context::with_checkpoint_manager(a_checkpoint_manager().await);
     assert!(
         built.checkpoint_manager().is_some(),
-        "the builder must keep what it was handed, or an apply runs with \
-         nothing to roll back to and still reports success"
+        "the builder must keep what it was handed, or every apply is refused"
     );
 
     let remote: Arc<dyn SystemExecutor> = Arc::new(

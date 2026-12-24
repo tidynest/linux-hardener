@@ -1123,7 +1123,7 @@ async fn the_written_rules_open_with_the_backlog_prelude() {
             .with_command("augenrules", &["--load"], ok(""))
             .with_directory(AUDIT_RULES_DIR),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = crate::tests::apply_context(executor.clone()).await;
 
     AuditHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())

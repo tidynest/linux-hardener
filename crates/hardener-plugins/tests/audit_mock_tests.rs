@@ -3,20 +3,19 @@
 //! These tests verify plugin behavior without touching real auditd.
 
 mod common;
+#[path = "common/host_that_reacts.rs"]
+mod host_that_reacts;
 
-use anyhow::Context as _;
-use common::test_checkpoint_manager;
+use common::{apply_context, test_checkpoint_manager};
 use hardener_common::types::{PluginId, Severity};
 use hardener_core::{
-    CommandOutput, Context, ExceptionOutcome, FileMetadata, MockExecutor, PluginConfig,
-    PolicyException, SystemExecutor, UncheckedBlocker, plugin::HardeningPlugin,
+    CommandOutput, Context, ExceptionOutcome, MockExecutor, PluginConfig, PolicyException,
+    SystemExecutor, UncheckedBlocker, plugin::HardeningPlugin,
 };
 use hardener_plugins::AuditHardeningPlugin;
 use hardener_types::{ComplianceFramework, DeclineReason, StateSource};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use host_that_reacts::HostThatReacts;
+use std::{path::Path, sync::Arc};
 
 /// One or more rules for every category, as [`fully_configured_audit_executor`]
 /// has them loaded and a host in order has them saved.
@@ -625,7 +624,7 @@ async fn test_audit_apply_skips_exceptions() {
         )
         .with_command("augenrules", &["--load"], ok);
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = AuditHardeningPlugin::new();
 
     let mut config = PluginConfig::default();
@@ -749,7 +748,7 @@ async fn test_audit_apply_reload_immutable_becomes_skip() {
         stderr: String::new(),
         exit_code: 0,
     });
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -789,7 +788,7 @@ async fn test_audit_apply_reload_failure_not_immutable_stays_failed() {
         stderr: String::new(),
         exit_code: 0,
     });
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -842,7 +841,7 @@ async fn audit_apply_error_names_the_change_that_failed() {
         stderr: String::new(),
         exit_code: 0,
     });
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -872,7 +871,7 @@ async fn test_audit_apply_reload_failure_probe_exit_nonzero_stays_failed() {
         stderr: "auditctl: Operation not permitted\n".to_string(),
         exit_code: 1,
     });
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -933,7 +932,7 @@ async fn test_audit_apply_reload_success_unaffected() {
         )
         .with_command("augenrules", &["--load"], ok);
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1026,7 +1025,7 @@ async fn test_audit_apply_rule_exists_flushes_and_retries() {
         )
         .with_command("auditctl", &["-D"], ok);
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1079,7 +1078,7 @@ async fn test_audit_apply_rule_exists_flush_failure_still_succeeds() {
             },
         );
 
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1148,7 +1147,7 @@ async fn test_audit_apply_rule_exists_retry_failure_discloses_flush() {
             },
         );
 
-    let mut ctx = Context::with_executor(Arc::new(executor));
+    let mut ctx = apply_context(Arc::new(executor)).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1292,7 +1291,7 @@ async fn test_audit_apply_is_idempotent_when_rules_file_already_matches() {
         )
         .with_command("augenrules", &["--load"], ok);
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
     let plugin = AuditHardeningPlugin::new();
     let config = PluginConfig::default();
 
@@ -1360,9 +1359,11 @@ async fn test_audit_apply_is_idempotent_when_rules_file_already_matches() {
 
 #[tokio::test]
 async fn test_audit_apply_rewrites_when_rules_file_read_fails() {
-    // Fail-safe: if the current rules file cannot be read (permission/IO), the
+    // Fail-safe: If the current rules file cannot be read (permission/IO), the
     // apply must treat the content as drifted and write, never skip a needed
-    // audit hardening because the current state was unknowable.
+    // audit hardening because the current state was unknowable. The file turns
+    // unreadable after the checkpoint holds it: One that was unreadable before
+    // has no checkpoint, and that apply is refused.
     let ok = CommandOutput {
         stdout: String::new(),
         stderr: String::new(),
@@ -1400,14 +1401,18 @@ async fn test_audit_apply_rewrites_when_rules_file_read_fails() {
         // the destination carries a timestamp, so the program is registered
         // rather than one exact argument list.
         .with_command_program("cp", ok)
-        // The rules file exists but cannot be read (root-only, denied).
-        .with_read_permission_denied("/etc/audit/rules.d/hardening.rules");
+        .with_file(RULES_FILE, "-D\n");
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
-    let plugin = AuditHardeningPlugin::new();
-    let config = PluginConfig::default();
-
-    let result = plugin.apply(&mut ctx, &config).await.unwrap();
+    let result = apply_on_a_host_that_reacts(
+        &Arc::new(executor.clone()),
+        &PluginConfig::default(),
+        |host, program, args| {
+            if checkpoint_is_saved(program, args) {
+                let _ = host.clone().with_read_permission_denied(RULES_FILE);
+            }
+        },
+    )
+    .await;
 
     assert!(result.apply_success, "apply should succeed: {result:?}");
     let log = executor.log();
@@ -1683,7 +1688,7 @@ async fn test_audit_rules_file_is_not_world_readable() {
         )
         .with_command("augenrules", &["--load"], ok);
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = AuditHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1748,7 +1753,7 @@ async fn test_audit_rules_mode_failure_is_recorded_not_fatal() {
         )
         .with_command("augenrules", &["--load"], ok);
 
-    let mut ctx = Context::with_executor(Arc::new(executor.clone()));
+    let mut ctx = apply_context(Arc::new(executor.clone())).await;
 
     let result = AuditHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -1855,20 +1860,6 @@ fn wrote_the_rules_file(executor: &MockExecutor) -> bool {
         .any(|(path, _)| path.to_str() == Some(RULES_FILE))
 }
 
-/// A mock host on which a command that succeeded changes what the host
-/// answers afterwards.
-///
-/// A plain `MockExecutor` answers every question from a registry no command
-/// ever touches, so it cannot tell "asked before the command" from "asked
-/// after it", and a test about that order passes either way. What a command
-/// changes is the test's to say, through `react`: a `mkdir` that creates a
-/// directory, or an `augenrules --load` that puts rules in the kernel (#211).
-struct HostThatReacts {
-    inner: Arc<MockExecutor>,
-    /// Called after each command that exited 0, with the host to change.
-    react: fn(&MockExecutor, &str, &[&str]),
-}
-
 /// A `mkdir -p` that exited 0 has created the directory, so the mock's
 /// filesystem has to show it from here on.
 ///
@@ -1886,88 +1877,16 @@ fn mkdir_creates_the_directory(host: &MockExecutor, program: &str, args: &[&str]
     }
 }
 
-#[async_trait::async_trait]
-impl SystemExecutor for HostThatReacts {
-    fn description(&self) -> String {
-        self.inner.description()
-    }
-
-    fn is_remote(&self) -> bool {
-        self.inner.is_remote()
-    }
-
-    /// Adds the context layer the local executor adds, which the mock's own
-    /// errors lack, so a test can tell whether a report keeps the cause.
-    async fn read_file(&self, path: &Path) -> anyhow::Result<String> {
-        self.inner
-            .read_file(path)
-            .await
-            .with_context(|| format!("Failed to read file {}", path.display()))
-    }
-
-    async fn read_file_optional(&self, path: &Path) -> anyhow::Result<Option<String>> {
-        self.inner.read_file_optional(path).await
-    }
-
-    async fn write_file(&self, path: &Path, content: &str) -> anyhow::Result<()> {
-        self.inner.write_file(path, content).await
-    }
-
-    async fn path_exists(&self, path: &Path) -> anyhow::Result<bool> {
-        self.inner.path_exists(path).await
-    }
-
-    /// Delegated rather than inherited, like the mock's own override: the
-    /// provided body shells out to `readlink`, which no fixture registers.
-    async fn read_link(&self, path: &Path) -> anyhow::Result<Option<String>> {
-        self.inner.read_link(path).await
-    }
-
-    /// Delegated for the same reason as `read_link` above, and it has to be
-    /// listed separately: a wrapper that forwards one and inherits the other
-    /// runs a command no fixture registered, and fails for a reason that names
-    /// neither the test nor the wrapper.
-    async fn link_target_as_writer(&self, path: &Path) -> anyhow::Result<Option<PathBuf>> {
-        self.inner.link_target_as_writer(path).await
-    }
-
-    async fn file_metadata(&self, path: &Path) -> anyhow::Result<FileMetadata> {
-        self.inner.file_metadata(path).await
-    }
-
-    async fn read_dir(&self, path: &Path) -> anyhow::Result<Vec<PathBuf>> {
-        self.inner.read_dir(path).await
-    }
-
-    /// Delegated for the same reason: the provided body probes through `sh`,
-    /// which the fixtures answer with `with_command_exists` instead.
-    async fn command_exists(&self, program: &str) -> anyhow::Result<bool> {
-        self.inner.command_exists(program).await
-    }
-
-    async fn execute_command(&self, program: &str, args: &[&str]) -> anyhow::Result<CommandOutput> {
-        let output = self.inner.execute_command(program, args).await?;
-        if output.success() {
-            (self.react)(&self.inner, program, args);
-        }
-        Ok(output)
-    }
-}
-
-/// The directory has to exist before the checkpoint, not merely before the
-/// write.
+/// A rules directory the host lacks is created below the checkpoint, and the
+/// checkpoint says nothing about it.
 ///
-/// This apply's checkpoint captures /etc/audit/rules.d, and `hardener-state`
-/// stores an absent path with a zero mode, which a rollback reads as "remove
-/// this". A directory created after that capture therefore turned a clean
-/// rollback into a failure: the removal ran `rm -f` on a directory, which `rm`
-/// refuses. Created before the capture, the row records it present and the
-/// rollback restores its mode instead.
-///
-/// The assertion is on the stored row rather than on the order of two logged
-/// calls, because the row is the thing the rollback later reads.
+/// The order is what lets an apply whose checkpoint fails change nothing. The
+/// row has to be left out because `hardener-state` stores an absent path with a
+/// zero mode, which a rollback reads as "remove this": It would run `rm -f` on
+/// a directory, which `rm` refuses, and a clean rollback would report a
+/// failure.
 #[tokio::test]
-async fn audit_apply_creates_the_rules_directory_before_the_checkpoint_captures_it() {
+async fn audit_apply_keeps_a_missing_rules_directory_out_of_the_checkpoint() {
     // No directory registered: this is a host whose auditd install never
     // brought /etc/audit/rules.d with it.
     let mock = Arc::new(audit_apply_executor().with_command(
@@ -2003,16 +1922,17 @@ async fn audit_apply_creates_the_rules_directory_before_the_checkpoint_captures_
         .get_checkpoint(&hardener_state::CheckpointId::new(checkpoint_id))
         .await
         .expect("the checkpoint just taken must be readable");
-    let directory_row = captured
-        .iter()
-        .find(|state| state.file_path == RULES_DIR)
-        .expect("the checkpoint captures the rules directory");
-
-    assert_ne!(
-        directory_row.file_permissions, 0,
-        "the checkpoint must record the directory as present; a zero mode is what a \
-         rollback reads as 'remove this', and removing a directory with `rm -f` fails. \
-         Captured: {captured:?}"
+    assert!(
+        !captured.iter().any(|state| state.file_path == RULES_DIR),
+        "a missing directory must not be captured: Its row would tell a rollback to \
+         remove a directory, which `rm -f` refuses. Captured: {captured:?}"
+    );
+    assert!(
+        captured
+            .iter()
+            .any(|state| state.file_path == RULES_FILE && state.file_permissions == 0),
+        "the rules file the apply creates must be captured as absent, or a rollback \
+         leaves it. Captured: {captured:?}"
     );
     assert!(
         wrote_the_rules_file(&mock),
@@ -2037,7 +1957,7 @@ async fn audit_apply_creates_the_rules_directory_when_the_probe_cannot_answer() 
             .with_path_exists_error(RULES_DIR)
             .with_command("mkdir", &["-p", RULES_DIR], command_output("", 0)),
     );
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     AuditHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -2067,7 +1987,7 @@ async fn audit_apply_reports_why_the_rules_directory_could_not_be_created() {
             1,
         ),
     ));
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
 
     let result = AuditHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -2664,7 +2584,8 @@ async fn every_audit_finding_names_the_exception_key_that_silences_it() {
 /// no copy meant no prune, and a host that stays compliant kept its pile for
 /// ever. The checkpoint above that guard captures the rules directory
 /// recursively either way, so every no-op apply went on copying 17 dead files
-/// into a new checkpoint for a rollback to restore.
+/// into a new checkpoint for a rollback to restore. The surplus is left out of
+/// the checkpoint now, which the last assertions read back.
 ///
 /// The compliant state is produced by applying twice against the same mock
 /// rather than by pinning the rules content here: the second run reads back
@@ -2706,14 +2627,14 @@ async fn a_no_op_apply_still_prunes_the_backups_it_did_not_add() {
 
     // First apply: writes the rules file into the mock, which is what makes the
     // second one a no-op.
-    let mut ctx = Context::with_executor(executor.clone() as Arc<dyn SystemExecutor>);
+    let mut ctx = apply_context(executor.clone() as Arc<dyn SystemExecutor>).await;
     plugin
         .apply(&mut ctx, &PluginConfig::default())
         .await
         .expect("the first apply must not error");
 
     executor.clear_log();
-    let mut ctx = Context::with_executor(executor.clone() as Arc<dyn SystemExecutor>);
+    let mut ctx = apply_context(executor.clone() as Arc<dyn SystemExecutor>).await;
     let result = plugin
         .apply(&mut ctx, &PluginConfig::default())
         .await
@@ -2751,7 +2672,23 @@ async fn a_no_op_apply_still_prunes_the_backups_it_did_not_add() {
             "a no-op apply must still prune {backup}, rm was given: {removed:?}"
         );
     }
+    // Left out of the checkpoint too, or a rollback would bring them back.
+    let checkpoint_id = result
+        .apply_checkpoint_id
+        .clone()
+        .expect("the apply must take a checkpoint");
+    let (_, captured) = ctx
+        .checkpoint_manager()
+        .expect("the context carries a checkpoint manager")
+        .get_checkpoint(&hardener_state::CheckpointId::new(checkpoint_id))
+        .await
+        .expect("the checkpoint just taken must be readable");
+    let is_captured = |path: &str| captured.iter().any(|state| state.file_path == path);
+    for backup in doomed {
+        assert!(!is_captured(backup), "{backup} is in the checkpoint");
+    }
     for backup in kept {
+        assert!(is_captured(backup), "{backup} is not in the checkpoint");
         assert!(
             !removed.iter().any(|argument| *argument == backup),
             "the newest backups must survive, but {backup} was removed: {removed:?}"
@@ -2998,7 +2935,7 @@ async fn apply_again(
     executor: &Arc<MockExecutor>,
     config: &PluginConfig,
 ) -> hardener_core::ApplyResult {
-    let mut ctx = Context::with_executor(executor.clone());
+    let mut ctx = apply_context(executor.clone()).await;
     AuditHardeningPlugin::new()
         .apply(&mut ctx, config)
         .await
@@ -3559,14 +3496,32 @@ async fn apply_where_a_load_takes_effect(
     host: &Arc<MockExecutor>,
     config: &PluginConfig,
 ) -> hardener_core::ApplyResult {
-    let mut ctx = Context::with_executor(Arc::new(HostThatReacts {
+    apply_on_a_host_that_reacts(host, config, a_load_fills_the_kernel).await
+}
+
+/// One apply on `host`, which `react` changes after each command that worked.
+async fn apply_on_a_host_that_reacts(
+    host: &Arc<MockExecutor>,
+    config: &PluginConfig,
+    react: fn(&MockExecutor, &str, &[&str]),
+) -> hardener_core::ApplyResult {
+    let mut ctx = apply_context(Arc::new(HostThatReacts {
         inner: host.clone(),
-        react: a_load_fills_the_kernel,
-    }));
+        react,
+    }))
+    .await;
     AuditHardeningPlugin::new()
         .apply(&mut ctx, config)
         .await
         .expect("audit apply should not error")
+}
+
+/// Whether this is the first command the apply runs below its checkpoint.
+///
+/// The checkpoint reads the rules directory and refuses an apply that cannot,
+/// so a fault the plugin meets later is one that appeared after it.
+fn checkpoint_is_saved(program: &str, args: &[&str]) -> bool {
+    program == "systemctl" && args == ["is-enabled", "auditd"]
 }
 
 /// #211, as measured on the VM: an earlier run wrote the files and its load
@@ -4170,11 +4125,19 @@ async fn audit_apply_reports_an_unreadable_path_whose_kind_is_unknown() {
     let host = Arc::new(
         audit_apply_executor()
             .with_directory(RULES_DIR)
-            .with_read_permission_denied(DISTRO_RULES)
-            .with_metadata_error(DISTRO_RULES),
+            .with_file(DISTRO_RULES, STOCK_NEVER_TASK),
     );
 
-    let result = apply_again(&host, &PluginConfig::default()).await;
+    let result =
+        apply_on_a_host_that_reacts(&host, &PluginConfig::default(), |host, program, args| {
+            if checkpoint_is_saved(program, args) {
+                let _ = host
+                    .clone()
+                    .with_read_permission_denied(DISTRO_RULES)
+                    .with_metadata_error(DISTRO_RULES);
+            }
+        })
+        .await;
 
     assert!(!result.apply_success);
     assert!(
@@ -4200,7 +4163,7 @@ async fn audit_apply_says_why_a_rules_file_could_not_be_read() {
         ),
         react: |_, _, _| {},
     });
-    let mut ctx = Context::with_executor(host);
+    let mut ctx = apply_context(host).await;
 
     let result = AuditHardeningPlugin::new()
         .apply(&mut ctx, &PluginConfig::default())
@@ -4224,13 +4187,15 @@ async fn audit_apply_says_why_a_rules_file_could_not_be_read() {
 /// the host is free of the rule.
 #[tokio::test]
 async fn audit_apply_fails_when_the_rules_directory_cannot_be_listed() {
-    let host = Arc::new(
-        audit_apply_executor()
-            .with_directory(RULES_DIR)
-            .with_read_dir_permission_denied(RULES_DIR),
-    );
+    let host = Arc::new(audit_apply_executor().with_directory(RULES_DIR));
 
-    let result = apply_again(&host, &PluginConfig::default()).await;
+    let result =
+        apply_on_a_host_that_reacts(&host, &PluginConfig::default(), |host, program, args| {
+            if checkpoint_is_saved(program, args) {
+                let _ = host.clone().with_read_dir_permission_denied(RULES_DIR);
+            }
+        })
+        .await;
 
     assert!(!result.apply_success);
     assert!(

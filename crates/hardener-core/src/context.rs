@@ -18,6 +18,7 @@ pub struct Context {
     /// Audit log manager
     audit_logger: Option<Arc<AuditLogger>>,
     /// Checkpoint manager for creating and restoring system state snapshots.
+    /// A scan and a dry run need none. An apply without one is refused.
     checkpoint_manager: Option<Arc<CheckpointManager>>,
     /// System executor for file and command operations.
     executor: Arc<dyn SystemExecutor>,
@@ -126,7 +127,7 @@ impl Context {
 
     /// Creates a new Context with a checkpoint manager.
     ///
-    /// Use this when you need checkpoint/rollback functionality.
+    /// Use this for an apply, which is refused without a checkpoint manager.
     pub fn with_checkpoint_manager(checkpoint_manager: CheckpointManager) -> Context {
         let mut ctx = Self::new();
         ctx.checkpoint_manager = Some(Arc::new(checkpoint_manager));
@@ -135,7 +136,7 @@ impl Context {
 
     /// Creates a new Context with both a custom executor and checkpoint manager.
     ///
-    /// Use this when you need both remote execution and checkpoint/rollback functionality.
+    /// Use this for an apply on another executor, such as a remote host.
     pub fn with_executor_and_checkpoint(
         executor: Arc<dyn SystemExecutor>,
         checkpoint_manager: CheckpointManager,
