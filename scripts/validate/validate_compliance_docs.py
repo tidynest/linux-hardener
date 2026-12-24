@@ -19,9 +19,9 @@ Exit codes:
 Checks:
     - docs/architecture/architecture.md framework table
     - docs/ROADMAP.md framework table
+    - the prose lists in README.md, SECURITY.md and CONTRIBUTING.md
     - scripts/test/full-test-suite.sh `FRAMEWORKS`, the table the cross-distro
       matrix renders a report and a PDF for
-    - the prose lists in README.md, SECURITY.md and CONTRIBUTING.md
 
 The last of those was added on 2026-08-19, after that array was found naming
 seven of the ten: soc2, 800-171 and fedramp were rendered on no distribution and
@@ -175,7 +175,7 @@ def framework_table_cells(content: str) -> list[str]:
 def prose_block(content: str, anchor: str) -> str | None:
     """The paragraph or list item opened by `anchor`, on one line.
 
-    None unless the anchor matches exactly once: a list that moved or was
+    None unless the anchor matches exactly once: A list that moved or was
     reworded must fail rather than pass unread. The block stops at a blank line
     or the next list item, so a mention elsewhere in the file does not count.
     """

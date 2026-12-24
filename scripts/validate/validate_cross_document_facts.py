@@ -33,8 +33,8 @@ from pathlib import Path
 # The sibling validators already parse this enum and the plugin registry, and a
 # second copy of either parse would be a second thing to keep true.
 # `validate_all.py` runs each validator as `python3 scripts/validate/<name>.py`,
-# so sys.path[0] is this directory and the imports resolve. Importing them runs nothing: each module
-# calls `main()` only under `__name__ == "__main__"`.
+# so sys.path[0] is this directory and the imports resolve. Importing them runs
+# nothing: Each module calls `main()` only under `__name__ == "__main__"`.
 from validate_compliance_docs import parse_enum_frameworks
 from validate_plugin_docs import parse_plugins_from_registry
 
@@ -509,6 +509,16 @@ REGISTRY = [
                 r"a PDF for each of the (\d+) frameworks",
                 "the report-format row of the suite's section table",
             ),
+            (
+                "docs/ROADMAP.md",
+                r"All (\d+) frameworks now emit",
+                "the Compliance Assessment Coverage summary",
+            ),
+            (
+                "docs/ROADMAP.md",
+                r"All (\d+) frameworks are finding-mapped",
+                "the note above the assessed-controls table",
+            ),
         ],
     ),
     (
@@ -544,6 +554,16 @@ REGISTRY = [
                 "docs/reference/naming-conventions.md",
                 r"All (\d+) plugin IDs",
                 "the plugin ID convention",
+            ),
+            (
+                "docs/reference/naming-conventions.md",
+                r"All (\d+) implemented plugin IDs",
+                "the comment heading the plugin ID examples",
+            ),
+            (
+                "docs/contributing/plugin-authoring.md",
+                r"The (\d+) existing plugins",
+                "the authoring guide's opening paragraph",
             ),
             (
                 "docs/reference/file-map.md",
