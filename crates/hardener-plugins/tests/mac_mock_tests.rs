@@ -173,7 +173,8 @@ fn apparmor_complain_executor() -> MockExecutor {
         )
 }
 
-/// Creates a mock executor with AppArmor installed but no profiles loaded.
+/// Creates a mock executor with AppArmor installed but no profiles loaded,
+/// which `aa-status` reports with exit code 2.
 fn apparmor_no_profiles_executor() -> MockExecutor {
     MockExecutor::new()
         .with_file_metadata(
@@ -201,7 +202,7 @@ fn apparmor_no_profiles_executor() -> MockExecutor {
 "#
                 .to_string(),
                 stderr: String::new(),
-                exit_code: 0,
+                exit_code: 2,
             },
         )
 }
@@ -1393,6 +1394,37 @@ async fn a_missing_aa_status_leaves_the_mode_unchecked() {
         "No such file or directory",
     )
     .await;
+}
+
+/// aa-status(8): Exit code 2 says that AppArmor is enabled and no policy is
+/// loaded. That once read as a probe that failed, so the High finding for it
+/// never reached a real host.
+#[tokio::test]
+async fn aa_status_exit_2_is_the_no_profiles_finding_and_not_a_failed_probe() {
+    let result = scan_mac(apparmor_no_profiles_executor()).await;
+
+    let ids: Vec<&str> = result
+        .scan_findings
+        .iter()
+        .map(|finding| finding.finding_id.as_str())
+        .collect();
+    assert_eq!(ids, ["apparmor-no-profiles"]);
+    assert!(
+        result.scan_unchecked.is_empty(),
+        "{:?}",
+        result.scan_unchecked
+    );
+
+    let ctx = Context::with_executor(Arc::new(apparmor_no_profiles_executor()));
+    let report = MacHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+    assert!(
+        report.validation_report_is_valid,
+        "{:?}",
+        report.validation_report_issues
+    );
 }
 
 // assertions-in-helper: `assert_enforcement_mode_unchecked` holds them.

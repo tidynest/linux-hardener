@@ -394,10 +394,10 @@ impl MacHardeningPlugin {
     /// Probes AppArmor profile status via `aa-status --verbose` and
     /// classifies the outcome.
     ///
-    /// `aa-status` exits non-zero both when AppArmor is not installed and
-    /// when it is installed but the caller lacks the privilege to read
-    /// profile state, so the raw stderr is classified before either case is
-    /// treated as "no MAC in effect" (see [`ApparmorProbe`]).
+    /// `aa-status` exits non-zero when AppArmor is not installed, when the
+    /// caller lacks the privilege to read profile state, and when no policy is
+    /// loaded. The raw stderr and the exit code tell the three apart, and only
+    /// the last one means "no MAC in effect" (see [`ApparmorProbe`]).
     async fn probe_apparmor(&self, ctx: &Context) -> ApparmorProbe {
         let output = match ctx
             .executor()
@@ -413,6 +413,8 @@ impl MacHardeningPlugin {
         if !output.success() {
             return if hardener_common::error::message_indicates_permission_denied(&output.stderr) {
                 ApparmorProbe::PermissionDenied
+            } else if output.exit_code == AA_STATUS_NO_POLICY {
+                ApparmorProbe::Profiles(0, 0, 0)
             } else {
                 ApparmorProbe::Unavailable(format!(
                     "aa-status exited {}: {}",
@@ -443,6 +445,11 @@ impl MacHardeningPlugin {
         ApparmorProbe::Profiles(enforce_count, complain_count, total_loaded)
     }
 }
+
+/// The exit code of `aa-status` where AppArmor is enabled and no policy is
+/// loaded, from aa-status(8). That is an answer and not a failure: A host with
+/// no profiles never exits 0.
+const AA_STATUS_NO_POLICY: i32 = 2;
 
 /// Outcome of [`MacHardeningPlugin::probe_apparmor`].
 enum ApparmorProbe {
