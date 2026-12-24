@@ -114,19 +114,7 @@ fn host_said(stdout: &str, stderr: &str, exit_code: i32) -> CommandOutput {
 /// Lists `path` as `read_dir` does, with a local shell in place of the
 /// connection.
 fn listing_of(path: &Path) -> Result<Vec<PathBuf>> {
-    let output = std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg(listing_command(path))
-        .output()
-        .expect("run the listing under a real shell");
-    parse_listing(
-        path,
-        &CommandOutput {
-            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-            exit_code: output.status.code().unwrap_or(-1),
-        },
-    )
+    parse_listing(path, &run_probe(&listing_command(path), None))
 }
 
 /// A path below a file fails for root as well, which a directory with no
@@ -178,14 +166,7 @@ const FIND_CANNOT_START: &str = "find: error while loading shared libraries: lib
 fn a_listing_reads_as_empty_only_when_find_says_the_directory_is_missing() {
     let path = Path::new("/etc/audit/rules.d");
     let listing = |stdout: &str, stderr: &str, exit_code| {
-        parse_listing(
-            path,
-            &CommandOutput {
-                stdout: stdout.to_string(),
-                stderr: stderr.to_string(),
-                exit_code,
-            },
-        )
+        parse_listing(path, &host_said(stdout, stderr, exit_code))
     };
 
     let refused = listing("", "find: '/etc/audit/rules.d': Permission denied\n", 1)
