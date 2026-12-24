@@ -5440,6 +5440,8 @@ async fn scan_judges_pwhistory_by_its_first_definition() {
     for (content, expected) in [
         ("remember = 2\nremember = 10\n", vec!["pam-remember"]),
         ("remember = 10\nremember = 2\n", vec![]),
+        ("Remember = 2\nremember = 10\n", vec!["pam-remember"]),
+        ("remember\nremember = 10\n", vec!["pam-remember"]),
     ] {
         let executor = secure_pam_executor().with_file("/etc/security/pwhistory.conf", content);
         let ctx = Context::with_executor(Arc::new(executor));
@@ -5450,6 +5452,68 @@ async fn scan_judges_pwhistory_by_its_first_definition() {
             .unwrap();
 
         assert_eq!(finding_ids(&result.scan_findings), expected, "{content}");
+    }
+}
+
+/// pam_pwhistory ignores the case of a key and stops at a line with no value,
+/// so apply must not leave either kind above the line it writes.
+#[tokio::test]
+async fn apply_leaves_one_pwhistory_line_whatever_case_or_value_it_had() {
+    const CONF: &str = "/etc/security/pwhistory.conf";
+    for content in ["Remember = 2\nremember = 10\n", "remember\nremember = 10\n"] {
+        let executor = with_backup_cp(secure_pam_executor().with_file(CONF, content), CONF);
+        let executor = Arc::new(executor);
+        let mut ctx = Context::with_executor(executor.clone());
+        let plugin = PamHardeningPlugin::new();
+
+        let first = plugin
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert!(first.apply_success, "{:?}", first.apply_changes);
+        assert_eq!(executor.files()[Path::new(CONF)], "remember = 5\n");
+
+        let second = plugin
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(second.applied_change_count(), 0, "{content}");
+    }
+}
+
+/// `pam_unix` obeys a hashing key in another case or with no value where shadow
+/// passes over it, so apply must rewrite the file although shadow's line is
+/// already right.
+#[tokio::test]
+async fn apply_replaces_a_hashing_line_only_pam_unix_obeys() {
+    const LOGIN_DEFS: &str = "/etc/login.defs";
+    for above in ["encrypt_method MD5", "ENCRYPT_METHOD"] {
+        let content = SECURE_LOGIN_DEFS.replace(
+            "ENCRYPT_METHOD SHA512",
+            &format!("{above}\nENCRYPT_METHOD SHA512"),
+        );
+        let executor = secure_pam_executor()
+            .with_file(LOGIN_DEFS, &content)
+            .with_file(
+                "/etc/pam.d/common-password",
+                "password required pam_unix.so\n\
+                 password required pam_pwquality.so\n\
+                 password required pam_pwhistory.so\n",
+            );
+        let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
+        let mut ctx = Context::with_executor(executor.clone());
+
+        let result = PamHardeningPlugin::new()
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            executor.files()[Path::new(LOGIN_DEFS)],
+            SECURE_LOGIN_DEFS,
+            "{above}: {:?}",
+            result.apply_changes
+        );
     }
 }
 

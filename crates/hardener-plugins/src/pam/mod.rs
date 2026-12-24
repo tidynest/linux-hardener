@@ -21,7 +21,7 @@ mod validate;
 
 use crate::strictness::Strictness;
 use async_trait::async_trait;
-use hardener_common::file_utils::{ConfigFormat, parse_config_value, parse_last_config_value};
+use hardener_common::file_utils::{ConfigFormat, parse_last_config_value, parse_pam_search_key};
 use hardener_common::{
     error::{HardeningError, Result},
     types::{ComplianceFramework, ComplianceMapping, FindingCategory, PluginId, Severity},
@@ -1771,16 +1771,14 @@ async fn read_effective_threshold(
         ConfRead::Absent => ThresholdRead::NotSet,
         ConfRead::Content(content, _) => {
             // pam_pwhistory stops at the first line naming the key, where
-            // pam_faillock lets a later one overwrite it.
-            let read_value = if conf == PWHISTORY_CONF {
-                parse_config_value
+            // pam_faillock lets a later one overwrite it. With no value on that
+            // line it falls back to its default, as if the key were not set.
+            let value = if conf == PWHISTORY_CONF {
+                parse_pam_search_key(content, arg).filter(|v| !v.is_empty())
             } else {
-                parse_last_config_value
+                parse_last_config_value(content, arg, ConfigFormat::KeyValue, true)
             };
-            match read_value(content, arg, ConfigFormat::KeyValue, true) {
-                Some(v) => ThresholdRead::Value(v),
-                None => ThresholdRead::NotSet,
-            }
+            value.map_or(ThresholdRead::NotSet, ThresholdRead::Value)
         }
     }
 }

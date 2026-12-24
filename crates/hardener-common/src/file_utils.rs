@@ -253,9 +253,8 @@ pub fn parse_config_value(
 ///   not say so; the installed Linux-PAM 1.7.4 module stores each line it
 ///   reads over the one before.
 /// - `pwhistory.conf` through `pam_pwhistory`, and `login.defs` through
-///   `pam_unix`, keep the **first**, so neither may be read with this. Both
-///   call `pam_modutil_search_key`, which in Linux-PAM 1.7.4 returns at the
-///   first line naming the key.
+///   `pam_unix`, keep the **first**, so neither may be read with this: See
+///   [`parse_pam_search_key`].
 ///
 /// A line holding the key and no value is not a definition and does not hide
 /// one above it. `Auto` is decided line by line, so an earlier `key = value`
@@ -270,6 +269,30 @@ pub fn parse_last_config_value(
         .filter(|value| !value.is_empty())
         .last()
         .map(str::to_string)
+}
+
+/// Parses a key the way `pam_modutil_search_key` does, for the files Linux-PAM
+/// modules read through it: `pwhistory.conf`, and `login.defs` as `pam_unix`
+/// sees it.
+///
+/// It compares the key without regard to case and stops at the first line
+/// naming it, even one with no value, which gives `Some("")`. A `#` starts a
+/// comment anywhere on a line. Read from the installed Linux-PAM 1.7.4.
+///
+/// The value is its first word, where libpam returns the rest of the line: The
+/// modules match a prefix or scan a number, so nothing after it counts.
+pub fn parse_pam_search_key(content: &str, key: &str) -> Option<String> {
+    content.lines().find_map(|line| {
+        let live = line.split('#').next().unwrap_or_default().trim();
+        let (name, rest) = split_directive(live);
+        name.eq_ignore_ascii_case(key).then(|| {
+            rest.trim_start_matches(|c: char| c.is_whitespace() || c == '=')
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+    })
 }
 
 /// The value of every live line that defines `directive_name`, in file order.

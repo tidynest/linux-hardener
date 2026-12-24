@@ -420,12 +420,15 @@ pub(super) async fn apply(ctx: &mut Context, config: &PluginConfig) -> Result<Ap
                 };
 
                 let target_str = target.to_string();
+                // pam_pwhistory ignores the case of a key, so a line in another
+                // case would stay in force above the one written here.
+                let case_sensitive = path != super::PWHISTORY_CONF;
                 let updated = set_config_directive(
                     &current,
                     directive.pam_directive_name,
                     &target_str,
                     directive.pam_config_file.config_format(),
-                    true,
+                    case_sensitive,
                     Duplicates::Remove,
                 );
 

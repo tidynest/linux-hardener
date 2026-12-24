@@ -41,14 +41,13 @@
 //! cost, and is rewritten only when that password is next set, so the stored
 //! hashes are counted, by scheme only, and reported for the operator to act on.
 
-use super::parsing::apply_exact_directive;
 use super::{
     ConfRead, PamConfigFile, PamDirective, read_conf_classified, unchecked_pam_directive,
     unreadable_issue, unreadable_reason,
 };
 use crate::strictness::Strictness;
 use hardener_common::file_utils::{
-    ConfigFormat, Duplicates, parse_config_value, parse_last_config_value, set_config_directive,
+    ConfigFormat, Duplicates, parse_last_config_value, parse_pam_search_key, set_config_directive,
 };
 use hardener_common::types::{FindingCategory, Severity};
 use hardener_common::vendor_config::{ConfigLayer, vendor_path_for};
@@ -677,11 +676,11 @@ fn login_defs_value(login_defs: &str, key: &str) -> Option<String> {
     parse_last_config_value(login_defs, key, ConfigFormat::SpaceSeparated, true)
 }
 
-/// `key` as `pam_unix` reads it: `pam_modutil_search_key` stops at the first
-/// definition, so a file that defines a key twice gives the two readers
-/// different values and each path is judged on its own.
+/// `key` as `pam_unix` reads it: The first line naming it in any case, and an
+/// empty string where that line has no value. A file that names a key twice can
+/// give the two readers different values, so each path is judged on its own.
 fn pam_login_defs_value(login_defs: &str, key: &str) -> Option<String> {
-    parse_config_value(login_defs, key, ConfigFormat::SpaceSeparated, true)
+    parse_pam_search_key(login_defs, key)
 }
 
 /// Whether any `pam_unix` line names no algorithm, and so takes the one
@@ -753,9 +752,14 @@ pub(super) fn read_method(
         && pam_view < shadow_view
         && stack_uses_login_defs_method(stack)
     {
+        let first = if first.is_empty() {
+            "which has no value".to_string()
+        } else {
+            format!("'{first}'")
+        };
         notes.push(format!(
-            "/etc/login.defs sets ENCRYPT_METHOD more than once: pam_unix takes the first, \
-             '{first}', and shadow the last, '{last}'"
+            "/etc/login.defs names ENCRYPT_METHOD more than once: pam_unix, which ignores \
+             letter case, takes the first, {first}, and shadow the last, '{last}'"
         ));
     }
     let mut paths = vec![shadow_view];
@@ -816,7 +820,7 @@ pub(super) fn read_method(
     // excuse a path nobody approved.
     let seen = if shadow_view.is_some() && pam_view.is_none() && stack_uses_login_defs_method(stack)
     {
-        pam_raw
+        pam_raw.filter(|value| !value.is_empty())
     } else {
         raw
     };
@@ -1128,13 +1132,16 @@ fn raised_cost(readings: &[Option<u64>], target: u64, cap: u64) -> Option<u64> {
 }
 
 /// `content` with `key` set to `value`, written the way login.defs takes it.
+///
+/// The key is matched in any case, because a line shadow ignores for its case
+/// is one `pam_unix` obeys: Left above the written line, it would stay in force.
 fn set_login_defs(content: &str, key: &str, value: &str) -> String {
     set_config_directive(
         content,
         key,
         value,
         ConfigFormat::SpaceSeparated,
-        true,
+        false,
         Duplicates::Remove,
     )
 }
@@ -2061,16 +2068,17 @@ pub(super) async fn apply(
     }
 
     let writes = h.plan_writes(config);
+    // The plan names a key only where a reader falls short, so each of these is
+    // a real change, made by the same writer the projection uses.
     for (key, value) in &writes {
-        apply_exact_directive(
-            content,
-            changed,
-            changes,
-            key,
-            value,
-            ConfigFormat::SpaceSeparated,
-            "login.defs",
-        );
+        *content = set_login_defs(content, key, value);
+        *changed = true;
+        changes.push(Change {
+            change_type: ChangeType::ConfigFile,
+            change_description: format!("Set {key} = {value} in login.defs"),
+            change_success: true,
+            change_error: None,
+        });
     }
 
     // What login.defs cannot reach, judged on the file as the plan leaves it.
@@ -2160,13 +2168,17 @@ pub(super) async fn validate(
     }
     let writes = h.plan_writes(config);
     for (key, value) in &writes {
-        let current = match (
-            pam_login_defs_value(&h.login_defs, key),
-            login_defs_value(&h.login_defs, key),
-        ) {
+        let pam_value = pam_login_defs_value(&h.login_defs, key).map(|value| {
+            if value.is_empty() {
+                "no value".to_string()
+            } else {
+                value
+            }
+        });
+        let current = match (pam_value, login_defs_value(&h.login_defs, key)) {
             (Some(first), Some(last)) if first != last => format!("{first}, then {last}"),
-            (_, Some(value)) => value,
-            (_, None) => "not set".to_string(),
+            (_, Some(value)) | (Some(value), None) => value,
+            (None, None) => "not set".to_string(),
         };
         preview
             .estimated_changes

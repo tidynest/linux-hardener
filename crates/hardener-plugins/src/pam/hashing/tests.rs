@@ -1588,3 +1588,29 @@ fn an_exception_for_the_last_method_does_not_excuse_an_unusable_first_one() {
     assert_eq!(reading.weakest, None);
     assert_eq!(reading.display, "bogus");
 }
+
+/// shadow passes over both first lines and reads YESCRYPT, while pam_unix obeys
+/// them: One names MD5 and the other leaves it on its built-in default.
+#[test]
+fn a_first_method_line_only_pam_unix_obeys_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD);
+    for (above, weakest, display) in [
+        ("encrypt_method MD5", Some(HashMethod::Md5), "MD5"),
+        ("ENCRYPT_METHOD", None, "not set"),
+    ] {
+        let h = hashing(
+            &format!("{above}\nENCRYPT_METHOD YESCRYPT\n"),
+            stack(),
+            capable(),
+        );
+        assert_eq!(h.method.weakest, weakest, "{above}");
+        assert_eq!(h.method.display, display, "{above}");
+        assert!(h.method_violated(), "{above}");
+        let projected = h.projected(&h.plan_writes(&config));
+        assert_eq!(projected, "ENCRYPT_METHOD YESCRYPT\n", "{above}");
+        let again = hashing(&projected, stack(), capable());
+        assert!(!again.method_violated(), "{above}");
+        assert!(again.plan_writes(&config).is_empty(), "{above}");
+    }
+}

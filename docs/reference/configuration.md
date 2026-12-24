@@ -349,7 +349,9 @@ A PAM setting defined twice in one file is judged by the line its reader obeys.
 shadow (`login.defs`), libpwquality (`pwquality.conf`) and `pam_faillock`
 (`faillock.conf`) keep the last line. `pam_pwhistory` (`pwhistory.conf`) keeps
 the first, and so does `pam_unix` for the password hashing keys it reads from
-`login.defs`. When `apply` writes such a setting it leaves one definition.
+`login.defs`. Those two also ignore the case of the key and stop at a line that
+names it with no value. When `apply` writes such a setting it leaves one
+definition.
 
 Two settings do not count downwards all the way. `maxrepeat = 0` switches the
 consecutive-character check off rather than tightening it, and

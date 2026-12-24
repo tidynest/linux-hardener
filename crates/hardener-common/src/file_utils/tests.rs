@@ -1053,3 +1053,28 @@ fn the_last_reader_honours_case_sensitivity() {
         );
     }
 }
+
+/// `pam_modutil_search_key` ignores the case of a key and stops at the first
+/// line naming it, with or without a value.
+#[test]
+fn the_pam_reader_stops_at_the_first_line_naming_the_key() {
+    for (content, expected) in [
+        ("remember = 2\nremember = 10\n", Some("2")),
+        ("Remember 2\nremember = 10\n", Some("2")),
+        ("remember\nremember = 10\n", Some("")),
+        ("remember =\nremember = 10\n", Some("")),
+        ("remember # 2\nremember = 10\n", Some("")),
+        ("remember = 10 # was 2\n", Some("10")),
+        (
+            "# remember = 2\n\nremembered = 3\nremember=10\n",
+            Some("10"),
+        ),
+        ("retry = 3\n", None),
+    ] {
+        assert_eq!(
+            parse_pam_search_key(content, "remember").as_deref(),
+            expected,
+            "{content:?}"
+        );
+    }
+}
