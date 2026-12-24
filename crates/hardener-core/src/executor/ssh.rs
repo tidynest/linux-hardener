@@ -47,9 +47,13 @@ fn shell_escape(s: &str) -> String {
 /// The message of `find` is the only place it says whether the directory is
 /// missing or could not be opened, because it exits 1 for both.
 /// `LC_ALL=C` keeps that message in English for [`parse_listing`].
+///
+/// `-H` follows `path` itself where it is a symbolic link, as `LocalExecutor`
+/// does. Without it `find` prints nothing for such a directory and exits 0,
+/// which reads as empty. Links inside the directory are still only listed.
 fn listing_command(path: &Path) -> String {
     let escaped = shell_escape(&path.display().to_string());
-    format!("LC_ALL=C find {escaped} -mindepth 1 -maxdepth 1")
+    format!("LC_ALL=C find -H {escaped} -mindepth 1 -maxdepth 1")
 }
 
 /// Reads what [`listing_command`] answered.

@@ -147,6 +147,21 @@ fn a_listing_that_failed_is_an_error_and_a_missing_directory_is_empty() {
             .is_empty()
     );
 
+    // A linked directory lists as the one it points to, under its own name.
+    let link = dir.path().join("linked");
+    std::os::unix::fs::symlink(dir.path(), &link).expect("link the directory");
+    let mut linked = listing_of(&link).expect("a linked directory lists");
+    linked.sort();
+    assert_eq!(linked, [link.join("10 local.rules"), link.join("linked")]);
+
+    let dangling = dir.path().join("dangling");
+    std::os::unix::fs::symlink(dir.path().join("missing"), &dangling).expect("link to nothing");
+    assert!(
+        listing_of(&dangling)
+            .expect("a link to a missing directory is not an error")
+            .is_empty()
+    );
+
     let error = listing_of(&file.join("below")).expect_err("a failed listing is not empty");
     assert!(error.to_string().contains("Not a directory"), "{error}");
 }
