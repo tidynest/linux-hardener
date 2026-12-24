@@ -39,7 +39,7 @@ returns representative JSON per command, so the real UI renders fully populated.
   Nothing checked any of it, because nothing validates a fixture only this
   harness uses. `tauri-mock.js` is held to the Rust types by
   `scripts/validate/validate_gui_mock_fixtures.py` on every `validate_all.py`
-  run and answers 34 commands.
+  run.
 - `mock-scan.json`    - `get_latest_scan` payload (the project's curated demo
   findings, wire-shaped like `hardener_types::ScanResult`).
 - `mock-reports.json` - `generate_compliance_report` payload (real
