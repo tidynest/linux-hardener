@@ -1235,6 +1235,56 @@ async fn ssh_apply_restart_failure_names_both_service_attempts() {
     );
 }
 
+/// On a systemd host systemctl's answer is the real one, and the `service`
+/// attempts only say there is no such command. Leaving systemctl out made a
+/// start limit read as a missing `service` binary. Asserted on the change an
+/// apply reports and on the error a rollback reports, since both reach the
+/// operator, and as one line, because systemctl explains itself over several.
+#[tokio::test]
+async fn ssh_restart_failure_names_what_systemctl_answered() {
+    let executor = apply_ready_executor("# minimal config\n").with_command(
+        "systemctl",
+        &["restart", "sshd"],
+        CommandOutput {
+            stdout: String::new(),
+            stderr: "Job for sshd.service failed.\nstart request repeated too quickly\n"
+                .to_string(),
+            exit_code: 1,
+        },
+    );
+
+    let applied = run_ssh_apply(&executor)
+        .await
+        .apply_changes
+        .into_iter()
+        .find_map(|change| {
+            change
+                .change_error
+                .filter(|error| error.contains("restart SSH service"))
+        })
+        .expect("the failed restart must be a failed change");
+    let rolled_back = SshHardeningPlugin::new()
+        .reload_after_rollback(&Context::with_executor(Arc::new(executor)), &[])
+        .await
+        .expect_err("a restart nothing could perform must fail the reload")
+        .to_string();
+
+    assert_eq!(applied, rolled_back);
+    let positions: Vec<Option<usize>> = [
+        "`systemctl restart sshd`: Job for sshd.service failed. start request repeated too quickly;",
+        "`service sshd restart`: ",
+        "`service ssh restart`: ",
+    ]
+    .iter()
+    .map(|attempt| applied.find(attempt))
+    .collect();
+    assert!(
+        positions.iter().all(Option::is_some) && positions.is_sorted(),
+        "every attempt must be named, in the order tried, got: {applied}"
+    );
+    assert!(!applied.contains('\n'), "{applied:?}");
+}
+
 /// A candidate `sshd -t` rejects must leave nothing counted as applied.
 ///
 /// The gate runs ahead of the first write precisely so a bad candidate touches
