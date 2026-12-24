@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `apply --ssh` also warns, before anything is written, when the login
   already fails. The desktop's fleet apply shows the result as a Login cell. A
   container suite, `scripts/test/login-check-suite.sh`, runs a negative
-  control, a refused port and a clean apply on all seven distributions.
+  control, a refused port and a clean apply on all seven distributions. Two
+  cases with a second factor, on Arch only, are written and have not been run.
 - **Every verdict says which state of the host it read (#240).** A finding
   now carries `finding_state_source` and a plugin `plugin_reads`: `Running`
   for what the host is doing now, `Saved` for what it loads at the next start,
@@ -43,7 +44,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The desktop findings list shows the same label on each row and the
   sentence in the row's detail. Its Rust tests pass, and the desktop test
   for it, T-FIND-16, passes on the host against the mock. The container
-  GUI suite has not run with it yet.
+  GUI suite has not run with it yet. The fleet host panel shows the label
+  too, and the text, HTML and PDF compliance reports print it after each
+  finding.
+- **The scan compares the running state with the saved one in three more places
+  (#240).** None of the three has met a real host yet, only mocks.
+  - The audit plugin raises `audit_rules_not_saved`, Medium, for a category
+    whose rules are loaded and in no file under `/etc/audit/rules.d`, because
+    the next boot drops them. A category that is saved and not loaded now tells
+    you to load it, where it used to tell you to add a rule you already had.
+  - The MAC plugin raises `selinux-config-not-enforcing`, High, where SELinux is
+    enforcing now and `/etc/selinux/config` says something else. A file it
+    cannot read is an unchecked entry.
+  - The SSH plugin raises `ssh-config-not-reloaded`, Medium, where a file sshd
+    reads is newer than the last start or reload of the running sshd. It is a
+    hint. A reload that failed moves the time as well, and the check then stays
+    silent.
+- **The CSV report counts excepted findings.** They get a new last column,
+  `Excepted Count`. `Finding Count` still counts live violations only.
+- **The compliance tab can be filtered.** Pressing a status count shows only
+  the controls with that status. The framework chips now choose which generated
+  reports are on screen as well as what Generate and Export ask for, so the tab
+  opens on CIS alone.
+- **Ctrl+6 opens Fleet Apply and Ctrl+7 opens Settings.**
 
 ### Changed
 
@@ -52,9 +75,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "is running", "is enabled" or "is running and enabled", and the
   description says what that means for the next boot. The current value is
   worded as before.
+- **Test Notification sends what is on screen, saved or not.** It used to send
+  with the saved settings, so a URL you had just typed was not the one tested.
+  Saved webhook headers go along only when the URL keeps the scheme, host and
+  port they were saved with, since they can hold a token. The Format field is
+  now called Destination, Generic JSON is Custom JSON, and each destination
+  says where to find its webhook URL.
+- **The privileged scan button reads "Verify with sudo".** It said "Run with
+  sudo", which beside a list of problems looked like an offer to fix them. The
+  text next to it now says that it changes nothing.
+- **Scan history and checkpoints refresh by themselves** after a scan or an
+  apply. You had to leave the page and come back.
+- **The documentation validators check more.** They hold the framework lists in
+  `README.md`, `SECURITY.md` and `CONTRIBUTING.md` to the code, and more of the
+  places that state how many plugins there are.
 
 ### Fixed
 
+- **A PAM setting defined twice is judged by the line its reader obeys.** The
+  scan took the first line everywhere, so a good value with a weak one below it
+  passed where the reader keeps the last. shadow without libeconf, libpwquality
+  and `pam_faillock` keep the last line, while `pam_pwhistory`, `pam_unix` and
+  shadow with libeconf keep the first. Where the readers of one file disagree,
+  the weaker value counts. `apply` leaves one line.
+- **`login.defs` is read the way the programs that use it read it.** Several
+  values passed that set nothing on the host:
+  - On Fedora, RHEL 9 and 10 and openSUSE, whose Linux-PAM is built with
+    libeconf, a `SHA_CRYPT_MAX_ROUNDS` in lower case or written with `=`.
+  - A number with a leading zero, which shadow reads as octal.
+  - A value that libeconf joins with the line below it. `apply` puts a comment
+    between the two, also where removing a duplicate would bring them together.
+  - A number with white space or a carriage return after it, or one too large
+    for a C int, where the host falls back to a default.
+- **Over SSH, a path you may not reach no longer counts as missing.** A path is
+  absent only when `stat` on the host ran and said so. Anything else is an
+  error, and a checkpoint refuses to record such a path as missing. A remote
+  apply without root may therefore stop where it used to go on. A warning from
+  the host's dynamic loader no longer gets in the way of the answer.
+- **Over SSH, a directory that cannot be listed is unreadable, not empty.** A
+  directory given as a symbolic link now lists its files.
+- **A MAC mode that cannot be read is no longer a pass.** The scan lists it as
+  unchecked and gives the reason.
+- **A host with AppArmor enabled and no policy loaded gets the High finding
+  `apparmor-no-profiles`.** It was an unchecked entry.
+- **The audit apply leaves alone what `augenrules` never loads (#204).** A
+  directory whose name ends in `.rules` made every apply fail, and a file whose
+  name starts with a dot was edited for nothing. The dry run now says when the
+  `auditd-never-task` exception has expired, and names a rules file it could not
+  read.
+- **A failed sshd restart says what `systemctl` answered.** It used to report a
+  missing service command, whatever had gone wrong.
+- **An apply with no checkpoint manager logs a warning** that names the
+  checkpoint it could not create. It went ahead without a word before.
+- **The desktop refuses a webhook URL the daemon would skip**, such as one with
+  a private address, both when saving and when testing.
+- **A fleet target you type in is refused when it is already a saved host.** The
+  same machine could be scanned or hardened twice, and it was counted twice.
+- **Two scans of this machine no longer run at once in the desktop.** A plain
+  scan started during a privileged one could finish last and overwrite its
+  results. This covers the buttons, Ctrl+Shift+S and the scan offered after an
+  apply.
+- **Tab stays inside an open dialog, and closing it puts focus back** on the
+  control that opened it.
+- **The host dialog cannot be dismissed while its save runs.** Doing so stopped
+  the interface.
+- **The HTML report's grey, green and blue text is dark enough to read.** The
+  colours reach the 4.5:1 contrast WCAG AA asks for.
+- **The RPM's desktop launcher starts the program from the directory it is
+  installed in.** On x86_64 that is `/usr/lib64`, and the launcher named
+  `/usr/lib`.
 - **A scheduled scan honours the policy in the config file it was named
   with.** `daemon run-once -C <file>`, which is what a unit installed with
   `systemd install -C <file>` runs, read only the `[scheduler]` section from
