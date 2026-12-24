@@ -9022,4 +9022,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [1.0.1]: https://github.com/tidynest/linux-hardener/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/tidynest/linux-hardener/releases/tag/v1.0.0
 
-**Last Updated**: 2026-12-21
+**Last Updated**: 2026-12-24
