@@ -27,9 +27,7 @@ fn an_exact_apply_collapses_duplicates_and_then_settles() {
         "MinLen = 14\n",
     ] {
         let mut content = start.to_string();
-        for (expected_type, expected_changed) in
-            [(ChangeType::ConfigFile, true), (ChangeType::Skipped, false)]
-        {
+        let applications = [(); 2].map(|()| {
             let mut changed = false;
             let mut changes = Vec::new();
             parsing::apply_exact_directive(
@@ -41,11 +39,18 @@ fn an_exact_apply_collapses_duplicates_and_then_settles() {
                 ConfigFormat::KeyValue,
                 "pwquality.conf",
             );
-            assert_eq!(content, "minlen = 14\n", "from {start:?}");
-            assert_eq!(changed, expected_changed, "from {start:?}");
-            assert_eq!(changes.len(), 1, "from {start:?}");
-            assert_eq!(changes[0].change_type, expected_type, "from {start:?}");
-        }
+            let types: Vec<_> = changes.into_iter().map(|c| c.change_type).collect();
+            (content.clone(), changed, types)
+        });
+        let settled = "minlen = 14\n".to_string();
+        assert_eq!(
+            applications,
+            [
+                (settled.clone(), true, vec![ChangeType::ConfigFile]),
+                (settled, false, vec![ChangeType::Skipped]),
+            ],
+            "from {start:?}"
+        );
     }
 }
 
