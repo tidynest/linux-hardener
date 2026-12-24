@@ -268,10 +268,15 @@ impl PluginManager {
         Ok(all_scan_results)
     }
 
-    /// Executes apply across selected plugins with checkpoint and rollback support.
+    /// Executes apply across selected plugins, one at a time in dependency order.
     ///
-    /// Creates a checkpoint before applying changes. If any plugin fails, automatically
-    /// rolls back all changes to the checkpoint state.
+    /// This method creates no checkpoint and rolls nothing back. Each plugin
+    /// takes its own checkpoint, which needs a checkpoint manager in `ctx`.
+    /// A plugin that fails or returns an error is recorded in the results, and
+    /// the remaining plugins still run. Changes already made stay in place.
+    ///
+    /// Unlike [`execute_scan`](Self::execute_scan), it does not ask `config`
+    /// whether a plugin is enabled.
     ///
     /// # Arguments
     /// * `ctx` - Mutable execution context
@@ -279,7 +284,8 @@ impl PluginManager {
     /// * `plugin_ids` - Specific plugins to apply (empty = all plugins)
     ///
     /// # Errors
-    /// Returns an error if dependency resolution fails or checkpoint creation fails.
+    /// Returns an error if dependencies have not been resolved, if no plugin is
+    /// left to apply, or if the registry cannot supply a plugin.
     ///
     /// # Example
     /// ```ignore

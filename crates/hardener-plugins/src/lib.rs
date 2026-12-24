@@ -80,10 +80,31 @@ pub async fn refusal_blocker(ctx: &hardener_core::Context) -> hardener_core::Unc
     }
 }
 
+/// The checkpoint manager an apply records into, or `None` with a warning
+/// that this apply cannot be rolled back.
+///
+/// Both checkpoint helpers go through here, so neither can skip a checkpoint
+/// without saying so at a level an operator sees.
+fn manager_for_apply<'a>(
+    ctx: &'a hardener_core::Context,
+    checkpoint_name: &str,
+) -> Option<&'a std::sync::Arc<hardener_core::CheckpointManager>> {
+    let manager = ctx.checkpoint_manager();
+    if manager.is_none() {
+        tracing::warn!(
+            "No checkpoint manager, so checkpoint {checkpoint_name} was not created and this apply cannot be rolled back"
+        );
+    }
+    manager
+}
+
 /// Creates a checkpoint before applying changes.
 ///
 /// This function captures the current state of the specified files so they can
 /// be restored later via rollback. Returns the checkpoint ID if successful.
+///
+/// A context with no checkpoint manager gives `Ok(None)` and a warning, not an
+/// error. The caller's apply then goes ahead with nothing to roll back to.
 ///
 /// # Arguments
 /// * `ctx` - Execution context containing the checkpoint manager
@@ -96,13 +117,8 @@ pub async fn create_checkpoint_for_apply(
     checkpoint_name: &str,
     file_paths: &[&std::path::Path],
 ) -> hardener_common::error::Result<Option<String>> {
-    // Get the checkpoint manager from context
-    let manager = match ctx.checkpoint_manager() {
-        Some(m) => m.clone(),
-        None => {
-            tracing::debug!("CheckpointManager not available - skipping checkpoint creation");
-            return Ok(None);
-        }
+    let Some(manager) = manager_for_apply(ctx, checkpoint_name) else {
+        return Ok(None);
     };
 
     let checkpoint_id = manager
@@ -118,17 +134,16 @@ pub async fn create_checkpoint_for_apply(
 ///
 /// Captures only mode/uid/gid for each path: no file contents, no recursion.
 /// Suitable for plugins that only modify permissions or ownership.
+///
+/// A missing checkpoint manager is handled as in
+/// [`create_checkpoint_for_apply`].
 pub async fn create_checkpoint_metadata_only_for_apply(
     ctx: &hardener_core::Context,
     checkpoint_name: &str,
     file_paths: &[&std::path::Path],
 ) -> hardener_common::error::Result<Option<String>> {
-    let manager = match ctx.checkpoint_manager() {
-        Some(m) => m.clone(),
-        None => {
-            tracing::debug!("CheckpointManager not available - skipping checkpoint creation");
-            return Ok(None);
-        }
+    let Some(manager) = manager_for_apply(ctx, checkpoint_name) else {
+        return Ok(None);
     };
 
     let checkpoint_id = manager
