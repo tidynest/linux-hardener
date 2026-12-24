@@ -457,7 +457,7 @@ test.describe('Compliance', () => {
   //
   // The mock's CIS report lists three controls, one each of pass, fail and
   // manual review, so a filter that did nothing leaves three rows. The count
-  // itself reads 5, not 1, and must go on reading 5: it describes the report,
+  // itself reads 5, not 1, and must go on reading 5: It describes the report,
   // not the rows on screen.
   test('T-COMP-09: a status count filters the controls and a second press clears it', async ({ page }) => {
     await page.getByRole('button', { name: /Generate Report/i }).click();
@@ -490,7 +490,7 @@ test.describe('Compliance', () => {
   //
   // A scan generates all ten reports while only CIS is selected, which is
   // where the chips and the list used to disagree. The command count is what
-  // separates filtering from regenerating: both end with the right reports.
+  // separates filtering from regenerating: Both end with the right reports.
   test('T-COMP-11: the framework chips filter the shown reports', async ({ page }) => {
     await runScan(page);
     const headings = compliancePanel(page).getByRole('heading', { level: 3 });
@@ -577,7 +577,7 @@ test.describe('Compliance', () => {
 
   // T-FIND-17: The scan history reloads itself when a scan ends
   //
-  // Two readers share `get_scan_history`: the "last scanned" stamp in `App`
+  // Two readers share `get_scan_history`: The "last scanned" stamp in `App`
   // and the Scan History tab. Each asks once on load and once after a scan, so
   // the count goes 2, then 4. The stamp alone would reach only 3, and a tab
   // that loaded twice on mount would start at 3.

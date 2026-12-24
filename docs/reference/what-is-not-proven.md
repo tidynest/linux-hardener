@@ -1754,7 +1754,7 @@ library tests landed the same day, which took the total to 46. It reached 47 on
 2026-12-24 with `ssh_apply_writes_crypto_lists_the_real_sshd_accepts_and_uses`,
 which has not been run yet.
 
-Seven of the 47 run in CI, in its root-tests job: the four root-gated
+Seven of the 47 run in CI, in its root-tests job: The four root-gated
 integration tests for kernel, permissions, pam and ssh, and the three
 `real_sshd` library tests. A `cargo test --workspace` run reports a larger
 ignored figure than 47, because it also builds a documentation-test binary for

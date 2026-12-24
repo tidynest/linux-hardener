@@ -1025,7 +1025,7 @@ async fn apply_path_permissions(
     let path = Path::new(directive.permission_path);
 
     // The existence authority when `current_mode` is unverified (see the doc
-    // comment above: on SSH it can succeed where the metadata `stat` failed, but
+    // comment above: On SSH it can succeed where the metadata `stat` failed, but
     // locally the two differ only by a race).
     //
     // An errored probe is not an absence, and reading it as one returned None,

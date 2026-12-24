@@ -4,7 +4,7 @@
 // Injected before WASM loads to simulate window.__TAURI__.core.invoke().
 // Field names match Rust struct definitions exactly (serde snake_case).
 //
-// Error mode: add ?error_mode=scan|apply|authCancel|checkpoint|export|exception|configPick|hostSave|all
+// Error mode: Add ?error_mode=scan|apply|authCancel|checkpoint|export|exception|configPick|hostSave|all
 // to URL to trigger errors. Outcome shape: ?apply_mode=mixed,
 // ?rollback_mode=partial|reload_failed|error|cancelled|hold,
 // ?checkpoint_source=unreadable, ?fleet_scan=hold. Scan shape: ?skip_marker=1,

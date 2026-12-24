@@ -799,7 +799,7 @@ third of them on the script's first run. Each binary runs with
 `--test-threads=1`: the tests share one sshd, and an apply that restarts it
 while a sibling connects reads as "Connection refused" on the sibling, which is
 how three of ten failed on that first run. **Run it against a freshly created
-container**: two tests apply the SSH plugin and need a host that still has
+container**: Two tests apply the SSH plugin and need a host that still has
 something to change. On a container an earlier run already hardened nothing
 changes, a true reading the tests cannot tell from a broken apply. The second of
 them, which reads the crypto lists back from `sshd -T`, has not been run yet.

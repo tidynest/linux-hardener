@@ -257,7 +257,7 @@ test.describe('Fleet Scan', () => {
   // twice is scanned twice, and on Fleet Apply it also inflates the number of
   // hosts the confirmation names, so both pages are checked.
   //
-  // The other port is the control: it is a different target, and a guard that
+  // The other port is the control: It is a different target, and a guard that
   // compared hostnames alone would refuse it too.
   test('T-FLEET-13: an ad-hoc target that is a saved host is refused', async ({ page }) => {
     const target = page.getByRole('textbox', { name: 'Ad-hoc SSH target' });

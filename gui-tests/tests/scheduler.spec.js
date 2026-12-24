@@ -107,7 +107,7 @@ test.describe('Scheduler', () => {
   //
   // Nothing is saved here, and the mock's saved config has an empty URL, so
   // the typed one can only have come from the form. Save must not have run:
-  // a test that quietly saved first would send the right URL too.
+  // A test that quietly saved first would send the right URL too.
   test('T-SCHED-09: the test sends the unsaved webhook URL', async ({ page }) => {
     const typed = 'https://typed.example.com/hook';
     await page.getByText('Enable webhook notifications').click();

@@ -4681,7 +4681,7 @@ details[open] summary { border-bottom: 1px solid var(--border); }
   background: var(--color-accent-bg);
 }
 
-/* Only a status count of zero is ever disabled: there is no row to show. */
+/* Only a status count of zero is ever disabled: There is no row to show. */
 .framework-chip:disabled {
   color: var(--text-muted);
   border-color: var(--border);

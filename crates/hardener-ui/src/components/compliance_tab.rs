@@ -1,7 +1,7 @@
 //! Compliance tab content for the Analysis page.
 //!
 //! A framework chip picker over the ten supported frameworks, then one report
-//! section per generated framework the chips select: a score-band bar, a row of
+//! section per generated framework the chips select: A score-band bar, a row of
 //! status counts that filter the controls, and hairline control rows. The chips
 //! also stage what Generate and Export ask for. A bottom-right Export/Generate footer stays
 //! visible so a report can be generated from the empty state. Presentation-only
@@ -24,7 +24,7 @@ fn control_is_shown(filter: Option<&ControlStatus>, status: &ControlStatus) -> b
     filter.is_none_or(|wanted| wanted == status)
 }
 
-/// The filter after pressing a count: pressing the active one clears it.
+/// The filter after pressing a count: Pressing the active one clears it.
 fn pressed_filter(
     current: Option<&ControlStatus>,
     pressed: ControlStatus,
@@ -204,7 +204,7 @@ pub fn ComplianceTab() -> impl IntoView {
     }
 }
 
-/// One framework's report: score, status counts and control rows.
+/// One framework's report: Score, status counts and control rows.
 ///
 /// Each count is a toggle that narrows the rows to its status. The numbers
 /// always describe the whole report, so a filter never changes them.

@@ -11,7 +11,7 @@ use crate::types::ScanSessionInfo;
 use crate::utils::{checkpoint_time, group_sessions_by_date};
 use leptos::prelude::*;
 
-/// Whether the list needs reading: once on mount, then each time a scan ends.
+/// Whether the list needs reading: Once on mount, then each time a scan ends.
 /// `was_running` is `None` on the first run.
 fn history_is_stale(was_running: Option<bool>, is_running: bool) -> bool {
     match was_running {
@@ -41,7 +41,7 @@ pub fn ScanHistoryTab(active_tab: RwSignal<usize>) -> impl IntoView {
         });
     };
 
-    // Follows the scan itself rather than `last_scan_completed_at`: that stamp
+    // Follows the scan itself rather than `last_scan_completed_at`: That stamp
     // is filled in shortly after launch, which would load the list twice, and it
     // stays empty when the newest session failed.
     Effect::new(move |was_running: Option<bool>| {

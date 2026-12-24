@@ -364,7 +364,7 @@ including a light theme and a WCAG AAA high-contrast theme.
 | Arrow keys | Move within tab bars and segmented controls |
 | Enter or Space | Open a finding |
 
-The interface is built against WAI-ARIA: tab semantics, a skip link, live regions
+The interface is built against WAI-ARIA: Tab semantics, a skip link, live regions
 and managed focus.
 
 The frontend also builds as a browser application through Trunk, which renders

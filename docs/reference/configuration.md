@@ -1162,7 +1162,7 @@ daemon would skip: One that does not parse, is not `http` or `https`, or names a
 loopback, private or link-local address. Test Notification refuses the same
 values. The daemon also says so once when webhooks are enabled and the list is
 empty, which is the case a hand-edited file reaches. **`smtp_host` is not part of
-this check**: the desktop has no field for it, so email switched on with a
+this check**: The desktop has no field for it, so email switched on with a
 recipient and a from-address still reaches a daemon that refuses it when the
 host is missing, and that refusal is logged rather than shown.
 

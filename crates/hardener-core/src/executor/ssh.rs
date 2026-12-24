@@ -474,7 +474,7 @@ impl SystemExecutor for SshExecutor {
 
     async fn path_exists(&self, path: &Path) -> Result<bool> {
         let output = self.run_command(&path_exists_probe_command(path)).await?;
-        // The reason goes into the message itself, not a `context` layer: most
+        // The reason goes into the message itself, not a `context` layer: Most
         // callers render `{e}`, which prints the outermost layer alone.
         parse_path_exists_probe(&output).map_err(|e| {
             anyhow::anyhow!("Failed to determine whether {} exists: {e}", path.display())
@@ -532,7 +532,7 @@ fn path_exists_probe_command(path: &Path) -> String {
 /// also covers the `cannot statx` of newer GNU versions; `can't stat` is BusyBox.
 ///
 /// The program name alone proves nothing, because the dynamic loader borrows it:
-/// a `stat` with a library missing prints `stat: error while loading shared
+/// A `stat` with a library missing prints `stat: error while loading shared
 /// libraries: libc.so.6: cannot open shared object file: No such file or
 /// directory` for every path.
 const PATH_COMPLAINTS: [&str; 2] = ["stat: cannot stat", "stat: can't stat"];
@@ -570,7 +570,7 @@ const STAT_FAILED: i32 = 1;
 ///   The reason is matched at the end because the path comes before it and could
 ///   contain any text.
 ///
-/// Everything else is an `Err` carrying what the host said: a permission
+/// Everything else is an `Err` carrying what the host said: A permission
 /// failure, a login banner, a `stat` that cannot start or does not know the
 /// options. Rollback's undeletable-path guard reads `Err` as "cannot be
 /// determined" and refuses to delete. Pure (no I/O) so the classification is
@@ -607,7 +607,7 @@ fn unusable_answer(output: &CommandOutput) -> anyhow::Error {
     )
 }
 
-/// Builds the metadata probe: the metadata line when `stat` can read it, then
+/// Builds the metadata probe: The metadata line when `stat` can read it, then
 /// the answer of [`path_exists_probe_command`]. Both run in one shell invocation,
 /// so this costs a single round trip and leaves the smallest window a remote
 /// check can.
@@ -700,7 +700,7 @@ fn parse_metadata_probe(output: &CommandOutput) -> Result<FileMetadata> {
     let answer = output.stdout.trim();
     let stat_line = answer.strip_suffix("\nE").unwrap_or(answer);
 
-    // A parsed stat line is stronger evidence than the existence answer: if the
+    // A parsed stat line is stronger evidence than the existence answer: If the
     // path was removed between the two, trust the metadata actually read.
     // A dangling symlink lands here too, since only this `stat` reads the link
     // itself, and capture then records the link instead of an absent path.

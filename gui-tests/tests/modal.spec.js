@@ -115,7 +115,7 @@ test.describe('Modal shell', () => {
   //
   // This does not prove that the dialog stops the event. The open row is a
   // signal local to findings_tab.rs, and no Escape handler touches it today:
-  // the chain in keyboard.rs clears `selected_finding`, which nothing sets. It
+  // The chain in keyboard.rs clears `selected_finding`, which nothing sets. It
   // guards against a later handler that does. T-MODAL-05 is the test that
   // fails without `stop_propagation`.
   test('T-MODAL-04: Escape in a dialog keeps the finding behind it open', async ({ page }) => {

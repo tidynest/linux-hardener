@@ -312,7 +312,7 @@ fn probe_marks_existing_but_unreadable_path_as_unverifiable() {
 
 #[test]
 fn probe_reports_confirmed_absence_as_ok() {
-    // `stat` named the path as missing and printed no metadata: absence is
+    // `stat` named the path as missing and printed no metadata: Absence is
     // confirmed, and this must stay a non-error so hosts lacking an optional
     // path still work.
     let meta = parse_metadata_probe(&host_said("", STAT_ABSENT, 1))
@@ -384,7 +384,7 @@ fn path_exists_probe_confirms_absence() {
     }
 }
 
-/// Each of these once read as absence, or could: a permission failure, a `stat`
+/// Each of these once read as absence, or could: A permission failure, a `stat`
 /// that cannot start, noise ahead of an answer, a path that spells out the
 /// reason, a shell that found no `stat` to run, and a `stat` without `-L`. Exit
 /// code 1 is used throughout, so that the text alone has to settle each one.
@@ -640,7 +640,7 @@ fn metadata_probe_execution_flags_an_existing_unreadable_path_as_unverifiable() 
 
 /// A `stat` that cannot start says nothing about the path, so neither probe may
 /// call an existing file absent. The stand-in answers as the dynamic loader
-/// does: the message on stderr and exit code 127, whatever the arguments.
+/// does: The message on stderr and exit code 127, whatever the arguments.
 #[test]
 fn probes_refuse_to_call_a_path_absent_when_stat_cannot_start() {
     let dir = ScratchDir::new("loader");

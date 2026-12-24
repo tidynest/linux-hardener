@@ -619,7 +619,7 @@ pub struct ScanRunner {
 | `src/components/configure_section/tests.rs` | Unit tests for `src/components/configure_section.rs` | Test-only; `super` resolves to `crate::components::configure_section` |
 | `src/components/segmented_control.rs` | Reusable WAI-ARIA segmented control (roving-tabindex radiogroup); shared by the Fleet Apply mode toggle and the Hardening protection-level control | `SegmentedControl` |
 | `src/components/history_section.rs` | Apply results and checkpoint management with refresh button | `HistorySection` |
-| `src/components/modal.rs` | Shared modal shell used by every dialog: backdrop, Escape and backdrop-click dismissal, dialog ARIA, focus on mount, a Tab trap at the two ends of the dialog, and focus back to the opener on close. Swallows Escape so dismissing a dialog cannot also advance the global `keyboard.rs` priority chain and discard a pending apply review | `Modal` |
+| `src/components/modal.rs` | Shared modal shell used by every dialog: Backdrop, Escape and backdrop-click dismissal, dialog ARIA, focus on mount, a Tab trap at the two ends of the dialog, and focus back to the opener on close. Swallows Escape so dismissing a dialog cannot also advance the global `keyboard.rs` priority chain and discard a pending apply review | `Modal` |
 | `src/components/rollback_modal.rs` | Rollback confirmation modal for the Hardening History timeline (confirm, restoring, and per-file result stages) | `RollbackModal` |
 | `src/components/card.rs` | Reusable card container component | `Card`, `HeadingLevel` |
 | `src/components/theme_toggle.rs` | Theme quick-switch `<select>` in the sidebar, bound to the shared `AppState.theme` signal (presentational only; the App `Effect` applies/persists it) | `ThemeToggle` |
