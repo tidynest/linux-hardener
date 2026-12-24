@@ -182,7 +182,7 @@ WEBKIT_DISABLE_COMPOSITING_MODE=1 cargo tauri dev
 | Test Assertions | `validate_test_assertions.py` | Every test in the tree reaches an assertion on every path through its body |
 | Markdown Links | `validate_doc_links.py` | Every markdown link in a tracked `.md` file resolves for a reader who has only the repository |
 | CLI Documentation | `validate_cli_docs.py` | Every command and subcommand in `cli.rs` appears in each reference surface, `docs/reference/cli.md` and the man page, and has a worked example in `README.md` |
-| Compliance Framework List | `validate_compliance_docs.py` | Framework list matches enum |
+| Compliance Framework List | `validate_compliance_docs.py` | Framework tables, the prose lists in README.md, SECURITY.md and CONTRIBUTING.md, and the suite's array match the enum |
 | Cross-Document Facts | `validate_cross_document_facts.py` | A fact stated in more than one document against the site that owns it |
 | Ignore Rules | `validate_gitignore.py` | Every path a document says is ignored still is, and no file is tracked and ignored at once without a registered reason |
 | Colour Contrast | `validate_contrast.py` | Every foreground and background pair `crates/hardener-ui/styles.css` declares together in one rule clears WCAG AA, across all seven themes |
@@ -418,7 +418,7 @@ one named document where a measurement does.
 
 **Example Output**, the last lines of a green run:
 ```
-All 26 registered sites agree with their source
+All 42 registered sites agree with their source
   Dated readings are deliberately not registered.
 ```
 

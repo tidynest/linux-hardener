@@ -30,12 +30,13 @@ import re
 import sys
 from pathlib import Path
 
-# The sibling validator already parses this enum, and a second copy of the
-# parse would be a second thing to keep true. `validate_all.py` runs each
-# validator as `python3 scripts/validate/<name>.py`, so sys.path[0] is this
-# directory and the import resolves. Importing it runs nothing: that module
-# calls `main()` only under `__name__ == "__main__"`.
+# The sibling validators already parse this enum and the plugin registry, and a
+# second copy of either parse would be a second thing to keep true.
+# `validate_all.py` runs each validator as `python3 scripts/validate/<name>.py`,
+# so sys.path[0] is this directory and the imports resolve. Importing them runs
+# nothing: Each module calls `main()` only under `__name__ == "__main__"`.
 from validate_compliance_docs import parse_enum_frameworks
+from validate_plugin_docs import parse_plugins_from_registry
 
 GREEN, RED, BLUE, NC = "\033[0;32m", "\033[0;31m", "\033[0;34m", "\033[0m"
 
@@ -46,6 +47,14 @@ def framework_count(root: Path) -> int:
     if not variants:
         raise LookupError("ComplianceFramework parsed to zero variants")
     return len(variants)
+
+
+def plugin_count(root: Path) -> int:
+    """How many plugins `create_plugin_registry` registers."""
+    registered = parse_plugins_from_registry(root)
+    if not registered:
+        raise LookupError("create_plugin_registry parsed to zero plugins")
+    return len(registered)
 
 
 def _blank_js(text: str) -> str:
@@ -483,6 +492,93 @@ REGISTRY = [
                 "scripts/README.md",
                 r"PDF reports for all (\d+) compliance frameworks",
                 "the Output list of the same entry, which drifted with it",
+            ),
+            (
+                "SECURITY.md",
+                r"All (\d+) frameworks \(",
+                "the Compliance Coverage limitation, which states what the "
+                "report does today",
+            ),
+            (
+                "README.md",
+                r"hardener-compliance<br>\((\d+) frameworks\)",
+                "the architecture diagram's compliance node",
+            ),
+            (
+                "docs/reference/distribution-validation.md",
+                r"a PDF for each of the (\d+) frameworks",
+                "the report-format row of the suite's section table",
+            ),
+            (
+                "docs/reference/distribution-validation.md",
+                r"Reports, All (\d+) Frameworks",
+                "the per-framework report row of the same table",
+            ),
+            (
+                "docs/ROADMAP.md",
+                r"All (\d+) frameworks now emit",
+                "the Compliance Assessment Coverage summary",
+            ),
+            (
+                "docs/ROADMAP.md",
+                r"All (\d+) frameworks are finding-mapped",
+                "the note above the assessed-controls table",
+            ),
+        ],
+    ),
+    (
+        "security plugins",
+        plugin_count,
+        [
+            (
+                "README.md",
+                r"hardener-plugins<br>\((\d+) security plugins\)",
+                "the architecture diagram's plugin node",
+            ),
+            (
+                "docs/architecture/architecture.md",
+                r"\| (\d+) security plugin implementations",
+                "the crate table",
+            ),
+            (
+                "docs/guide/getting-started.md",
+                r"runs all (\d+) security plugins",
+                "what a first scan runs",
+            ),
+            (
+                "docs/reference/cli.md",
+                r"Displays the (\d+) built-in plugins",
+                "the plugin listing command",
+            ),
+            (
+                "docs/reference/data-flow.md",
+                r"Register all (\d+) plugins",
+                "the start-up step of the scan flow",
+            ),
+            (
+                "docs/reference/naming-conventions.md",
+                r"All (\d+) plugin IDs",
+                "the plugin ID convention",
+            ),
+            (
+                "docs/reference/naming-conventions.md",
+                r"All (\d+) implemented plugin IDs",
+                "the comment heading the plugin ID examples",
+            ),
+            (
+                "docs/contributing/plugin-authoring.md",
+                r"The (\d+) existing plugins",
+                "the authoring guide's opening paragraph",
+            ),
+            (
+                "docs/reference/file-map.md",
+                r"with all (\d+) plugin sections",
+                "the example configuration's row",
+            ),
+            (
+                "docs/NEXT.md",
+                r"\*\*(\d+) Security Plugins\*\*",
+                "the Project Summary",
             ),
         ],
     ),
