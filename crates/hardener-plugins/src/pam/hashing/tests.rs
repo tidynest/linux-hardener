@@ -1835,6 +1835,27 @@ fn a_pam_unix_number_must_end_the_line_from_linux_pam_1_6_on() {
     }
 }
 
+/// Every reader rejects such a factor and uses its default of 5. It counted as
+/// the highest cost, 11, and could have been written as one.
+#[test]
+fn a_cost_factor_that_fits_no_c_int_is_no_cost() {
+    let config = PluginConfig::default();
+    let h = hashing(
+        "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 3000000000\n",
+        lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+        capable(),
+    );
+    let (_, _, reading) = h
+        .cost_on(&config, &h.login_defs)
+        .expect("a yescrypt cost applies");
+    assert_eq!(reading.lowest, None);
+    assert_eq!(reading.highest, Some(5));
+    assert_eq!(
+        h.plan_writes(&config),
+        vec![("YESCRYPT_COST_FACTOR", "5".to_string())]
+    );
+}
+
 /// `pam_unix` matches a method by prefix, so white space after it is harmless
 /// and is not a second value.
 #[test]

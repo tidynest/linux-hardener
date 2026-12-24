@@ -22,7 +22,7 @@ mod validate;
 use crate::strictness::Strictness;
 use async_trait::async_trait;
 use hardener_common::file_utils::{
-    ConfigFormat, login_defs_definitions, login_defs_number, parse_last_config_value,
+    ConfigFormat, login_defs_definitions, login_defs_int, parse_last_config_value,
     parse_pam_search_key,
 };
 use hardener_common::{
@@ -979,7 +979,7 @@ impl PamDirective {
     /// another way, so every other file's value is returned as it is.
     fn comparable(&self, value: &str) -> Option<String> {
         if self.pam_config_file == PamConfigFile::LoginDefs {
-            login_defs_number(value).map(|number| number.to_string())
+            login_defs_int(value).map(|number| number.to_string())
         } else {
             Some(value.to_string())
         }

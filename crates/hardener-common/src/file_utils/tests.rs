@@ -1284,3 +1284,20 @@ fn a_login_defs_number_follows_c_and_not_decimal() {
         assert_eq!(login_defs_number(value), expected, "{value:?}");
     }
 }
+
+/// `getdef_num` stops at `INT_MAX`, and `getdef_long` does not.
+#[test]
+fn a_login_defs_int_stops_where_c_does() {
+    for (value, int, long) in [
+        ("90", Some(90), Some(90)),
+        ("-1", Some(-1), Some(-1)),
+        ("2147483647", Some(2_147_483_647), Some(2_147_483_647)),
+        ("2147483648", None, Some(2_147_483_648)),
+        ("3000000000", None, Some(3_000_000_000)),
+        ("0x80000000", None, Some(2_147_483_648)),
+        ("090", None, None),
+    ] {
+        assert_eq!(login_defs_int(value), int, "{value:?}");
+        assert_eq!(login_defs_number(value), long, "{value:?}");
+    }
+}

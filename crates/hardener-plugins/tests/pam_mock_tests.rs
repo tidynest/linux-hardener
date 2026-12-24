@@ -5544,6 +5544,36 @@ async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
     }
 }
 
+/// shadow reads the ageing keys into a C `int` and rejects a larger number, so
+/// each of these leaves its default in force: no minimum age and no warning.
+#[tokio::test]
+async fn an_ageing_value_too_large_for_shadow_is_not_a_pass() {
+    const LOGIN_DEFS: &str = "/etc/login.defs";
+    let secure = login_defs_with_max_days("PASS_MAX_DAYS 90\n");
+    for (good, id) in [
+        ("PASS_MIN_DAYS 1\n", "pam-PASS_MIN_DAYS"),
+        ("PASS_WARN_AGE 7\n", "pam-PASS_WARN_AGE"),
+    ] {
+        let (name, _) = good.split_once(' ').expect("the line has a value");
+        let too_large = secure.replace(good, &format!("{name} 3000000000\n"));
+        let executor = secure_pam_executor().with_file(LOGIN_DEFS, too_large.as_str());
+        let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
+        let mut ctx = Context::with_executor(executor.clone());
+        let plugin = PamHardeningPlugin::new();
+
+        let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+        assert_eq!(finding_ids(&result.scan_findings), [id]);
+        assert_eq!(result.scan_findings[0].finding_current_value, "3000000000");
+
+        let applied = plugin
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert!(applied.apply_success, "{:?}", applied.apply_changes);
+        assert_eq!(executor.files()[Path::new(LOGIN_DEFS)], secure);
+    }
+}
+
 /// One definition is left, so it takes the stricter of the two: The shadow that
 /// obeyed the 30 must not be given 90. A lowercase name is not a definition, so
 /// that line is not this tool's to touch. Octal 036 is 30 days to shadow, so a

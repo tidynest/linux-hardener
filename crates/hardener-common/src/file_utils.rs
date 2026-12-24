@@ -355,6 +355,9 @@ fn before_comment(line: &str) -> &str {
 /// constant, so `0x` starts a hexadecimal number and any other leading zero an
 /// octal one. `None` where shadow rejects the value and uses its default.
 ///
+/// The range is that of a C `long`, which is what shadow gives the
+/// `SHA_CRYPT_` keys. For the others see [`login_defs_int`].
+///
 /// `090` is rejected at the 9, and `0100000` is 32768. Both `getlong` in shadow
 /// 4.13 and `a2si` in 4.17.4 and 4.20.0 call `strtol` with base 0. `pam_unix`
 /// reads the same file with base 10, so this is not for the values it takes.
@@ -380,6 +383,13 @@ pub fn login_defs_number(value: &str) -> Option<i64> {
     } else {
         number
     })
+}
+
+/// [`login_defs_number`] for a key shadow reads with `getdef_num`: The `PASS_`
+/// ageing keys and `YESCRYPT_COST_FACTOR`. It rejects a number above `INT_MAX`
+/// as well, so `PASS_MIN_DAYS 3000000000` sets no minimum age.
+pub fn login_defs_int(value: &str) -> Option<i64> {
+    login_defs_number(value).filter(|number| *number <= i64::from(i32::MAX))
 }
 
 /// Parses a key the way `pam_modutil_search_key` does, for the files Linux-PAM

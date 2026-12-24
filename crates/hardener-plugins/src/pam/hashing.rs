@@ -48,7 +48,8 @@ use super::{
 };
 use crate::strictness::Strictness;
 use hardener_common::file_utils::{
-    login_defs_definitions, login_defs_number, parse_pam_search_key, set_login_defs_directive,
+    login_defs_definitions, login_defs_int, login_defs_number, parse_pam_search_key,
+    set_login_defs_directive,
 };
 use hardener_common::types::{FindingCategory, Severity};
 use hardener_common::vendor_config::{ConfigLayer, vendor_path_for};
@@ -685,11 +686,20 @@ fn weakest_shadow_value(login_defs: &str, probe: &HostProbe) -> Option<String> {
     shadow_values(login_defs, ENCRYPT_METHOD).min_by_key(|value| shadow_method(value, probe))
 }
 
+/// `value` as the number shadow takes for `key`, or `None` where it rejects it.
+fn shadow_number(key: &str, value: &str) -> Option<i64> {
+    if key == YESCRYPT_COST_FACTOR {
+        login_defs_int(value)
+    } else {
+        login_defs_number(value)
+    }
+}
+
 /// The lowest number shadow may read for `key`: `None` where the file does not
 /// define it, `Some(None)` where one of the values is not a number.
 fn lowest_shadow_number(login_defs: &str, key: &str) -> Option<Option<i64>> {
     shadow_values(login_defs, key)
-        .map(|value| login_defs_number(&value))
+        .map(|value| shadow_number(key, &value))
         .min()
 }
 
@@ -1392,7 +1402,7 @@ impl Hashing {
     /// one. Empty where the file does not define it.
     fn shadow_costs(&self, key: &str) -> Vec<Option<u64>> {
         shadow_values(&self.login_defs, key)
-            .map(|value| login_defs_number(&value).and_then(|n| u64::try_from(n).ok()))
+            .map(|value| shadow_number(key, &value).and_then(|n| u64::try_from(n).ok()))
             .collect()
     }
 
