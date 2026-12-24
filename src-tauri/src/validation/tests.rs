@@ -412,6 +412,22 @@ fn a_notification_channel_that_cannot_notify_is_refused() {
         "a whitespace-only URL is no URL"
     );
 
+    // The notifier skips such a URL with only a log line, so saving it would
+    // leave the webhook on and silent.
+    config.webhooks.url = "hooks.example.com/services/x".to_string();
+    let refusal = validate_notification_channels(&config)
+        .expect_err("a URL with no scheme is never posted to and must be refused");
+    assert!(
+        refusal.contains("endpoint URL"),
+        "the refusal must name the field to correct: {refusal}"
+    );
+    config.webhooks.enabled = false;
+    assert!(
+        validate_notification_channels(&config).is_ok(),
+        "the control: a webhook that is off may keep an unusable URL"
+    );
+    config.webhooks.enabled = true;
+
     config.webhooks.url = "https://hooks.example.com/services/x".to_string();
     assert!(
         validate_notification_channels(&config).is_ok(),

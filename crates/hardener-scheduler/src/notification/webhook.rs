@@ -58,7 +58,10 @@ fn is_blocked_addr(addr: std::net::IpAddr) -> bool {
 /// Validates a webhook URL against SSRF risks.
 ///
 /// Rejects non-HTTP schemes, loopback, private, and link-local addresses.
-fn validate_webhook_url(url: &str) -> Result<url::Url, String> {
+///
+/// Public so the desktop refuses in its form what [`WebhookNotifier::new`]
+/// would skip with only a log line.
+pub fn validate_webhook_url(url: &str) -> Result<url::Url, String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("Invalid URL: {e}"))?;
 
     // Require HTTP(S) scheme

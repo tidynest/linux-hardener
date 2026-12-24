@@ -1107,8 +1107,10 @@ differs from a save, which always drops those `headers`, so a webhook that needs
 one can pass the test and fail once it is saved from the desktop.
 
 **A channel switched on with nowhere to send is refused at the save**, for
-webhooks with no URL and for email with no recipient. The daemon also says so
-once when webhooks are enabled and the list is empty, which is the case a
+webhooks with no URL and for email with no recipient. So is a webhook URL the
+daemon would skip: One that does not parse, is not `http` or `https`, or names a
+loopback, private or link-local address. Test Notification refuses the same
+values. The daemon also says so once when webhooks are enabled and the list is empty, which is the case a
 hand-edited file reaches. **`smtp_host` is not part
 of this check**: the desktop has no field for it, so email switched on with a
 recipient and a from-address still reaches a daemon that refuses it when the

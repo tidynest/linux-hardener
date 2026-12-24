@@ -112,7 +112,15 @@ fn a_channel_switched_off_in_the_form_is_off_for_the_test() {
 
 #[test]
 fn a_url_the_save_would_refuse_is_refused_by_the_test() {
-    for url in ["", "   ", "https://typed.invalid/\u{7f}hook"] {
+    for url in [
+        "",
+        "   ",
+        "https://typed.invalid/\u{7f}hook",
+        "not a url",
+        "typed.invalid/hook",
+        "ftp://typed.invalid/hook",
+        "http://10.0.0.5/hook",
+    ] {
         assert!(
             notification_test_config(SAVED, Some(&form_with_url(url))).is_err(),
             "{url:?} must be refused"

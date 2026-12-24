@@ -352,6 +352,9 @@ pub fn validate_ssh_key_path(path: &str) -> Result<PathBuf, String> {
 /// over a list with no entries. The operator is left believing they are being
 /// alerted, which is the failure mode worth refusing rather than logging.
 ///
+/// A URL the notifier would skip is refused for the same reason, by the
+/// notifier's own check, so the form and the daemon cannot disagree.
+///
 /// **Email is checked on what this form can set, and that is not all of it.**
 /// `smtp_host` has no field in the desktop and is not inspected here, so email
 /// switched on with recipients and a from-address still reaches a daemon that
@@ -361,12 +364,17 @@ pub fn validate_ssh_key_path(path: &str) -> Result<PathBuf, String> {
 pub fn validate_notification_channels(
     notifications: &hardener_types::scheduler::NotificationUiConfig,
 ) -> Result<(), String> {
-    if notifications.webhooks.enabled && notifications.webhooks.url.trim().is_empty() {
-        return Err(
-            "Webhook notifications are enabled but no endpoint URL is set, so nothing \
-             would be sent. Add a URL, or switch webhooks off."
-                .to_string(),
-        );
+    if notifications.webhooks.enabled {
+        let url = &notifications.webhooks.url;
+        if url.trim().is_empty() {
+            return Err(
+                "Webhook notifications are enabled but no endpoint URL is set, so nothing \
+                 would be sent. Add a URL, or switch webhooks off."
+                    .to_string(),
+            );
+        }
+        hardener_scheduler::notification::webhook::validate_webhook_url(url)
+            .map_err(|reason| format!("The webhook endpoint URL cannot be used: {reason}"))?;
     }
 
     let recipients = notifications
