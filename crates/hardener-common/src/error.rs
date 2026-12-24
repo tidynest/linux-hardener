@@ -91,7 +91,7 @@ pub type Result<T> = std::result::Result<T, HardeningError>;
 
 /// True when an error message indicates a privilege failure rather than a
 /// genuine absence or malfunction. Matches the strings the kernel, nft,
-/// auditctl, ufw and sshd surface for unprivileged callers.
+/// auditctl, ufw, sshd and aa-status surface for unprivileged callers.
 ///
 /// Every entry is a wording some tool actually prints, and that is the whole
 /// discipline here: this predicate decides whether an operator is told to try
@@ -109,6 +109,7 @@ pub fn message_indicates_permission_denied(message: &str) -> bool {
         || message.contains("must be root")
         || message.contains("need to be root")
         || message.contains("requires root")
+        || message.contains("enough privilege")
 }
 
 /// True when an SSH connect failure names an authentication or agent problem

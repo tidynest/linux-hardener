@@ -59,6 +59,18 @@ fn detects_ufws_own_wording() {
     ));
 }
 
+/// aa-status names neither root nor permission when it refuses, so its sentence
+/// needs an entry of its own. Its other failures are not refusals.
+#[test]
+fn detects_aa_statuss_own_wording() {
+    assert!(message_indicates_permission_denied(
+        "You do not have enough privilege to read the profile set."
+    ));
+    assert!(!message_indicates_permission_denied(
+        "apparmor filesystem is not mounted."
+    ));
+}
+
 #[test]
 fn not_found_is_not_permission_denied() {
     let io = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");

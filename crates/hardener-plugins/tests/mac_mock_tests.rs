@@ -1061,8 +1061,7 @@ async fn test_mac_apply_apparmor_advisory_is_not_counted_as_applied() {
 
 /// Creates a mock executor where AppArmor is installed but the current
 /// privilege level cannot read profile state: `aa-status --verbose` exits
-/// non-zero with a stderr naming a privilege failure, as it does on many
-/// hardened hosts for unprivileged callers.
+/// non-zero with the sentence the real tool prints for unprivileged callers.
 fn apparmor_permission_denied_executor() -> MockExecutor {
     MockExecutor::new()
         .with_file_metadata(
@@ -1083,8 +1082,8 @@ fn apparmor_permission_denied_executor() -> MockExecutor {
             &["--verbose"],
             CommandOutput {
                 stdout: String::new(),
-                stderr: "apparmor-status: Permission denied (are you root?)".to_string(),
-                exit_code: 1,
+                stderr: "You do not have enough privilege to read the profile set.\n".to_string(),
+                exit_code: 4,
             },
         )
 }
@@ -1118,6 +1117,11 @@ async fn test_mac_scan_apparmor_permission_denied_is_unchecked_not_silent() {
         .find(|u| u.unchecked_check_id == "apparmor-no-profiles")
         .expect("apparmor-no-profiles must be unchecked when aa-status is root-only");
     assert_eq!(unchecked.unchecked_category, FindingCategory::Kernel);
+    assert_eq!(
+        unchecked.unchecked_blocker,
+        UncheckedBlocker::Privilege,
+        "a privileged re-run would answer this, so the operator must be offered one"
+    );
     assert!(
         !unchecked.unchecked_compliance.is_empty(),
         "the unchecked entry must carry the same compliance mappings the finding would have"
