@@ -1029,8 +1029,8 @@ crate's declared test surface, and read the workspace run itself for what
 passed.
 
 The table covers the ten crates under `crates/` and sums to 2838. The eleventh
-workspace member, `src-tauri`, carries 201 more, which is why the tree total the
-evidence ledger records is 3039 and not this table's sum.
+workspace member, `src-tauri`, carries 202 more, which is why the tree total the
+evidence ledger records is 3040 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|

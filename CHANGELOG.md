@@ -140,8 +140,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason, also when others in the same run succeed. An apply without a
   checkpoint manager went ahead before with nothing to roll back to. The error
   says why, names the two directories to check when the store does not open, and
-  points to `--dry-run`, which needs no checkpoint, as a scan does. The audit, kernel and PAM plugins used to create a
-  directory or prune old backups ahead of their checkpoint, and now do it after.
+  points to `--dry-run`, which needs no checkpoint, as a scan does. The desktop
+  shows the two as `[data]` and `[config]`. A refused SSH or firewall plugin
+  changed nothing, so it calls for no login check afterwards. The audit, kernel,
+  PAM and SSH plugins used to create a directory or prune old backups ahead of
+  their checkpoint, and now do it after.
 - **The desktop refuses a webhook URL the daemon would skip**, such as one with
   a private address, both when saving and when testing.
 - **A fleet target you type in is refused when it is already a saved host.** The
