@@ -20,6 +20,9 @@ pub fn HostForm(
     on_close: Callback<()>,
     /// The enclosing dialog, which takes focus while a save runs.
     dialog_ref: NodeRef<html::Div>,
+    /// Set while a save runs. The parent owns it, so that the enclosing dialog
+    /// can refuse to be dismissed until the save has ended.
+    is_saving: RwSignal<bool>,
 ) -> impl IntoView {
     let app_state = expect_context::<AppState>();
     let is_edit = existing.is_some();
@@ -45,7 +48,6 @@ pub fn HostForm(
             .unwrap_or_default(),
     );
     let host_key_checking = RwSignal::new(existing.as_ref().is_none_or(|p| p.host_key_checking));
-    let is_saving = RwSignal::new(false);
 
     // Saving disables both buttons, including the Save that was just pressed,
     // and a browser may drop focus from a disabled control to `<body>`. If the
@@ -98,7 +100,10 @@ pub fn HostForm(
                             "Host saved, but the list could not be reloaded: {e}"
                         ))),
                     }
-                    on_close.run(());
+                    // The user can still leave the page during a save, with
+                    // Ctrl+1 for one. That disposes the callback, and `run`
+                    // would panic on it.
+                    on_close.try_run(());
                 }
                 Err(e) => {
                     web_sys::console::error_1(&format!("Failed to save host: {}", e).into());

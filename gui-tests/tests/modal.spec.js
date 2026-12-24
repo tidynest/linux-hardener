@@ -1,5 +1,5 @@
 // =============================================================================
-// SHARED MODAL SHELL (T-MODAL-01..07) - Linux Hardener GUI Tests
+// SHARED MODAL SHELL (T-MODAL-01..09) - Linux Hardener GUI Tests
 // =============================================================================
 // Focus and Escape behaviour that `components/modal.rs` gives every dialog.
 // What a particular dialog shows is covered by that dialog's own spec.
@@ -30,6 +30,14 @@ async function openRollbackModal(page) {
   await page.getByRole('tab', { name: 'History' }).click();
   await page.getByRole('button', { name: 'Roll back', exact: true }).first().click();
   await expect(dialog(page)).toBeFocused();
+}
+
+// Open the Add Host form and fill in what Save needs.
+async function openHostForm(page) {
+  await page.getByRole('button', { name: 'Add Host', exact: true }).first().click();
+  await expect(dialog(page)).toBeFocused();
+  await page.getByLabel('Display Name').fill('web-09');
+  await page.getByLabel('Hostname / IP').fill('192.0.2.9');
 }
 
 test.describe('Modal shell', () => {
@@ -193,5 +201,73 @@ test.describe('Modal shell', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     await expect(edit).toBeFocused();
+  });
+
+  // T-MODAL-08: The host dialog stays put while its save runs
+  //
+  // The save closes the dialog itself when it ends. Dismissing it before that
+  // removed the form, and the save then called into what was gone, which stops
+  // the whole interface. T-MODAL-06 covers a dismissal after a failed save.
+  test('T-MODAL-08: a running host save cannot be dismissed', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await loadApp(page, '/fleet');
+    await openHostForm(page);
+    await page.evaluate(() => {
+      window.__mockLatency = { save_remote_host: 2000 };
+    });
+
+    await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+    const saving = dialog(page).getByRole('button', { name: 'Saving...' });
+    await expect(saving).toBeDisabled();
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(saving).toBeVisible();
+    await page.locator('.modal-backdrop').click({ position: { x: 5, y: 5 } });
+    await expect(saving).toBeVisible();
+
+    await expect(dialog(page)).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByRole('checkbox', { name: 'Select web-09' })).toBeVisible();
+    expect(errors).toEqual([]);
+
+    // The next dialog can be dismissed again.
+    await page.getByRole('button', { name: 'Add Host', exact: true }).first().click();
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  // T-MODAL-09: Leaving the page during a save does not break the interface
+  //
+  // The page shortcuts work in a dialog, so the form can go away under a save
+  // that Escape cannot dismiss.
+  test('T-MODAL-09: a host save survives a page change', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await loadApp(page, '/fleet');
+    await openHostForm(page);
+    await page.evaluate(() => {
+      window.__mockLatency = { save_remote_host: 1000 };
+      const { core } = window.__TAURI__;
+      const invoke = core.invoke;
+      core.invoke = (cmd, args) => {
+        const reply = invoke(cmd, args);
+        if (cmd === 'list_remote_hosts') window.__reloadAfterSave = reply;
+        return reply;
+      };
+    });
+
+    await dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press('Control+1');
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+
+    await page.waitForFunction(() => window.__reloadAfterSave !== undefined);
+    await page.evaluate(async () => {
+      await window.__reloadAfterSave;
+      // One more task, so that whatever the save does with the reply has run.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(errors).toEqual([]);
   });
 });

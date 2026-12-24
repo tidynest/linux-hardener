@@ -35,6 +35,7 @@ pub fn HostsPage() -> impl IntoView {
     let modal_open = RwSignal::new(false);
     let dialog_ref = NodeRef::<html::Div>::new();
     let editing = RwSignal::new(None::<RemoteHostProfile>);
+    let saving_host = RwSignal::new(false);
     let adhoc_draft = RwSignal::new(String::new());
     let adhoc_error = RwSignal::new(None::<String>);
     let adhoc_open = RwSignal::new(false);
@@ -371,10 +372,16 @@ pub fn HostsPage() -> impl IntoView {
             <Show when=move || modal_open.get()>
                 <Modal
                     on_dismiss=Callback::new(move |_| on_modal_close(()))
+                    dismissible=Signal::derive(move || !saving_host.get())
                     aria_label="Host details"
                     dialog_ref=dialog_ref
                 >
-                    <HostForm existing=editing.get() on_close=on_modal_close dialog_ref=dialog_ref />
+                    <HostForm
+                        existing=editing.get()
+                        on_close=on_modal_close
+                        dialog_ref=dialog_ref
+                        is_saving=saving_host
+                    />
                 </Modal>
             </Show>
         </div>
