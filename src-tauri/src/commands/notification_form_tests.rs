@@ -48,11 +48,11 @@ fn form_with_url(url: &str) -> NotificationUiConfig {
 
 #[test]
 fn the_unsaved_url_wins_and_the_unmodelled_endpoint_keys_survive() {
-    let form = form_with_url("https://typed.invalid/hook");
+    let form = form_with_url("https://saved.invalid/typed");
     let config = notification_test_config(SAVED, Some(&form)).expect("the form is valid");
     let endpoints = &config.notifications.webhooks.endpoints;
 
-    assert_eq!(endpoints[0].url, "https://typed.invalid/hook");
+    assert_eq!(endpoints[0].url, "https://saved.invalid/typed");
     assert_eq!(endpoints[0].format, WebhookFormat::Discord);
     assert_eq!(endpoints[0].name, "ops-channel");
     assert_eq!(
@@ -64,6 +64,24 @@ fn the_unsaved_url_wins_and_the_unmodelled_endpoint_keys_survive() {
     );
     assert_eq!(endpoints.len(), 2, "the endpoint not on screen stays");
     assert_eq!(endpoints[1].url, "https://second.invalid/hook");
+}
+
+/// The headers can hold a token, which only the server it was saved for may see.
+#[test]
+fn the_saved_headers_do_not_follow_the_url_to_another_origin() {
+    for url in [
+        "https://typed.invalid/hook",
+        "http://saved.invalid/hook",
+        "https://saved.invalid:8443/hook",
+        "https://saved.invalid@typed.invalid/hook",
+    ] {
+        let config =
+            notification_test_config(SAVED, Some(&form_with_url(url))).expect("the form is valid");
+        let endpoint = &config.notifications.webhooks.endpoints[0];
+
+        assert_eq!(endpoint.url, url);
+        assert!(endpoint.headers.is_empty(), "{url} must get no headers");
+    }
 }
 
 #[test]

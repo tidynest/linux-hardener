@@ -284,6 +284,17 @@ fn webhook_endpoints_mut(scheduler: &mut toml::Value) -> Option<&mut Vec<toml::V
         .as_array_mut()
 }
 
+/// Whether two endpoint tables name the same scheme, host and port.
+///
+/// A missing or unparsable URL matches nothing.
+fn same_origin(a: &toml::Value, b: &toml::Value) -> bool {
+    let origin = |endpoint: &toml::Value| {
+        let url = tauri::Url::parse(endpoint.get("url")?.as_str()?).ok()?;
+        Some(url.origin())
+    };
+    origin(a).is_some_and(|a| origin(b) == Some(a))
+}
+
 /// Lays the notification form over a saved `[scheduler]` table for a test send.
 ///
 /// [`overlay`] replaces arrays, which is right for a save and wrong here. The
@@ -291,6 +302,9 @@ fn webhook_endpoints_mut(scheduler: &mut toml::Value) -> Option<&mut Vec<toml::V
 /// that replaced the list would drop that endpoint's `headers` and fail on a
 /// webhook that needs one. The typed values go over the first saved endpoint
 /// instead, and any further endpoints stay as they are.
+///
+/// The saved `headers` stay only while the typed URL has the saved origin. They
+/// can hold a token meant for that server, and no other may receive it.
 fn overlay_notification_form(
     scheduler: &mut toml::Value,
     form: &hardener_types::scheduler::NotificationUiConfig,
@@ -318,6 +332,11 @@ fn overlay_notification_form(
                 // constant and must not hide the one the operator chose.
                 if let Some(table) = typed.as_table_mut() {
                     table.remove("name");
+                }
+                if !same_origin(saved, &typed)
+                    && let Some(table) = saved.as_table_mut()
+                {
+                    table.remove("headers");
                 }
                 overlay(saved, typed);
             }
