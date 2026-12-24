@@ -110,6 +110,18 @@ run shows the refusal as a High issue. A container's cgroup memory limit is not
 read, so choose the cost by hand on a host whose real limit is lower than
 `MemTotal`.
 
+**A cost defined twice keeps the higher value.** `pam_unix` reads the first line
+that names a cost, and shadow the first or the last, depending on its build. The
+build of Linux-PAM decides whether a line in another letter case or with an `=`
+counts for `pam_unix`: It does without libeconf, as on Arch, and does not with
+it, as on Fedora, RHEL 9 and 10 and openSUSE. The scan judges both and counts the
+lower cost. So where any reader's cost is too low, `apply` leaves one line with
+the highest of these costs and the target. A yescrypt line only `pam_unix` could
+read does not count where it never does, because Linux-PAM is older than 1.6.0
+or every stack line sets `rounds=`. Where the higher yescrypt cost is more than
+the host's memory can carry, `apply` leaves the file alone and reports it,
+because it neither lowers a cost nor writes one the host cannot afford.
+
 **A cost already in force that the host cannot carry is reported.** The cost
 check only asks whether the cost is high enough, and `apply` never lowers one,
 so a host where a cost was raised by hand (to the 1 GiB of cost 11, say) would

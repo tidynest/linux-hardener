@@ -1361,3 +1361,474 @@ fn coverage_carries_the_hashing_controls() {
             .any(|m| m.compliance_control_id == "8.3.2")
     );
 }
+
+// --- a key defined twice ----------------------------------------------------
+
+/// shadow obeys the first definition or the last, depending on its build, and
+/// pam_unix the first, so whichever line is weak, one path may be weak.
+#[test]
+fn a_method_defined_twice_is_judged_by_the_weaker_reader_and_collapsed() {
+    let stack = || lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD);
+    let config = PluginConfig::default();
+    for login_defs in [
+        "ENCRYPT_METHOD YESCRYPT\nENCRYPT_METHOD MD5\n",
+        "ENCRYPT_METHOD MD5\nENCRYPT_METHOD YESCRYPT\n",
+    ] {
+        let h = hashing(login_defs, stack(), capable());
+        assert_eq!(h.method.weakest, Some(HashMethod::Md5), "{login_defs:?}");
+        assert!(h.method_violated(), "{login_defs:?}");
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("ENCRYPT_METHOD", "YESCRYPT".to_string())],
+            "{login_defs:?}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(projected, "ENCRYPT_METHOD YESCRYPT\n", "{login_defs:?}");
+        let again = hashing(&projected, stack(), capable());
+        assert!(!again.method_violated());
+        assert!(again.plan_writes(&config).is_empty());
+    }
+}
+
+/// Whether a note explains that the readers of `login.defs` disagree.
+fn says_readers_differ(reading: &MethodReading) -> bool {
+    reading.notes.iter().any(|note| {
+        note.contains("gives its readers different ENCRYPT_METHOD values (MD5, YESCRYPT)")
+    })
+}
+
+/// The finding shows one value, so the note has to say why a file whose last
+/// line is strong still falls short. A stack that names its own algorithm does
+/// not change that: RHEL 10's shadow is built with libeconf and gets MD5 here.
+#[test]
+fn a_weak_first_method_is_explained_and_replaced_whatever_the_stack_names() {
+    for (file, stack) in [
+        ("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD),
+        ("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+    ] {
+        let h = hashing(
+            "ENCRYPT_METHOD MD5\nENCRYPT_METHOD YESCRYPT\n",
+            lines(file, stack),
+            capable(),
+        );
+        assert!(says_readers_differ(&h.method), "{:?}", h.method.notes);
+        assert_eq!(h.method.weakest, Some(HashMethod::Md5), "{file}");
+        assert_eq!(
+            h.plan_writes(&PluginConfig::default()),
+            vec![("ENCRYPT_METHOD", "YESCRYPT".to_string())],
+            "{file}"
+        );
+    }
+}
+
+/// shadow compares the key with case, so a lowercase line reaches pam_unix
+/// alone, and only through a stack line that names no algorithm.
+#[test]
+fn a_weak_lowercase_method_counts_only_where_pam_unix_reads_it() {
+    const LOGIN_DEFS: &str = "encrypt_method MD5\nENCRYPT_METHOD YESCRYPT\n";
+    let preset = lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD);
+    let reading = read_method(LOGIN_DEFS, &preset, &capable());
+    assert!(says_readers_differ(&reading), "{:?}", reading.notes);
+
+    let named = lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH);
+    let h = hashing(LOGIN_DEFS, named, capable());
+    assert!(!says_readers_differ(&h.method), "{:?}", h.method.notes);
+    assert!(!h.method_violated());
+    assert!(h.plan_writes(&PluginConfig::default()).is_empty());
+}
+
+/// login.defs takes `NAME VALUE` only. shadow does not see a definition in
+/// `NAME=VALUE`, and libeconf adds it to the line above. `NAME = VALUE` holds
+/// the unusable `= VALUE`. So neither hides the weak line above it nor passes
+/// on its own.
+#[test]
+fn a_method_written_with_an_equals_sign_is_not_a_pass() {
+    let stack = || lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH);
+    for (login_defs, weakest, display) in [
+        (
+            "ENCRYPT_METHOD MD5\nENCRYPT_METHOD=YESCRYPT\n",
+            None,
+            "MD5 joined with the line below",
+        ),
+        (
+            "ENCRYPT_METHOD MD5\nENCRYPT_METHOD = YESCRYPT\n",
+            None,
+            "= YESCRYPT",
+        ),
+        ("ENCRYPT_METHOD = YESCRYPT\n", None, "= YESCRYPT"),
+        ("ENCRYPT_METHOD=YESCRYPT\n", None, "not set"),
+    ] {
+        let h = hashing(login_defs, stack(), capable());
+        assert_eq!(h.method.weakest, weakest, "{login_defs:?}");
+        assert_eq!(h.method.display, display, "{login_defs:?}");
+        assert!(h.method_violated(), "{login_defs:?}");
+        let projected = h.projected(&h.plan_writes(&PluginConfig::default()));
+        assert_eq!(projected, "ENCRYPT_METHOD YESCRYPT\n", "{login_defs:?}");
+    }
+}
+
+/// A minimum shadow cannot read is raised even where the maximum is high
+/// enough to stand in for it, or the finding would stay after every apply.
+#[test]
+fn a_sha_minimum_written_with_an_equals_sign_is_replaced() {
+    let h = hashing(
+        "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS = 100000\nSHA_CRYPT_MAX_ROUNDS 200000\n",
+        lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+        rhel9(),
+    );
+    let config = PluginConfig::default();
+    let (_, _, reading) = h
+        .cost_on(&config, &h.login_defs)
+        .expect("a SHA cost applies");
+    assert_eq!(reading.lowest, None);
+    assert_eq!(
+        h.plan_writes(&config),
+        vec![("SHA_CRYPT_MIN_ROUNDS", "200000".to_string())]
+    );
+}
+
+#[test]
+fn sha_rounds_defined_twice_are_judged_by_the_weaker_reader_and_collapsed() {
+    let config = PluginConfig::default();
+    for (first, last) in [("100000", "5000"), ("5000", "100000")] {
+        let login_defs = format!(
+            "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MAX_ROUNDS {first}\nSHA_CRYPT_MAX_ROUNDS {last}\n"
+        );
+        let h = hashing(
+            &login_defs,
+            lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+            rhel9(),
+        );
+        let (_, _, reading) = h
+            .cost_on(&config, &h.login_defs)
+            .expect("a SHA cost applies");
+        assert_eq!(reading.lowest, Some(5000), "{login_defs:?}");
+        let projected = h.projected(&h.plan_writes(&config));
+        assert_eq!(
+            projected.matches("SHA_CRYPT_MAX_ROUNDS").count(),
+            1,
+            "{projected}"
+        );
+        assert!(
+            projected.contains("SHA_CRYPT_MAX_ROUNDS 100000"),
+            "{projected}"
+        );
+    }
+}
+
+/// One definition is left, so it must not take from a reader what it had: The
+/// higher of the two lines survives, whichever order they come in.
+#[test]
+fn a_cost_defined_twice_keeps_the_higher_value() {
+    let config = PluginConfig::default();
+    for (first, last) in [("8", "3"), ("3", "8")] {
+        let h = hashing(
+            &format!(
+                "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR {first}\nYESCRYPT_COST_FACTOR {last}\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+            capable(),
+        );
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("YESCRYPT_COST_FACTOR", "8".to_string())],
+            "{first} then {last}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(
+            projected, "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 8\n",
+            "{first} then {last}"
+        );
+        let again = hashing(
+            &projected,
+            lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+            capable(),
+        );
+        assert!(again.plan_writes(&config).is_empty());
+    }
+}
+
+/// Keeping the higher line would write a cost the host cannot carry, and
+/// keeping the lower would lower one, so neither is written and the run says so.
+#[test]
+fn a_higher_duplicate_the_memory_cannot_carry_is_left_and_reported() {
+    let config = PluginConfig::default();
+    for (first, last) in [("8", "3"), ("3", "8")] {
+        let h = Hashing::new(
+            &config,
+            format!(
+                "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR {first}\nYESCRYPT_COST_FACTOR {last}\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+            capable(),
+            ONE_GIB,
+        );
+        assert!(h.plan_writes(&config).is_empty(), "{first} then {last}");
+        let refusals = h.cost_refusals(&config);
+        assert_eq!(refusals.len(), 1, "{refusals:?}");
+        let (cost, message) = &refusals[0];
+        assert_eq!(*cost, 8);
+        assert!(message.contains("not give every reader"), "{message}");
+        assert!(message.contains("YESCRYPT_COST_FACTOR 6"), "{message}");
+        // The refusal already says what to do. A `rounds=` step beside it would
+        // blame a Linux-PAM release the probe has ruled out.
+        let steps = h.manual_steps(&config, &h.login_defs);
+        assert!(steps.is_empty(), "{first} then {last}: {steps:?}");
+    }
+}
+
+/// The refusal does not hide a stack line that falls short for its own reason.
+#[test]
+fn a_low_rounds_argument_is_still_a_manual_step_beside_a_refused_duplicate() {
+    const TWO_LINES: &str = "password sufficient pam_unix.so yescrypt shadow\n\
+                             password sufficient pam_unix.so yescrypt rounds=3 shadow\n";
+    let config = PluginConfig::default();
+    let h = Hashing::new(
+        &config,
+        "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 3\nYESCRYPT_COST_FACTOR 8\n".to_string(),
+        lines("/etc/pam.d/system-auth", TWO_LINES),
+        capable(),
+        ONE_GIB,
+    );
+    assert_eq!(h.cost_refusals(&config).len(), 1);
+    let steps = h.manual_steps(&config, &h.login_defs);
+    assert_eq!(steps.len(), 1, "{steps:?}");
+    assert!(steps[0].1.contains("sets rounds=3"), "{steps:?}");
+}
+
+/// With no minimum set, shadow's maximum stands in for it, so both keys take
+/// the higher line, which a reader may already have had.
+#[test]
+fn a_sha_maximum_defined_twice_keeps_the_higher_value() {
+    for (first, last) in [("200000", "5000"), ("5000", "200000")] {
+        let h = hashing(
+            &format!(
+                "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MAX_ROUNDS {first}\nSHA_CRYPT_MAX_ROUNDS {last}\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+            rhel9(),
+        );
+        assert_eq!(
+            h.plan_writes(&PluginConfig::default()),
+            vec![
+                ("SHA_CRYPT_MIN_ROUNDS", "200000".to_string()),
+                ("SHA_CRYPT_MAX_ROUNDS", "200000".to_string()),
+            ],
+            "{first} then {last}"
+        );
+    }
+}
+
+/// Only shadow reads the minimum, and which line it obeys depends on its
+/// build, so the pair is short in either order and the higher one is kept.
+#[test]
+fn a_sha_minimum_defined_twice_keeps_the_higher_value() {
+    for (first, last) in [("200000", "5000"), ("5000", "200000")] {
+        let h = hashing(
+            &format!(
+                "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS {first}\n\
+                 SHA_CRYPT_MIN_ROUNDS {last}\nSHA_CRYPT_MAX_ROUNDS 5000\n"
+            ),
+            lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+            rhel9(),
+        );
+        assert_eq!(
+            h.plan_writes(&PluginConfig::default()),
+            vec![
+                ("SHA_CRYPT_MIN_ROUNDS", "200000".to_string()),
+                ("SHA_CRYPT_MAX_ROUNDS", "100000".to_string()),
+            ],
+            "{first} then {last}"
+        );
+    }
+}
+
+/// pam_unix has no DES token, so its path is on the built-in default while
+/// shadow reads SHA512. The value shown is the one that failed, and an
+/// exception for the other line does not cover it.
+#[test]
+fn an_exception_for_the_last_method_does_not_excuse_an_unusable_first_one() {
+    let mut config = PluginConfig::default();
+    config
+        .exceptions
+        .insert("ENCRYPT_METHOD".to_string(), exception("SHA512"));
+    let h = Hashing::new(
+        &config,
+        "ENCRYPT_METHOD DES\nENCRYPT_METHOD SHA512\n".to_string(),
+        lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD),
+        capable(),
+        ROOMY,
+    );
+    assert_eq!(h.method.weakest, None);
+    assert_eq!(h.method.display, "DES");
+    assert!(!h.method_excepted);
+    assert_eq!(h.method_write, Some(HashMethod::Yescrypt));
+
+    // The other way round it is shadow that fails, on the last line.
+    let reading = read_method(
+        "ENCRYPT_METHOD SHA512\nENCRYPT_METHOD bogus\n",
+        &lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD),
+        &capable(),
+    );
+    assert_eq!(reading.weakest, None);
+    assert_eq!(reading.display, "bogus");
+}
+
+/// shadow passes over both first lines and reads YESCRYPT, while pam_unix obeys
+/// them: One names MD5 and the other leaves it on its built-in default.
+#[test]
+fn a_first_method_line_only_pam_unix_obeys_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/common-password", OPENSUSE_COMMON_PASSWORD);
+    for (above, weakest, display) in [
+        ("encrypt_method MD5", Some(HashMethod::Md5), "MD5"),
+        ("ENCRYPT_METHOD", None, "not set"),
+    ] {
+        let h = hashing(
+            &format!("{above}\nENCRYPT_METHOD YESCRYPT\n"),
+            stack(),
+            capable(),
+        );
+        assert_eq!(h.method.weakest, weakest, "{above}");
+        assert_eq!(h.method.display, display, "{above}");
+        assert!(h.method_violated(), "{above}");
+        let projected = h.projected(&h.plan_writes(&config));
+        assert_eq!(projected, "ENCRYPT_METHOD YESCRYPT\n", "{above}");
+        let again = hashing(&projected, stack(), capable());
+        assert!(!again.method_violated(), "{above}");
+        assert!(again.plan_writes(&config).is_empty(), "{above}");
+    }
+}
+
+/// Only pam_unix would take the lowercase line, and on these hosts it never
+/// reads the factor. The 8 was never in force, so it is neither a cost to keep
+/// nor one to refuse.
+#[test]
+fn a_higher_lowercase_factor_pam_unix_never_reads_does_not_count() {
+    const WITH_ROUNDS: &str = "password sufficient pam_unix.so yescrypt rounds=5 shadow\n";
+    let config = PluginConfig::default();
+    for (stack, probe) in [
+        (UBUNTU_2404_COMMON_PASSWORD, ubuntu_2404()),
+        (WITH_ROUNDS, capable()),
+    ] {
+        let h = Hashing::new(
+            &config,
+            "ENCRYPT_METHOD YESCRYPT\nyescrypt_cost_factor 8\nYESCRYPT_COST_FACTOR 3\n".to_string(),
+            lines("/etc/pam.d/common-password", stack),
+            probe,
+            ONE_GIB,
+        );
+        assert_eq!(
+            h.plan_writes(&config),
+            vec![("YESCRYPT_COST_FACTOR", "5".to_string())],
+            "{stack}"
+        );
+        assert!(h.cost_refusals(&config).is_empty(), "{stack}");
+    }
+}
+
+/// `pam_unix` reads both lines as 100000 rounds where Linux-PAM is built without
+/// libeconf. With it neither defines the key, and pam_unix uses 5000 rounds
+/// while shadow takes the good minimum.
+#[test]
+fn a_sha_maximum_libeconf_does_not_see_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH);
+    for line in ["sha_crypt_max_rounds 100000", "SHA_CRYPT_MAX_ROUNDS=100000"] {
+        let h = hashing(
+            &format!("{line}\nENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 100000\n"),
+            stack(),
+            rhel9(),
+        );
+        let (_, _, reading) = h
+            .cost_on(&config, &h.login_defs)
+            .expect("a SHA cost applies");
+        assert_eq!(reading.lowest, Some(5000), "{line}");
+        let writes = h.plan_writes(&config);
+        assert_eq!(
+            writes,
+            vec![("SHA_CRYPT_MAX_ROUNDS", "100000".to_string())],
+            "{line}"
+        );
+        let projected = h.projected(&writes);
+        assert_eq!(
+            projected,
+            "SHA_CRYPT_MAX_ROUNDS 100000\nENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 100000\n",
+            "{line}"
+        );
+        let again = hashing(&projected, stack(), rhel9());
+        assert!(again.plan_writes(&config).is_empty(), "{line}");
+    }
+}
+
+/// Only a `pam_unix` without libeconf reads the lowercase line. Its 8 does not
+/// make the file right for the readers that get the default of 5, so the line is
+/// respelled for all of them.
+#[test]
+fn a_lowercase_cost_factor_is_respelled_for_the_readers_that_miss_it() {
+    let config = config_with(&[("YESCRYPT_COST_FACTOR", "8")]);
+    let h = Hashing::new(
+        &config,
+        "ENCRYPT_METHOD YESCRYPT\nyescrypt_cost_factor 8\n".to_string(),
+        lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH),
+        capable(),
+        ROOMY,
+    );
+    let writes = h.plan_writes(&config);
+    assert_eq!(writes, vec![("YESCRYPT_COST_FACTOR", "8".to_string())]);
+    assert_eq!(
+        h.projected(&writes),
+        "ENCRYPT_METHOD YESCRYPT\nYESCRYPT_COST_FACTOR 8\n"
+    );
+}
+
+/// shadow reads a leading zero as octal, so this minimum is 32768.
+#[test]
+fn a_sha_minimum_with_a_leading_zero_is_judged_as_shadow_counts_it() {
+    let config = PluginConfig::default();
+    let h = hashing(
+        "ENCRYPT_METHOD SHA512\nSHA_CRYPT_MIN_ROUNDS 0100000\nSHA_CRYPT_MAX_ROUNDS 100000\n",
+        lines("/etc/pam.d/system-auth", RHEL9_SYSTEM_AUTH),
+        rhel9(),
+    );
+    let (_, _, reading) = h
+        .cost_on(&config, &h.login_defs)
+        .expect("a SHA cost applies");
+    assert_eq!(reading.lowest, Some(32768));
+    assert_eq!(
+        h.plan_writes(&config),
+        vec![("SHA_CRYPT_MIN_ROUNDS", "100000".to_string())]
+    );
+}
+
+/// Both files are fine for shadow's own reader. libeconf adds the second line of
+/// one to the method, and stops at the name without a value in the other.
+#[test]
+fn a_method_only_libeconf_misreads_is_judged_and_replaced() {
+    let config = PluginConfig::default();
+    let stack = || lines("/etc/pam.d/system-auth", RHEL10_SYSTEM_AUTH);
+    for (login_defs, display, expected) in [
+        (
+            "ENCRYPT_METHOD YESCRYPT\nMAIL_DIR=/var/mail\n",
+            "YESCRYPT joined with the line below",
+            "ENCRYPT_METHOD YESCRYPT\n# The line below is not part of ENCRYPT_METHOD\n\
+             MAIL_DIR=/var/mail\n",
+        ),
+        (
+            "ENCRYPT_METHOD\nENCRYPT_METHOD YESCRYPT\n",
+            "not set",
+            "ENCRYPT_METHOD YESCRYPT\n",
+        ),
+    ] {
+        let h = hashing(login_defs, stack(), capable());
+        assert_eq!(h.method.weakest, None, "{login_defs:?}");
+        assert_eq!(h.method.display, display, "{login_defs:?}");
+        let projected = h.projected(&h.plan_writes(&config));
+        assert_eq!(projected, expected, "{login_defs:?}");
+        let again = hashing(&projected, stack(), capable());
+        assert!(!again.method_violated(), "{login_defs:?}");
+        assert!(again.plan_writes(&config).is_empty(), "{login_defs:?}");
+    }
+}

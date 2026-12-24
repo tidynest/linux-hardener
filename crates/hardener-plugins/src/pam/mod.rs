@@ -21,7 +21,10 @@ mod validate;
 
 use crate::strictness::Strictness;
 use async_trait::async_trait;
-use hardener_common::file_utils::{ConfigFormat, parse_config_value};
+use hardener_common::file_utils::{
+    ConfigFormat, login_defs_definitions, login_defs_number, parse_last_config_value,
+    parse_pam_search_key,
+};
 use hardener_common::{
     error::{HardeningError, Result},
     types::{ComplianceFramework, ComplianceMapping, FindingCategory, PluginId, Severity},
@@ -970,6 +973,19 @@ struct PamDirective {
     pam_compare: Strictness,
 }
 
+impl PamDirective {
+    /// `value` in the decimal spelling [`Strictness`] places, or `None` where
+    /// the reader of this directive's file rejects it. Only shadow counts
+    /// another way, so every other file's value is returned as it is.
+    fn comparable(&self, value: &str) -> Option<String> {
+        if self.pam_config_file == PamConfigFile::LoginDefs {
+            login_defs_number(value).map(|number| number.to_string())
+        } else {
+            Some(value.to_string())
+        }
+    }
+}
+
 /// Represents which PAM configuration file contains the directive.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum PamConfigFile {
@@ -1112,7 +1128,10 @@ const PAM_DIRECTIVES: &[PamDirective] = &[
 /// pam.d args or /etc/security/*.conf) is resolved by callers via
 /// `read_effective_threshold` before this check.
 fn pam_violates(directive: &PamDirective, target: &str, current: Option<&str>) -> bool {
-    directive.pam_compare.violated_by(target, current)
+    let current = current.and_then(|value| directive.comparable(value));
+    directive
+        .pam_compare
+        .violated_by(target, current.as_deref())
 }
 
 /// The override-clamped target for `directive`: the operator's directive
@@ -1182,7 +1201,7 @@ async fn dictcheck_locks_out_password_changes(
         ConfRead::Absent => "",
         ConfRead::Unreadable { .. } => return false,
     };
-    let disabled = parse_config_value(content, "dictcheck", ConfigFormat::Auto, true)
+    let disabled = parse_last_config_value(content, "dictcheck", ConfigFormat::Auto, false)
         .is_some_and(|value| value.trim() == "0");
     if disabled {
         return false;
@@ -1770,10 +1789,15 @@ async fn read_effective_threshold(
         // A missing file has no directives, same as today: empty content.
         ConfRead::Absent => ThresholdRead::NotSet,
         ConfRead::Content(content, _) => {
-            match parse_config_value(content, arg, ConfigFormat::KeyValue, true) {
-                Some(v) => ThresholdRead::Value(v),
-                None => ThresholdRead::NotSet,
-            }
+            // pam_pwhistory stops at the first line naming the key, where
+            // pam_faillock lets a later one overwrite it. With no value on that
+            // line it falls back to its default, as if the key were not set.
+            let value = if conf == PWHISTORY_CONF {
+                parse_pam_search_key(content, arg).filter(|v| !v.is_empty())
+            } else {
+                parse_last_config_value(content, arg, ConfigFormat::KeyValue, true)
+            };
+            value.map_or(ThresholdRead::NotSet, ThresholdRead::Value)
         }
     }
 }
@@ -1849,11 +1873,12 @@ async fn observed_pam_value(
 ) -> PamObserved {
     match &directive.pam_config_file {
         PamConfigFile::PwQuality => match pwquality {
-            ConfRead::Content(content, _) => match parse_config_value(
+            // libpwquality ignores the case of a name.
+            ConfRead::Content(content, _) => match parse_last_config_value(
                 content,
                 directive.pam_directive_name,
                 ConfigFormat::Auto,
-                true,
+                false,
             ) {
                 Some(v) => PamObserved::Value(v),
                 None => PamObserved::NotSet,
@@ -1868,15 +1893,20 @@ async fn observed_pam_value(
             },
         },
         PamConfigFile::LoginDefs => match login_defs {
-            ConfRead::Content(content, _) => match parse_config_value(
-                content,
-                directive.pam_directive_name,
-                ConfigFormat::Auto,
-                true,
-            ) {
-                Some(v) => PamObserved::Value(v),
-                None => PamObserved::NotSet,
-            },
+            // The weaker definition, because which one shadow obeys depends on
+            // its build. A name with no value sets nothing.
+            ConfRead::Content(content, _) => {
+                login_defs_definitions(content, directive.pam_directive_name)
+                    .into_iter()
+                    .flatten()
+                    .min_by_key(|value| {
+                        directive
+                            .comparable(value)
+                            .and_then(|number| directive.pam_compare.score(&number))
+                    })
+                    .filter(|value| !value.is_empty())
+                    .map_or(PamObserved::NotSet, PamObserved::Value)
+            }
             ConfRead::Absent => PamObserved::NotSet,
             ConfRead::Unreadable {
                 permission_denied, ..
@@ -1905,6 +1935,20 @@ async fn observed_pam_value(
             }
         }
     }
+}
+
+/// The value apply writes for a `login.defs` directive: `target`, or the
+/// strictest definition the file holds where that is stricter. The write leaves
+/// one definition, and must not loosen the one the host obeyed.
+fn login_defs_target(content: &str, directive: &PamDirective, target: &str) -> String {
+    login_defs_definitions(content, directive.pam_directive_name)
+        .into_iter()
+        .flatten()
+        .fold(target.to_string(), |strictest, value| {
+            directive
+                .pam_compare
+                .clamp_target(&strictest, directive.comparable(&value).as_deref())
+        })
 }
 
 /// Backs up `path` and writes `content` to it, recording the backup outcome

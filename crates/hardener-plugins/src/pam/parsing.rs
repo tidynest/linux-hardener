@@ -9,7 +9,7 @@
 //! live here.
 
 use hardener_common::file_utils::{
-    ConfigFormat, Duplicates, parse_config_value, set_config_directive,
+    ConfigFormat, Duplicates, set_config_directive, set_login_defs_directive,
 };
 use hardener_core::{Change, ChangeType};
 
@@ -53,6 +53,12 @@ pub fn inline_arg_in_content<'a>(content: &'a str, module: &str, arg: &str) -> O
 /// syntax the file accepts, which is the caller's to know: writing a
 /// directive in a syntax its file does not parse leaves the insecure value in
 /// force.
+///
+/// The syntax also decides how a name is matched. libpwquality ignores its
+/// case, so a `MINLEN` line is a definition to replace, while shadow does not,
+/// so a lowercase `login.defs` ageing key is not one and stays. `login.defs` is
+/// the one file here with the space separated syntax, so it also gets the
+/// writer that keeps the line below out of the value.
 pub fn apply_exact_directive(
     content: &mut String,
     changed: &mut bool,
@@ -62,8 +68,11 @@ pub fn apply_exact_directive(
     format: ConfigFormat,
     file_label: &str,
 ) {
-    let current = parse_config_value(content, name, ConfigFormat::Auto, true);
-    let updated = set_config_directive(content, name, target, format, true, Duplicates::Remove);
+    let updated = if format == ConfigFormat::SpaceSeparated {
+        set_login_defs_directive(content, name, target, true)
+    } else {
+        set_config_directive(content, name, target, format, false, Duplicates::Remove)
+    };
     // A correct value alone is not enough to leave the file alone: these files
     // take one definition per key, and an earlier release appended a second
     // one in a syntax they do not parse. Skipping on the value would leave that
@@ -79,10 +88,13 @@ pub fn apply_exact_directive(
     // terminates its output now and that hazard is closed. The filter stays
     // because the comparison it serves is about directive lines rather than
     // layout, and a run that only moved a blank line still has nothing to say.
+    //
+    // Equal lines also mean the value is the target: The writer always leaves
+    // the target in place, so a file it does not alter already held it.
     fn lines_with_text(text: &str) -> Vec<&str> {
         text.lines().filter(|l| !l.trim().is_empty()).collect()
     }
-    if current.as_deref() == Some(target) && lines_with_text(&updated) == lines_with_text(content) {
+    if lines_with_text(&updated) == lines_with_text(content) {
         changes.push(Change {
             change_type: ChangeType::Skipped,
             change_description: format!("{} already set to {} in {}", name, target, file_label),

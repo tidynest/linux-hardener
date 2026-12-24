@@ -4205,6 +4205,15 @@ async fn a_host_with_no_cracklib_dictionary_is_warned_before_it_locks_itself_out
         .is_none(),
         "dictcheck = 0 disables the check, so there is nothing to warn about"
     );
+    assert!(
+        lockout_issue(secure_pam_executor().with_file(
+            "/etc/security/pwquality.conf",
+            "minlen = 14\nDictCheck = 0\n"
+        ))
+        .await
+        .is_none(),
+        "libpwquality ignores the case of a name, so this disables it too"
+    );
 
     // And a host whose stack does not load the module reads no dictionary at
     // all, so it cannot be refused by one that is missing. This is the case
@@ -5352,4 +5361,422 @@ async fn every_pam_finding_holds_for_both_states() {
         );
     }
     assert_eq!(plugin.metadata().plugin_reads, StateSource::Both);
+}
+
+/// The secure fixture's pwquality.conf with `line` appended.
+fn pwquality_with(line: &str) -> String {
+    format!(
+        "minlen = 14\ndcredit = -1\nucredit = -1\nlcredit = -1\nocredit = -1\n\
+         maxrepeat = 3\n{line}\n"
+    )
+}
+
+/// libpwquality, pam_faillock and most shadow builds keep the last definition
+/// of a key, so a compliant line with a weaker one below it is a weak host.
+/// Reading the first line reported each of these as a pass. libpwquality also
+/// ignores the case of a name, so `MINLEN` is a definition of `minlen`.
+#[tokio::test]
+async fn scan_reports_a_weak_definition_below_a_compliant_one() {
+    let max_days = login_defs_with_max_days("PASS_MAX_DAYS 90\nPASS_MAX_DAYS 99999\n");
+    for (path, content, id, current) in [
+        ("/etc/login.defs", max_days, "pam-PASS_MAX_DAYS", "99999"),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("minlen = 6"),
+            "pam-minlen",
+            "6",
+        ),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("minlen 6"),
+            "pam-minlen",
+            "6",
+        ),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("MINLEN = 6"),
+            "pam-minlen",
+            "6",
+        ),
+        (
+            "/etc/security/faillock.conf",
+            "deny = 3\ndeny = 10\n".to_string(),
+            "pam-deny",
+            "10",
+        ),
+    ] {
+        let executor = secure_pam_executor().with_file(path, content.as_str());
+        let ctx = Context::with_executor(Arc::new(executor));
+
+        let result = PamHardeningPlugin::new()
+            .scan(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert_eq!(finding_ids(&result.scan_findings), [id], "{content}");
+        assert_eq!(
+            result.scan_findings[0].finding_current_value, current,
+            "{content}"
+        );
+    }
+}
+
+/// The other order: The value in force is the strong one, so there is nothing
+/// to report. login.defs is not here, because a shadow built with libeconf
+/// obeys the weak first line.
+#[tokio::test]
+async fn scan_passes_a_strong_definition_below_a_weak_one() {
+    let executor = secure_pam_executor()
+        .with_file(
+            "/etc/security/pwquality.conf",
+            format!("minlen = 6\n{}", pwquality_with("")).as_str(),
+        )
+        .with_file("/etc/security/faillock.conf", "deny = 10\ndeny = 3\n");
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let result = PamHardeningPlugin::new()
+        .scan(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert!(
+        result.scan_findings.is_empty(),
+        "{:?}",
+        finding_ids(&result.scan_findings)
+    );
+}
+
+/// login.defs takes `NAME VALUE` and compares the name with case, and which of
+/// two definitions counts depends on how shadow was built. A build with
+/// libeconf also adds a line without a space to the entry above it, and every
+/// build reads a leading zero as octal. Each file here leaves some shadow
+/// without the 90-day limit, so none of them may pass, and the dry run must
+/// preview the write that repairs it.
+#[tokio::test]
+async fn scan_and_validate_judge_login_defs_the_way_shadow_reads_it() {
+    for (lines, current, preview) in [
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS = 90\n",
+            "= 90",
+            "PASS_MAX_DAYS will change: = 90 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS=90\n",
+            "99999 joined with the line below",
+            "PASS_MAX_DAYS will change: 99999 joined with the line below -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 90\nPASS_MAX_DAYS=60\n",
+            "90 joined with the line below",
+            "PASS_MAX_DAYS will change: 90 joined with the line below -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 90\nUMASK=022\n",
+            "90 joined with the line below",
+            "PASS_MAX_DAYS will change: 90 joined with the line below -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 090\n",
+            "090",
+            "PASS_MAX_DAYS will change: 090 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 0x5B\n",
+            "0x5B",
+            "PASS_MAX_DAYS will change: 0x5B -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS\nPASS_MAX_DAYS 30\n",
+            "not set",
+            "Set PASS_MAX_DAYS = 30 (currently not set)",
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 90\n",
+            "99999",
+            "PASS_MAX_DAYS will change: 99999 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 30\n",
+            "99999",
+            "PASS_MAX_DAYS will change: 99999 -> 30",
+        ),
+        (
+            "PASS_MAX_DAYS = 90\n",
+            "= 90",
+            "PASS_MAX_DAYS will change: = 90 -> 90",
+        ),
+        (
+            "PASS_MAX_DAYS=90\n",
+            "not set",
+            "Set PASS_MAX_DAYS = 90 (currently not set)",
+        ),
+        (
+            "pass_max_days 90\n",
+            "not set",
+            "Set PASS_MAX_DAYS = 90 (currently not set)",
+        ),
+    ] {
+        let executor = secure_pam_executor()
+            .with_file("/etc/login.defs", login_defs_with_max_days(lines).as_str());
+        let ctx = Context::with_executor(Arc::new(executor));
+        let plugin = PamHardeningPlugin::new();
+
+        let result = plugin.scan(&ctx, &PluginConfig::default()).await.unwrap();
+        assert_eq!(
+            finding_ids(&result.scan_findings),
+            ["pam-PASS_MAX_DAYS"],
+            "{lines}"
+        );
+        assert_eq!(
+            result.scan_findings[0].finding_current_value, current,
+            "{lines}"
+        );
+
+        let report = plugin
+            .validate(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            report.validation_report_estimated_changes,
+            [preview],
+            "{lines}"
+        );
+    }
+}
+
+/// One definition is left, so it takes the stricter of the two: The shadow that
+/// obeyed the 30 must not be given 90. A lowercase name is not a definition, so
+/// that line is not this tool's to touch. Octal 036 is 30 days to shadow, so a
+/// write of 36 or 90 would loosen it. The scan afterwards has nothing left.
+#[tokio::test]
+async fn apply_keeps_the_stricter_login_defs_line_and_ignores_another_case() {
+    const LOGIN_DEFS: &str = "/etc/login.defs";
+    for (lines, expected) in [
+        (
+            "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 30\n",
+            "PASS_MAX_DAYS 30\n",
+        ),
+        (
+            "PASS_MAX_DAYS 30\nPASS_MAX_DAYS 99999\n",
+            "PASS_MAX_DAYS 30\n",
+        ),
+        (
+            "pass_max_days 5\nPASS_MAX_DAYS 99999\n",
+            "pass_max_days 5\nPASS_MAX_DAYS 90\n",
+        ),
+        ("PASS_MAX_DAYS 090\n", "PASS_MAX_DAYS 90\n"),
+        (
+            "PASS_MAX_DAYS 036\nPASS_MAX_DAYS 99999\n",
+            "PASS_MAX_DAYS 30\n",
+        ),
+        (
+            "PASS_MAX_DAYS 90\nUMASK=022\n",
+            "PASS_MAX_DAYS 90\n# The line below is not part of PASS_MAX_DAYS\nUMASK=022\n",
+        ),
+    ] {
+        let executor =
+            secure_pam_executor().with_file(LOGIN_DEFS, login_defs_with_max_days(lines).as_str());
+        let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
+        let mut ctx = Context::with_executor(executor.clone());
+
+        let result = PamHardeningPlugin::new()
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert!(result.apply_success, "{:?}", result.apply_changes);
+        assert_eq!(
+            executor.files()[Path::new(LOGIN_DEFS)],
+            login_defs_with_max_days(expected),
+            "{lines}"
+        );
+
+        let after = PamHardeningPlugin::new()
+            .scan(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert!(
+            after.scan_findings.is_empty(),
+            "{lines}: {:?}",
+            finding_ids(&after.scan_findings)
+        );
+    }
+}
+
+/// pam_pwhistory stops at the first line naming the key, unlike the others, so
+/// a strong line below a weak one changes nothing on the host.
+#[tokio::test]
+async fn scan_judges_pwhistory_by_its_first_definition() {
+    for (content, expected) in [
+        ("remember = 2\nremember = 10\n", vec!["pam-remember"]),
+        ("remember = 10\nremember = 2\n", vec![]),
+        ("Remember = 2\nremember = 10\n", vec!["pam-remember"]),
+        ("remember\nremember = 10\n", vec!["pam-remember"]),
+    ] {
+        let executor = secure_pam_executor().with_file("/etc/security/pwhistory.conf", content);
+        let ctx = Context::with_executor(Arc::new(executor));
+
+        let result = PamHardeningPlugin::new()
+            .scan(&ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert_eq!(finding_ids(&result.scan_findings), expected, "{content}");
+    }
+}
+
+/// pam_pwhistory ignores the case of a key and stops at a line with no value,
+/// so apply must not leave either kind above the line it writes.
+#[tokio::test]
+async fn apply_leaves_one_pwhistory_line_whatever_case_or_value_it_had() {
+    const CONF: &str = "/etc/security/pwhistory.conf";
+    for content in ["Remember = 2\nremember = 10\n", "remember\nremember = 10\n"] {
+        let executor = with_backup_cp(secure_pam_executor().with_file(CONF, content), CONF);
+        let executor = Arc::new(executor);
+        let mut ctx = Context::with_executor(executor.clone());
+        let plugin = PamHardeningPlugin::new();
+
+        let first = plugin
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert!(first.apply_success, "{:?}", first.apply_changes);
+        assert_eq!(executor.files()[Path::new(CONF)], "remember = 5\n");
+
+        let second = plugin
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+        assert_eq!(second.applied_change_count(), 0, "{content}");
+    }
+}
+
+/// `pam_unix` obeys a hashing key in another case or with no value where shadow
+/// passes over it, so apply must rewrite the file although shadow's line is
+/// already right. The name alone would also join the entry above it in a
+/// libeconf build, so apply puts a comment between the two.
+#[tokio::test]
+async fn apply_replaces_a_hashing_line_only_pam_unix_obeys() {
+    const LOGIN_DEFS: &str = "/etc/login.defs";
+    for (above, comment) in [
+        ("encrypt_method MD5", ""),
+        (
+            "ENCRYPT_METHOD",
+            "# The line below is not part of PASS_WARN_AGE\n",
+        ),
+    ] {
+        let content = SECURE_LOGIN_DEFS.replace(
+            "ENCRYPT_METHOD SHA512",
+            &format!("{above}\nENCRYPT_METHOD SHA512"),
+        );
+        let executor = secure_pam_executor()
+            .with_file(LOGIN_DEFS, &content)
+            .with_file(
+                "/etc/pam.d/common-password",
+                "password required pam_unix.so\n\
+                 password required pam_pwquality.so\n\
+                 password required pam_pwhistory.so\n",
+            );
+        let executor = Arc::new(with_backup_cp(executor, LOGIN_DEFS));
+        let mut ctx = Context::with_executor(executor.clone());
+
+        let result = PamHardeningPlugin::new()
+            .apply(&mut ctx, &PluginConfig::default())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            executor.files()[Path::new(LOGIN_DEFS)],
+            SECURE_LOGIN_DEFS.replace(
+                "ENCRYPT_METHOD SHA512",
+                &format!("{comment}ENCRYPT_METHOD SHA512")
+            ),
+            "{above}: {:?}",
+            result.apply_changes
+        );
+    }
+}
+
+/// Apply must see the weaker later line, leave exactly one definition of each
+/// key, and then have nothing left to do.
+#[tokio::test]
+async fn apply_collapses_a_weak_later_definition_and_then_settles() {
+    let files = [
+        (
+            "/etc/login.defs",
+            login_defs_with_max_days("PASS_MAX_DAYS 90\nPASS_MAX_DAYS 99999\n"),
+            "PASS_MAX_DAYS 90",
+        ),
+        (
+            "/etc/security/pwquality.conf",
+            pwquality_with("MINLEN = 6\nminlen = 6"),
+            "minlen = 14",
+        ),
+        (
+            "/etc/security/faillock.conf",
+            "deny = 3\ndeny = 10\n".to_string(),
+            "deny = 5",
+        ),
+    ];
+    let mut executor = secure_pam_executor();
+    for (path, content, _) in &files {
+        executor = with_backup_cp(executor.with_file(path, content.as_str()), path);
+    }
+    let executor = Arc::new(executor);
+    let mut ctx = Context::with_executor(executor.clone());
+    let plugin = PamHardeningPlugin::new();
+
+    let first = plugin
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+    assert!(first.apply_success, "{:?}", first.apply_changes);
+
+    let after_first = executor.files();
+    for (path, _, expected) in &files {
+        let written = &after_first[Path::new(path)];
+        let key = expected.split_whitespace().next().unwrap();
+        let live: Vec<&str> = written
+            .lines()
+            .filter(|line| {
+                line.split_whitespace()
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(key))
+            })
+            .collect();
+        assert_eq!(live, [*expected], "{path}:\n{written}");
+    }
+
+    let writes = executor.log().files_written.len();
+    let second = plugin
+        .apply(&mut ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+    assert!(second.apply_success, "{:?}", second.apply_changes);
+    assert_eq!(second.applied_change_count(), 0);
+    assert_eq!(
+        executor.log().files_written.len(),
+        writes,
+        "a second apply must write nothing"
+    );
+}
+
+/// The dry run reads the same line apply does.
+#[tokio::test]
+async fn validate_previews_the_change_a_weak_later_definition_needs() {
+    let executor = secure_pam_executor().with_file(
+        "/etc/security/pwquality.conf",
+        pwquality_with("minlen = 6").as_str(),
+    );
+    let ctx = Context::with_executor(Arc::new(executor));
+
+    let report = PamHardeningPlugin::new()
+        .validate(&ctx, &PluginConfig::default())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        report.validation_report_estimated_changes,
+        ["minlen will change: 6 -> 14"]
+    );
 }

@@ -10,9 +10,11 @@
 //!   built with it). shadow compares it case-sensitively.
 //! - `pam_unix` reads the same key as a **preset** and lets an algorithm named
 //!   on its own `password` line override it (Linux-PAM `support.c`, "preset
-//!   encryption method with value from /etc/login.defs"). It compares the key
-//!   case-insensitively, by prefix. `passwd`, and `chpasswd` on a PAM build,
-//!   hash through it.
+//!   encryption method with value from /etc/login.defs"). It compares the
+//!   method case-insensitively, by prefix, and takes the first line that defines
+//!   the key, where shadow takes the first or the last depending on its build.
+//!   Whether it also ignores the case of the key depends on the build of
+//!   Linux-PAM. `passwd`, and `chpasswd` on a PAM build, hash through it.
 //! - The cost travels separately: `rounds=` on the `pam_unix` line wins, then
 //!   `YESCRYPT_COST_FACTOR` or `SHA_CRYPT_MAX_ROUNDS` from `login.defs`. Linux-PAM
 //!   before 1.6.0 never reads `YESCRYPT_COST_FACTOR`, so on those hosts only
@@ -40,14 +42,13 @@
 //! cost, and is rewritten only when that password is next set, so the stored
 //! hashes are counted, by scheme only, and reported for the operator to act on.
 
-use super::parsing::apply_exact_directive;
 use super::{
     ConfRead, PamConfigFile, PamDirective, read_conf_classified, unchecked_pam_directive,
     unreadable_issue, unreadable_reason,
 };
 use crate::strictness::Strictness;
 use hardener_common::file_utils::{
-    ConfigFormat, Duplicates, parse_config_value, set_config_directive,
+    login_defs_definitions, login_defs_number, parse_pam_search_key, set_login_defs_directive,
 };
 use hardener_common::types::{FindingCategory, Severity};
 use hardener_common::vendor_config::{ConfigLayer, vendor_path_for};
@@ -57,6 +58,7 @@ use hardener_core::{
 };
 use hardener_types::ExceptionOutcome;
 use std::path::Path;
+use std::str::FromStr;
 use tracing::{info, warn};
 
 /// The algorithm key, and the exception key that excuses its finding.
@@ -671,8 +673,65 @@ fn cost_target(config: &PluginConfig, name: &str, cap: u64) -> u64 {
 // Readings: pure functions of login.defs, the stack and the probe
 // ---------------------------------------------------------------------------
 
-fn login_defs_value(login_defs: &str, key: &str) -> Option<String> {
-    parse_config_value(login_defs, key, ConfigFormat::SpaceSeparated, true)
+/// The values shadow may read for `key`: The first definition and the last,
+/// because which one it obeys depends on its build.
+fn shadow_values(login_defs: &str, key: &str) -> impl Iterator<Item = String> {
+    login_defs_definitions(login_defs, key)
+        .into_iter()
+        .flatten()
+}
+
+/// The `ENCRYPT_METHOD` that leaves shadow weakest, of the values it may read.
+fn weakest_shadow_value(login_defs: &str, probe: &HostProbe) -> Option<String> {
+    shadow_values(login_defs, ENCRYPT_METHOD).min_by_key(|value| shadow_method(value, probe))
+}
+
+/// The lowest number shadow may read for `key`: `None` where the file does not
+/// define it, `Some(None)` where one of the values is not a number.
+fn lowest_shadow_number(login_defs: &str, key: &str) -> Option<Option<i64>> {
+    shadow_values(login_defs, key)
+        .map(|value| login_defs_number(&value))
+        .min()
+}
+
+/// The two values `pam_unix` may read for `key`, because that depends on how
+/// Linux-PAM was built and the file cannot tell. Without libeconf it takes the
+/// first line naming the key in any case, and with it the first definition
+/// shadow would accept. A file that names a key twice can give shadow a third
+/// value, so each path is judged on its own.
+fn pam_login_defs_values(login_defs: &str, key: &str) -> [Option<String>; 2] {
+    let [libeconf, _] = login_defs_definitions(login_defs, key);
+    [parse_pam_search_key(login_defs, key), libeconf]
+}
+
+/// [`pam_login_defs_values`] as numbers, `None` for a value that is not one.
+/// `pam_unix` reads them with base 10, unlike shadow.
+fn pam_login_defs_numbers<N: FromStr>(login_defs: &str, key: &str) -> [Option<N>; 2] {
+    pam_login_defs_values(login_defs, key).map(|value| value?.parse().ok())
+}
+
+/// Every distinct value `login.defs` gives its readers for `key`: `pam`, the
+/// one `pam_unix` may read whatever the case of the key, where a caller has
+/// one, and then shadow's. The other value `pam_unix` may read is among those.
+fn reader_values(login_defs: &str, key: &str, pam: Option<String>) -> Vec<String> {
+    let mut values = Vec::new();
+    for value in pam.into_iter().chain(shadow_values(login_defs, key)) {
+        let shown = if value.is_empty() {
+            "no value".to_string()
+        } else {
+            value
+        };
+        if !values.contains(&shown) {
+            values.push(shown);
+        }
+    }
+    values
+}
+
+/// Whether any `pam_unix` line names no algorithm, and so takes the one
+/// `login.defs` gives it.
+fn stack_uses_login_defs_method(stack: &[PamUnixLine]) -> bool {
+    stack.iter().any(|line| line.method.is_none())
 }
 
 /// `ENCRYPT_METHOD` as shadow on this host takes it: the spelling must be
@@ -709,11 +768,20 @@ pub(super) fn read_method(
     stack: &[PamUnixLine],
     probe: &HostProbe,
 ) -> MethodReading {
-    let raw = login_defs_value(login_defs, ENCRYPT_METHOD);
-    let shadow_view = raw.as_deref().and_then(|v| shadow_method(v, probe));
-    let pam_view = pam_method(raw.as_deref().and_then(pam_login_defs_method), probe);
+    // A name with no value sets nothing.
+    let raw = weakest_shadow_value(login_defs, probe).filter(|value| !value.is_empty());
+    let raw = raw.as_deref();
+    let shadow_view = raw.and_then(|v| shadow_method(v, probe));
+    let (pam_view, pam_raw) = pam_login_defs_values(login_defs, ENCRYPT_METHOD)
+        .into_iter()
+        .map(|value| {
+            let named = value.as_deref().and_then(pam_login_defs_method);
+            (pam_method(named, probe), value)
+        })
+        .min_by_key(|(view, _)| *view)
+        .unwrap_or_default();
     let mut notes = Vec::new();
-    match (&raw, shadow_view) {
+    match (raw, shadow_view) {
         (None, _) => notes.push(
             "/etc/login.defs sets no ENCRYPT_METHOD, so shadow's tools use their built-in \
              default, which is DES (MD5 where MD5_CRYPT_ENAB is yes) before shadow 4.20.0 \
@@ -727,10 +795,21 @@ pub(super) fn read_method(
         )),
         (Some(value), None) => notes.push(format!(
             "/etc/login.defs sets ENCRYPT_METHOD to '{value}', which shadow does not accept \
-             (it compares case-sensitively), so its tools fall back to DES before shadow \
-             4.20.0 and to SHA512 from 4.20.0"
+             (it compares the whole value, with case), so its tools fall back to DES before \
+             shadow 4.20.0 and to SHA512 from 4.20.0"
         )),
         _ => {}
+    }
+    let pam_reads = parse_pam_search_key(login_defs, ENCRYPT_METHOD)
+        .filter(|_| stack_uses_login_defs_method(stack));
+    let values = reader_values(login_defs, ENCRYPT_METHOD, pam_reads);
+    if values.len() > 1 {
+        notes.push(format!(
+            "/etc/login.defs gives its readers different ENCRYPT_METHOD values ({}): pam_unix \
+             takes the first line, on some builds whatever its letter case, and shadow takes the \
+             first or the last depending on its build, so the weakest counts",
+            values.join(", ")
+        ));
     }
     let mut paths = vec![shadow_view];
     for line in stack {
@@ -785,9 +864,18 @@ pub(super) fn read_method(
     } else {
         paths.into_iter().flatten().min()
     };
-    let display = match (weakest, raw) {
+    // With no usable weakest, show what the failing reader saw: An exception is
+    // matched on this value, so naming the other reader's line would let it
+    // excuse a path nobody approved.
+    let seen = if shadow_view.is_some() && pam_view.is_none() && stack_uses_login_defs_method(stack)
+    {
+        pam_raw.as_deref().filter(|value| !value.is_empty())
+    } else {
+        raw
+    };
+    let display = match (weakest, seen) {
         (Some(method), _) => method.login_defs_name().to_string(),
-        (None, Some(value)) => value,
+        (None, Some(value)) => value.to_string(),
         (None, None) => "not set".to_string(),
     };
     MethodReading {
@@ -845,16 +933,16 @@ fn by_release(reads_cost_factor: Tri, new: u64, old: u64) -> u64 {
 /// `rounds=` wins on a `pam_unix` line. Without it, Linux-PAM 1.6.0 and later
 /// read `YESCRYPT_COST_FACTOR` and clamp it to 3..11; older releases use 5.
 /// The two releases also treat an out-of-range `rounds=` differently: 1.6.0
-/// clamps it, 1.5.x resets it to 5. shadow clamps the factor to 1..11.
+/// clamps it, 1.5.x resets it to 5. shadow clamps the factor to 1..11. Where
+/// the two builds of Linux-PAM read different factors, the lower one counts
+/// towards the lowest cost and the higher one towards the highest.
 pub(super) fn read_yescrypt_cost(
     login_defs: &str,
     stack: &[PamUnixLine],
     probe: &HostProbe,
     target: u64,
 ) -> CostReading {
-    let factor =
-        login_defs_value(login_defs, YESCRYPT_COST_FACTOR).map(|v| v.trim().parse::<i64>().ok());
-    let shadow_cost = match factor {
+    let shadow_cost = match lowest_shadow_number(login_defs, YESCRYPT_COST_FACTOR) {
         None => Some(YESCRYPT_COST_DEFAULT),
         Some(Some(n)) => Some(n.clamp(1, YESCRYPT_COST_MAX as i64) as u64),
         Some(None) => None,
@@ -868,11 +956,13 @@ pub(super) fn read_yescrypt_cost(
         }
     };
     // An invalid factor is logged and ignored by pam_unix 1.6.0 and later.
-    let from_factor = match factor {
-        Some(Some(n)) => clamp_new(n),
-        _ => YESCRYPT_COST_DEFAULT,
-    };
+    let [one, other] = pam_login_defs_numbers::<i64>(login_defs, YESCRYPT_COST_FACTOR)
+        .map(|factor| factor.map_or(YESCRYPT_COST_DEFAULT, clamp_new));
     let reads = probe.pam_reads_cost_factor;
+    let from_factor = (
+        release_range(reads, one.min(other), YESCRYPT_COST_DEFAULT).0,
+        release_range(reads, one.max(other), YESCRYPT_COST_DEFAULT).1,
+    );
     let mut paths = vec![shadow_cost];
     let mut highest = shadow_cost;
     let mut stack_shortfalls = Vec::new();
@@ -886,7 +976,7 @@ pub(super) fn read_yescrypt_cost(
                 .parse::<i64>()
                 .ok()
                 .map(|n| release_range(reads, clamp_new(n), reset_old(n))),
-            None => Some(release_range(reads, from_factor, YESCRYPT_COST_DEFAULT)),
+            None => Some(from_factor),
         };
         let cost = range.map(|(low, _)| low);
         if let Some((_, high)) = range {
@@ -932,17 +1022,16 @@ fn pam_sha_rounds(n: i64) -> u64 {
 /// shadow picks between `SHA_CRYPT_MIN_ROUNDS` and `SHA_CRYPT_MAX_ROUNDS`, each
 /// standing in for the other when only one is set, so the minimum is what it
 /// may use. pam_unix reads `SHA_CRYPT_MAX_ROUNDS` only, and Linux-PAM 1.5.x
-/// reads it only while `ENCRYPT_METHOD` itself names a SHA method.
+/// reads it only while `ENCRYPT_METHOD` itself names a SHA method. Both keys
+/// are read by the same build of it, so the builds are judged one at a time.
 pub(super) fn read_sha_rounds(
     login_defs: &str,
     stack: &[PamUnixLine],
     probe: &HostProbe,
     target: u64,
 ) -> CostReading {
-    let number =
-        |key: &str| login_defs_value(login_defs, key).map(|v| v.trim().parse::<i64>().ok());
-    let min = number(SHA_CRYPT_MIN_ROUNDS);
-    let max = number(SHA_CRYPT_MAX_ROUNDS);
+    let min = lowest_shadow_number(login_defs, SHA_CRYPT_MIN_ROUNDS);
+    let max = lowest_shadow_number(login_defs, SHA_CRYPT_MAX_ROUNDS);
     let shadow_rounds = match (min, max) {
         (Some(None), _) | (_, Some(None)) => None,
         (None, None) => Some(SHA_ROUNDS_DEFAULT),
@@ -950,19 +1039,27 @@ pub(super) fn read_sha_rounds(
             Some(lowest.clamp(1000, 999_999_999) as u64)
         }
     };
-    let sha_preset = login_defs_value(login_defs, ENCRYPT_METHOD)
-        .as_deref()
-        .and_then(pam_login_defs_method)
-        .is_some_and(|m| matches!(m, HashMethod::Sha256 | HashMethod::Sha512));
-    let from_max = match max {
-        Some(Some(n)) => pam_sha_rounds(n),
-        _ => SHA_ROUNDS_DEFAULT,
-    };
-    let reads = if sha_preset {
-        Tri::Yes
-    } else {
-        probe.pam_reads_cost_factor
-    };
+    let from_max = pam_login_defs_values(login_defs, ENCRYPT_METHOD)
+        .into_iter()
+        .zip(pam_login_defs_numbers::<i64>(
+            login_defs,
+            SHA_CRYPT_MAX_ROUNDS,
+        ))
+        .map(|(preset, max)| {
+            let sha_preset = preset
+                .as_deref()
+                .and_then(pam_login_defs_method)
+                .is_some_and(|m| matches!(m, HashMethod::Sha256 | HashMethod::Sha512));
+            let reads = if sha_preset {
+                Tri::Yes
+            } else {
+                probe.pam_reads_cost_factor
+            };
+            let rounds = max.map_or(SHA_ROUNDS_DEFAULT, pam_sha_rounds);
+            by_release(reads, rounds, SHA_ROUNDS_DEFAULT)
+        })
+        .min()
+        .unwrap_or(SHA_ROUNDS_DEFAULT);
     let mut paths = vec![shadow_rounds];
     let mut stack_shortfalls = Vec::new();
     for line in stack {
@@ -974,7 +1071,7 @@ pub(super) fn read_sha_rounds(
         }
         let rounds = match &line.rounds {
             Some(raw) => raw.trim().parse::<i64>().ok().map(pam_sha_rounds),
-            None => Some(by_release(reads, from_max, SHA_ROUNDS_DEFAULT)),
+            None => Some(from_max),
         };
         if rounds.is_none_or(|r| r < target) {
             let why = match &line.rounds {
@@ -1041,8 +1138,13 @@ fn cost_method(target: HashMethod, reading: &MethodReading, excepted: bool) -> H
 /// spellings alike where it lacks yescrypt. Only a host shown to lack yescrypt
 /// gets SHA512 instead, because there the lowercase value was already failing
 /// shadow.
+///
+/// A file that defines the key twice can give one reader a strong line and
+/// another a weaker one. That is written too, because the write is what leaves
+/// a single definition, and it keeps the strongest of them.
 fn plan_method(
     login_defs: &str,
+    stack: &[PamUnixLine],
     probe: &HostProbe,
     target: HashMethod,
     excepted: bool,
@@ -1050,29 +1152,53 @@ fn plan_method(
     if excepted {
         return None;
     }
-    let raw = login_defs_value(login_defs, ENCRYPT_METHOD);
-    if raw
+    let pam_values = pam_login_defs_values(login_defs, ENCRYPT_METHOD);
+    let as_pam = |value: &str| pam_method(pam_login_defs_method(value), probe);
+    let raw = weakest_shadow_value(login_defs, probe);
+    let shadow_ok = raw
         .as_deref()
         .and_then(|v| shadow_method(v, probe))
-        .is_some_and(|m| m >= target)
-    {
+        .is_some_and(|m| m >= target);
+    let pam_ok = !stack_uses_login_defs_method(stack)
+        || pam_values.iter().all(|value| {
+            *value == raw
+                || value
+                    .as_deref()
+                    .and_then(as_pam)
+                    .is_some_and(|m| m >= target)
+        });
+    if shadow_ok && pam_ok {
         return None;
     }
-    let floor = pam_method(raw.as_deref().and_then(pam_login_defs_method), probe)
+    let floor = shadow_values(login_defs, ENCRYPT_METHOD)
+        .chain(pam_values.into_iter().flatten())
+        .filter_map(|value| as_pam(&value))
+        .max()
         .filter(|m| *m != HashMethod::Yescrypt || probe.yescrypt() != Tri::No);
     Some(floor.map_or(target, |f| f.max(target)))
 }
 
+/// The value to write so that every reader gets at least `target`, or `None`
+/// where there is a reading and each one already does. A reading that is `None`
+/// is a value its reader cannot use.
+///
+/// The write leaves one definition, so it takes the highest reading rather
+/// than the bare target: A reader that had more than the target keeps it.
+fn raised_cost(readings: &[Option<u64>], target: u64, cap: u64) -> Option<u64> {
+    if !readings.is_empty() && readings.iter().all(|r| r.is_some_and(|n| n >= target)) {
+        return None;
+    }
+    let highest = readings.iter().flatten().copied().fold(target, u64::max);
+    Some(highest.min(cap))
+}
+
 /// `content` with `key` set to `value`, written the way login.defs takes it.
+///
+/// The key is matched in any case, because a line shadow ignores for its case
+/// is one some builds of `pam_unix` obey: Left above the written line, it would
+/// stay in force there.
 fn set_login_defs(content: &str, key: &str, value: &str) -> String {
-    set_config_directive(
-        content,
-        key,
-        value,
-        ConfigFormat::SpaceSeparated,
-        true,
-        Duplicates::Remove,
-    )
+    set_login_defs_directive(content, key, value, false)
 }
 
 impl Hashing {
@@ -1089,7 +1215,7 @@ impl Hashing {
         let method_excepted = config
             .matching_exception(ENCRYPT_METHOD, &method.display)
             .is_some();
-        let method_write = plan_method(&login_defs, &probe, target, method_excepted);
+        let method_write = plan_method(&login_defs, &stack, &probe, target, method_excepted);
         let planned = match method_write {
             Some(m) => read_method(
                 &set_login_defs(&login_defs, ENCRYPT_METHOD, m.login_defs_name()),
@@ -1193,6 +1319,82 @@ impl Hashing {
         Some((name, planned))
     }
 
+    /// The cost directive to raise and the cost to reach, or `None` where every
+    /// path already has it or an exception accepts what is there.
+    fn cost_to_raise(&self, config: &PluginConfig) -> Option<(&'static str, u64)> {
+        let (name, target) = self.planned_cost(config)?;
+        let short = self
+            .read_cost(name, &self.login_defs, target)
+            .lowest
+            .is_none_or(|lowest| lowest < target);
+        (short && !self.cost_excepted(config)).then_some((name, target))
+    }
+
+    /// Whether any `pam_unix` line takes its yescrypt cost from `login.defs`,
+    /// or may: Linux-PAM before 1.6.0 never does, and `rounds=` overrides it.
+    fn stack_reads_cost_factor(&self) -> bool {
+        self.probe.pam_reads_cost_factor != Tri::No
+            && self.stack.iter().any(|line| {
+                line.rounds.is_none() && line.method.is_none_or(|m| m == HashMethod::Yescrypt)
+            })
+    }
+
+    /// The one `YESCRYPT_COST_FACTOR` that brings every reader to `target`.
+    /// The lines `pam_unix` may take count only where it reads the key: A cost
+    /// no reader had is not one to keep.
+    fn cost_factor_write(&self, target: u64) -> Option<u64> {
+        let mut readings = self.shadow_costs(YESCRYPT_COST_FACTOR);
+        if self.stack_reads_cost_factor() {
+            readings.extend(pam_login_defs_numbers::<u64>(
+                &self.login_defs,
+                YESCRYPT_COST_FACTOR,
+            ));
+        }
+        raised_cost(&readings, target, YESCRYPT_COST_MAX)
+    }
+
+    /// Every cost shadow may read for `key`, `None` for a value that is not
+    /// one. Empty where the file does not define it.
+    fn shadow_costs(&self, key: &str) -> Vec<Option<u64>> {
+        shadow_values(&self.login_defs, key)
+            .map(|value| login_defs_number(&value).and_then(|n| u64::try_from(n).ok()))
+            .collect()
+    }
+
+    /// The higher cost where the readers of `YESCRYPT_COST_FACTOR` take
+    /// different values and this host's memory cannot carry it, and why the
+    /// file is left alone. Pure.
+    ///
+    /// Leaving one line would either lower a cost or give the unaffordable one
+    /// to every reader, and this tool does neither, so the choice is the
+    /// operator's.
+    fn duplicate_refusal(&self, config: &PluginConfig) -> Option<(u64, String)> {
+        let (name, target) = self.cost_to_raise(config)?;
+        if name != YESCRYPT_COST_FACTOR {
+            return None;
+        }
+        let cost = self.cost_factor_write(target)?;
+        let reason = unaffordable(cost, &self.mem_total_kib)?;
+        Some((
+            cost,
+            format!(
+                "{reason}. /etc/login.defs does not give every reader the same \
+                 YESCRYPT_COST_FACTOR, and one of them may use that cost. apply never lowers a \
+                 cost, so it leaves the file alone: Keep a single line there, \
+                 YESCRYPT_COST_FACTOR {}",
+                affordable_fallback(&self.mem_total_kib)
+            ),
+        ))
+    }
+
+    /// Every yescrypt cost this run refuses to write, each with its message.
+    pub(super) fn cost_refusals(&self, config: &PluginConfig) -> Vec<(u64, String)> {
+        self.cost_refusal(config)
+            .into_iter()
+            .chain(self.duplicate_refusal(config))
+            .collect()
+    }
+
     /// `name`'s reading of `login_defs` against `target`.
     fn read_cost(&self, name: &str, login_defs: &str, target: u64) -> CostReading {
         if name == YESCRYPT_COST_FACTOR {
@@ -1205,38 +1407,39 @@ impl Hashing {
     /// The `login.defs` keys apply writes, in order. Pure, and the one
     /// definition scan, apply and validate all use. Tighten-only throughout:
     /// see [`plan_method`] for the algorithm, and a cost is raised to
-    /// [`Hashing::planned_cost`] only where the file holds less.
+    /// [`Hashing::planned_cost`] only where the file holds less, keeping the
+    /// highest value of a key defined twice (see [`raised_cost`]).
     pub(super) fn plan_writes(&self, config: &PluginConfig) -> Vec<(&'static str, String)> {
         let mut writes = Vec::new();
         if let Some(method) = self.method_write {
             writes.push((ENCRYPT_METHOD, method.login_defs_name().to_string()));
         }
-        if let Some((name, target)) = self.planned_cost(config)
-            && !self.cost_excepted(config)
-            && self
-                .read_cost(name, &self.login_defs, target)
-                .lowest
-                .is_none_or(|lowest| lowest < target)
-        {
-            let number = |key: &str| {
-                login_defs_value(&self.login_defs, key).and_then(|v| v.trim().parse::<u64>().ok())
-            };
-            if name == YESCRYPT_COST_FACTOR {
-                if number(YESCRYPT_COST_FACTOR).is_none_or(|n| n < target) {
-                    writes.push((YESCRYPT_COST_FACTOR, target.to_string()));
-                }
-            } else {
-                // pam_unix reads only the maximum, and shadow lets either
-                // stand in for the other, so the minimum needs writing only
-                // where it is set too low or neither is enough.
-                let max_ok = number(SHA_CRYPT_MAX_ROUNDS).is_some_and(|n| n >= target);
-                let min_ok = number(SHA_CRYPT_MIN_ROUNDS).map_or(max_ok, |n| n >= target);
-                if !min_ok {
-                    writes.push((SHA_CRYPT_MIN_ROUNDS, target.to_string()));
-                }
-                if !max_ok {
-                    writes.push((SHA_CRYPT_MAX_ROUNDS, target.to_string()));
-                }
+        let Some((name, target)) = self.cost_to_raise(config) else {
+            return writes;
+        };
+        if name == YESCRYPT_COST_FACTOR {
+            if self.duplicate_refusal(config).is_none()
+                && let Some(cost) = self.cost_factor_write(target)
+            {
+                writes.push((YESCRYPT_COST_FACTOR, cost.to_string()));
+            }
+            return writes;
+        }
+        // shadow alone reads the minimum, and takes the maximum in its place
+        // where the file sets none, so that is what the minimum must not fall
+        // below. pam_unix reads only the maximum.
+        let mut max = self.shadow_costs(SHA_CRYPT_MAX_ROUNDS);
+        let mut min = self.shadow_costs(SHA_CRYPT_MIN_ROUNDS);
+        if min.iter().all(Option::is_none) {
+            min.extend(&max);
+        }
+        max.extend(pam_login_defs_numbers::<u64>(
+            &self.login_defs,
+            SHA_CRYPT_MAX_ROUNDS,
+        ));
+        for (key, readings) in [(SHA_CRYPT_MIN_ROUNDS, min), (SHA_CRYPT_MAX_ROUNDS, max)] {
+            if let Some(rounds) = raised_cost(&readings, target, SHA_ROUNDS_MAX) {
+                writes.push((key, rounds.to_string()));
             }
         }
         writes
@@ -1256,6 +1459,11 @@ impl Hashing {
     /// cannot reach. Each is `(directive, sentence)`. A cost step names
     /// [`Hashing::planned_cost`], never a refused cost: a `rounds=` naming a
     /// cost the host cannot afford is the lockout the refusal exists to avoid.
+    ///
+    /// Where [`Hashing::duplicate_refusal`] leaves the file to the operator, a
+    /// stack line is judged on the file as that message asks for it. Judged on
+    /// the file as it is, a low `YESCRYPT_COST_FACTOR` line would be blamed on
+    /// the Linux-PAM release, with a `rounds=` step that competes with it.
     pub(super) fn manual_steps(
         &self,
         config: &PluginConfig,
@@ -1283,7 +1491,12 @@ impl Hashing {
         if !self.cost_excepted(config)
             && let Some((name, target)) = self.planned_cost(config)
         {
-            for shortfall in self.read_cost(name, projected, target).stack_shortfalls {
+            let settled = self.duplicate_refusal(config).map(|_| {
+                let cost = affordable_fallback(&self.mem_total_kib).to_string();
+                set_login_defs(projected, YESCRYPT_COST_FACTOR, &cost)
+            });
+            let judged = settled.as_deref().unwrap_or(projected);
+            for shortfall in self.read_cost(name, judged, target).stack_shortfalls {
                 steps.push((name, format!("{shortfall}; set rounds={target} there")));
             }
         }
@@ -1546,7 +1759,7 @@ pub(super) fn scan_findings(config: &PluginConfig, h: &Hashing) -> HashingScan {
         && reading.lowest.is_none_or(|lowest| lowest < target)
     {
         let mut remediation = Vec::new();
-        if let Some((cost, message)) = h.cost_refusal(config) {
+        for (cost, message) in h.cost_refusals(config) {
             remediation.push(format!(
                 "apply will not raise the cost to {cost} here: {message}"
             ));
@@ -1931,7 +2144,7 @@ pub(super) async fn apply(
         });
     }
 
-    if let Some((cost, message)) = h.cost_refusal(config) {
+    for (cost, message) in h.cost_refusals(config) {
         warn!("Refusing YESCRYPT_COST_FACTOR {}: {}", cost, message);
         success = false;
         changes.push(Change {
@@ -1943,16 +2156,17 @@ pub(super) async fn apply(
     }
 
     let writes = h.plan_writes(config);
+    // The plan names a key only where a reader falls short, so each of these is
+    // a real change, made by the same writer the projection uses.
     for (key, value) in &writes {
-        apply_exact_directive(
-            content,
-            changed,
-            changes,
-            key,
-            value,
-            ConfigFormat::SpaceSeparated,
-            "login.defs",
-        );
+        *content = set_login_defs(content, key, value);
+        *changed = true;
+        changes.push(Change {
+            change_type: ChangeType::ConfigFile,
+            change_description: format!("Set {key} = {value} in login.defs"),
+            change_success: true,
+            change_error: None,
+        });
     }
 
     // What login.defs cannot reach, judged on the file as the plan leaves it.
@@ -2031,7 +2245,7 @@ pub(super) async fn validate(
         }
     }
 
-    if let Some((cost, message)) = h.cost_refusal(config) {
+    for (cost, message) in h.cost_refusals(config) {
         preview.issues.push(ValidationIssue {
             validation_issue_config_key: Some(YESCRYPT_COST_FACTOR.to_string()),
             validation_issue_message: format!(
@@ -2042,7 +2256,13 @@ pub(super) async fn validate(
     }
     let writes = h.plan_writes(config);
     for (key, value) in &writes {
-        let current = login_defs_value(&h.login_defs, key).unwrap_or_else(|| "not set".to_string());
+        let pam_value = parse_pam_search_key(&h.login_defs, key);
+        let values = reader_values(&h.login_defs, key, pam_value);
+        let current = if values.is_empty() {
+            "not set".to_string()
+        } else {
+            values.join(" or ")
+        };
         preview
             .estimated_changes
             .push(format!("{key} will change: {current} -> {value}"));
