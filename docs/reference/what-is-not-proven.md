@@ -864,7 +864,9 @@ through a `Match` exemption.
 2026-12-24 such an apply changes nothing. A unit test asks every plugin that
 writes, once with no checkpoint manager and once with a store that cannot save,
 and compares the host before and after. No real host with a full disk or a
-read-only `/var/lib/linux-hardener` has been tried. With the second factor
+read-only `/var/lib/linux-hardener` has been tried, and neither has the
+desktop's own page. Unit tests cover the entry that page reads and the text it
+shows. With the second factor
 asked for, the SSH plugin still stages its candidate files in `/tmp` ahead of
 the checkpoint, and removes them again.
 

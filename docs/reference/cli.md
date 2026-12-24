@@ -257,7 +257,7 @@ Apply hardening changes to the system. Requires root or passwordless sudo on the
 target session (unless `--dry-run`). A run refused for want of it files a failure
 entry naming the session in the audit log of the account that ran it.
 
-Creates a checkpoint automatically before writing any changes, so all modifications can be rolled back. A plugin whose checkpoint cannot be saved is refused and changes nothing, and the error says why and what to do. A `--dry-run` needs no checkpoint.
+Creates a checkpoint automatically before writing any changes, so all modifications can be rolled back. A plugin whose checkpoint cannot be saved is refused and changes nothing, and the error says why and what to do. With `--format json` it has an entry like any other plugin, with `apply_success` false and the reason in `apply_error`. A `--dry-run` needs no checkpoint.
 
 ```
 sudo hardener apply [FLAGS]
@@ -1048,7 +1048,9 @@ hardener --format json batch report --all --output posture.json
 Apply hardening to selected hosts concurrently. **Dry-run unless `--execute` is given.**
 Each host undergoes a privilege probe (`root` or `sudo -n true`) before any writes;
 unprivileged hosts are isolated with a `Failed` result while the rest proceed.
-Host-keyed checkpoints are created automatically on execute.
+Host-keyed checkpoints are created automatically on execute. A plugin whose
+checkpoint cannot be saved changes nothing and counts as failed, and the report
+gives its reason. When no selected plugin finishes, the host itself is `Failed`.
 
 ```
 hardener batch apply (--all | --host a,b | --ssh user@host) [FLAGS]

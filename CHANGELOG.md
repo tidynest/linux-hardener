@@ -136,10 +136,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing service command, whatever had gone wrong.
 - **An apply that cannot save its checkpoint is refused and changes nothing.**
   This holds for the command line, `--ssh`, `batch apply` and the desktop, which
-  runs the same command. An apply without a checkpoint manager went ahead before
-  with nothing to roll back to. The error says why, names the two directories to
-  check when the store does not open, and points to `--dry-run`, which needs no
-  checkpoint, as a scan does. The audit, kernel and PAM plugins used to create a
+  runs the same command. A refused plugin counts as failed there, with its
+  reason, also when others in the same run succeed. An apply without a
+  checkpoint manager went ahead before with nothing to roll back to. The error
+  says why, names the two directories to check when the store does not open, and
+  points to `--dry-run`, which needs no checkpoint, as a scan does. The audit, kernel and PAM plugins used to create a
   directory or prune old backups ahead of their checkpoint, and now do it after.
 - **The desktop refuses a webhook URL the daemon would skip**, such as one with
   a private address, both when saving and when testing.
