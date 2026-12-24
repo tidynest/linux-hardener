@@ -356,9 +356,8 @@ pub trait SystemExecutor: Send + Sync {
     /// recorded that way, so an implementation that reports an unreadable path
     /// as absent makes a later rollback delete it.
     ///
-    /// Known limitation: over SSH, absence is confirmed with `test -e`, which is
-    /// also false when a parent directory cannot be traversed. Such a path reads
-    /// as absent rather than unverifiable.
+    /// A path under a directory that cannot be traversed is the third case, on a
+    /// local host and over SSH alike.
     ///
     /// **`mode` carries the file-type bits, not the permission bits alone.**
     /// That is the fourth clause of the same contract and it is load-bearing for

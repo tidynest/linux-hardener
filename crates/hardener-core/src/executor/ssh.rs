@@ -401,18 +401,19 @@ impl SystemExecutor for SshExecutor {
     }
 
     async fn path_exists(&self, path: &Path) -> Result<bool> {
-        let escaped = shell_escape(&path.display().to_string());
-        let cmd = format!("test -e {escaped} && echo yes || echo no");
-
-        let output = self.run_command(&cmd).await?;
-        parse_path_exists_probe(&output.stdout)
-            .with_context(|| format!("Failed to determine whether {} exists", path.display()))
+        let output = self.run_command(&path_exists_probe_command(path)).await?;
+        // The reason goes into the message itself, not a `context` layer: most
+        // callers render `{e}`, which prints the outermost layer alone.
+        parse_path_exists_probe(&output.stdout).map_err(|e| {
+            anyhow::anyhow!("Failed to determine whether {} exists: {e}", path.display())
+        })
     }
 
     async fn file_metadata(&self, path: &Path) -> Result<FileMetadata> {
         let output = self.run_command(&metadata_probe_command(path)).await?;
-        parse_metadata_probe(&output.stdout)
-            .with_context(|| format!("Failed to determine metadata for {}", path.display()))
+        parse_metadata_probe(&output.stdout).map_err(|e| {
+            anyhow::anyhow!("Failed to determine metadata for {}: {e}", path.display())
+        })
     }
 
     async fn read_dir(&self, path: &Path) -> Result<Vec<PathBuf>> {
@@ -446,34 +447,66 @@ impl SystemExecutor for SshExecutor {
     }
 }
 
-/// Classifies the trimmed output of `path_exists`'s `test -e {path} && echo
-/// yes || echo no` probe.
+/// Builds the existence probe: `stat` prints `E` for a path it reached and its
+/// own error message for one it did not.
 ///
-/// The command can only print `yes` or `no` on success, so matching is exact
-/// rather than a substring or prefix check: a login banner, a sudo password
-/// prompt, or any other shell noise mixed into stdout must not be folded into
-/// `no`. Rollback's undeletable-path guard treats an `Err` here as "cannot be
-/// determined" and refuses to delete; reading unexpected output as absence
-/// would make that fail-closed arm unreachable over SSH, the same defect
-/// `parse_metadata_probe` fixed for `file_metadata`. Pure (no I/O) so the
-/// classification is unit-testable without a live connection.
+/// `test -e` cannot carry this. It answers false for a missing path and for one
+/// under a directory the login user may not search, so the second read as
+/// absent, and rollback deletes what it recorded as absent. The message is the
+/// only place `stat` says which of the two it met, because it exits 1 for both,
+/// so stderr is sent to stdout and [`parse_path_exists_probe`] reads it there.
+///
+/// `-L` follows symlinks as `test -e` and `LocalExecutor` do, so a dangling
+/// link reads as absent. `LC_ALL=C` keeps the message in English.
+fn path_exists_probe_command(path: &Path) -> String {
+    let escaped = shell_escape(&path.display().to_string());
+    format!("LC_ALL=C stat -L -c E {escaped} 2>&1")
+}
+
+/// How a `stat` message ends when the path is confirmed absent: ENOENT, or
+/// ENOTDIR for a path below something that is not a directory. The numbered
+/// forms are how Rust prints the same two errors, for a `stat` written in Rust.
+const ABSENT_REASONS: [&str; 4] = [
+    ": No such file or directory",
+    ": No such file or directory (os error 2)",
+    ": Not a directory",
+    ": Not a directory (os error 20)",
+];
+
+/// Classifies the output of [`path_exists_probe_command`].
+///
+/// Absence needs a message from `stat` itself that ends in one of
+/// [`ABSENT_REASONS`]. The start is checked because a shell that cannot find
+/// `stat` may also say "No such file or directory", about the program. The
+/// reason is matched at the end because the path comes before it and could
+/// contain any text.
+///
+/// Everything else is an `Err` carrying what the host said: a permission
+/// failure, a login banner, a `stat` that does not know the options. Rollback's
+/// undeletable-path guard reads `Err` as "cannot be determined" and refuses to
+/// delete. Pure (no I/O) so the classification is unit-testable without a live
+/// connection.
 fn parse_path_exists_probe(stdout: &str) -> Result<bool> {
     match stdout.trim() {
-        "yes" => Ok(true),
-        "no" => Ok(false),
-        other => Err(anyhow::anyhow!(
-            "unrecognised path_exists probe output: {other:?}"
-        )),
+        "E" => Ok(true),
+        message
+            if message.starts_with("stat: ")
+                && ABSENT_REASONS.iter().any(|end| message.ends_with(end)) =>
+        {
+            Ok(false)
+        }
+        other => Err(anyhow::anyhow!("the existence probe answered {other:?}")),
     }
 }
 
-/// Builds the metadata probe: an existence marker, then `stat` output when
-/// `stat` succeeds. Both probes run in one shell invocation, so this costs a
-/// single round trip and leaves the smallest window a remote check can.
+/// Builds the metadata probe: the answer of [`path_exists_probe_command`], then
+/// the metadata line when `stat` can read it. Both run in one shell invocation,
+/// so this costs a single round trip and leaves the smallest window a remote
+/// check can.
 ///
-/// `stat` alone cannot carry this. It exits non-zero for a missing path and for
-/// an unreadable one alike, so the previous `|| echo NOTFOUND` shape reported
-/// every failure as absence, and rollback deletes what it recorded as absent.
+/// The metadata `stat` cannot say why it printed nothing, so the existence
+/// answer goes first. An earlier `|| echo NOTFOUND` shape reported every
+/// failure as absence, and rollback deletes what it recorded as absent.
 ///
 /// **`LC_ALL=C` is load-bearing** (#155). `%F` is a translated string, so a
 /// remote host running under any other locale answers in that language and
@@ -481,15 +514,14 @@ fn parse_path_exists_probe(stdout: &str) -> Result<bool> {
 /// reports as not a file, checkpoint capture skips it, and a directory takes
 /// the wrong type bit. Measured: `LC_ALL=sv_SE.utf8 stat -c '%F' /etc/passwd`
 /// prints `normal fil` and the same command on `/etc` prints `katalog`. Only
-/// `stat` needs the pin; the existence marker is a literal this command
-/// chooses, and every other remote probe parses paths, numbers or exit codes.
+/// the two `stat` calls need the pin; every other remote probe parses paths,
+/// numbers or exit codes.
 /// `LocalExecutor` reads `std::fs::Metadata` and carries no locale at all, so
 /// pinning here is also what keeps the two executors answering alike.
 fn metadata_probe_command(path: &Path) -> String {
     let escaped = shell_escape(&path.display().to_string());
-    format!(
-        "test -e {escaped} && echo E || echo N; LC_ALL=C stat -c '%F %a %s %u %g' {escaped} 2>/dev/null || true"
-    )
+    let existence = path_exists_probe_command(path);
+    format!("{existence}; LC_ALL=C stat -c '%F %a %s %u %g' {escaped} 2>/dev/null || true")
 }
 
 /// Parses one `stat -c '%F %a %s %u %g'` line into `FileMetadata`.
@@ -537,8 +569,8 @@ fn parse_stat_fields(line: &str) -> Option<FileMetadata> {
 
 /// Classifies the two-line probe emitted by `metadata_probe_command`.
 ///
-/// Line 1 is the existence marker (`E` or `N`); line 2, when present, is the
-/// `stat -c '%F %a %s %u %g'` output. Pure (no I/O) so the classification is
+/// Line 1 is what [`parse_path_exists_probe`] reads; line 2, when present, is
+/// the `stat -c '%F %a %s %u %g'` output. Pure (no I/O) so the classification is
 /// unit-testable off a real host.
 ///
 /// Three outcomes, and the distinction is load bearing. `Ok(exists: false)`
@@ -547,33 +579,33 @@ fn parse_stat_fields(line: &str) -> Option<FileMetadata> {
 /// absent, so an unverifiable path must never be reported as missing.
 fn parse_metadata_probe(stdout: &str) -> Result<FileMetadata> {
     let mut lines = stdout.trim().lines();
-    let marker = lines.next().unwrap_or("").trim();
+    let existence = lines.next().unwrap_or("");
     let stat_line = lines.next().unwrap_or("").trim();
 
-    // A parsed stat line is stronger evidence than the marker: if `test -e` lost
-    // a race with the path being created, trust the metadata actually read.
+    // A parsed stat line is stronger evidence than the existence answer: if that
+    // lost a race with the path being created, trust the metadata actually read.
+    // A dangling symlink lands here too, since only this `stat` reads the link
+    // itself, and capture then records the link instead of an absent path.
     if !stat_line.is_empty() {
         return parse_stat_fields(stat_line)
             .ok_or_else(|| anyhow::anyhow!("Unparseable stat output: {stat_line}"));
     }
 
-    match marker {
-        "N" => Ok(FileMetadata {
-            exists: false,
-            is_file: false,
-            is_dir: false,
-            mode: 0,
-            size: 0,
-            uid: 0,
-            gid: 0,
-        }),
-        "E" => Err(anyhow::anyhow!(
+    if parse_path_exists_probe(existence)? {
+        anyhow::bail!(
             "path exists but its metadata could not be read (stat failed or is incompatible)"
-        )),
-        other => Err(anyhow::anyhow!(
-            "unrecognised metadata probe output: {other:?}"
-        )),
+        );
     }
+
+    Ok(FileMetadata {
+        exists: false,
+        is_file: false,
+        is_dir: false,
+        mode: 0,
+        size: 0,
+        uid: 0,
+        gid: 0,
+    })
 }
 
 #[cfg(test)]
