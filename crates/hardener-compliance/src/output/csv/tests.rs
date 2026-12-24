@@ -256,3 +256,41 @@ fn test_csv_formula_injection_guard() {
         "Ensure ASLR is enabled"
     );
 }
+
+#[test]
+fn excepted_findings_are_counted_in_their_own_last_column() {
+    let control = |id: &str, status, findings| ControlResult {
+        control_id: id.to_string(),
+        control_title: "Ensure ASLR is enabled".to_string(),
+        control_section: "Initial Setup".to_string(),
+        control_status: status,
+        control_findings: findings,
+    };
+    let finding = crate::output::test_support::finding;
+    let controls = vec![
+        control(
+            "1.5.1",
+            ControlStatus::Fail,
+            vec![
+                finding("Live", false),
+                finding("First", true),
+                finding("Second", true),
+            ],
+        ),
+        control("1.5.2", ControlStatus::Pass, vec![]),
+    ];
+    let report = ComplianceReport {
+        report_framework: ComplianceFramework::CIS,
+        report_profile: ComplianceProfile::default(),
+        report_coverage_note: None,
+        report_generated_at: time::now(),
+        report_summary: ComplianceSummary::from_controls(&controls),
+        report_controls: controls,
+    };
+
+    let records = read_csv(&CsvFormatter::new().format(&report));
+
+    assert_eq!(records[0].last().unwrap(), "Excepted Count");
+    assert_eq!((records[1][7].as_str(), records[1][9].as_str()), ("1", "2"));
+    assert_eq!((records[2][7].as_str(), records[2][9].as_str()), ("0", "0"));
+}
