@@ -130,6 +130,17 @@ impl AppState {
     pub fn scan_in_progress(&self) -> bool {
         self.is_scanning.get() || self.deep_scan_running.get()
     }
+
+    /// Marks a plain scan as running, or returns false where a scan of either
+    /// kind already is. For a start that no disabled button guards: Two scans at
+    /// once race, and the one that ends last overwrites the other's results.
+    pub fn begin_scan(&self) -> bool {
+        if self.is_scanning.get_untracked() || self.deep_scan_running.get_untracked() {
+            return false;
+        }
+        self.is_scanning.set(true);
+        true
+    }
 }
 
 /// Lifted form state for the Scheduler page: one owner for both the schedule
@@ -195,3 +206,6 @@ impl Default for SchedulerForm {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests;

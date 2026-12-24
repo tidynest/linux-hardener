@@ -50,9 +50,7 @@ pub fn use_global_keyboard(app_state: AppState) {
             // Ctrl+Shift+S: Trigger scan from anywhere
             "S" if ctrl && shift && !alt => {
                 ev.prevent_default();
-                if !app_state.is_scanning.get_untracked() {
-                    trigger_global_scan(app_state);
-                }
+                trigger_global_scan(app_state);
             }
 
             // Alt+T: Cycle theme
@@ -162,10 +160,13 @@ fn handle_escape(app_state: AppState, is_fullscreen: RwSignal<bool>) {
 }
 
 /// Trigger a scan from the global shortcut, equivalent to Dashboard "Run Scan".
+/// Does nothing while a scan of either kind runs, as that button is disabled.
 fn trigger_global_scan(app_state: AppState) {
     use crate::tauri_bindings;
 
-    app_state.is_scanning.set(true);
+    if !app_state.begin_scan() {
+        return;
+    }
     leptos::task::spawn_local(async move {
         match tauri_bindings::invoke_scan(vec![], None).await {
             Ok(results) => {

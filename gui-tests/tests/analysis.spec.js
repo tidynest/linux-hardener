@@ -1,5 +1,5 @@
 // =============================================================================
-// ANALYSIS TESTS - Findings (T-FIND-01..18) + Compliance (T-COMP-01..12)
+// ANALYSIS TESTS - Findings (T-FIND-01..19) + Compliance (T-COMP-01..12)
 // + Exceptions (T-EXC-01..05)
 // =============================================================================
 
@@ -622,3 +622,28 @@ test.describe('Compliance', () => {
       await expect(verify).toHaveCount(0);
     });
   }
+
+  // T-FIND-19: The scan shortcut does nothing while a privileged scan runs
+  //
+  // The disabled button does not guard the shortcut, which starts a scan from
+  // any page. The last press shows that the shortcut itself works.
+  test('T-FIND-19: Ctrl+Shift+S does not start a scan beside a privileged one', async ({ page }) => {
+    await loadApp(page, '/analysis', 'unchecked=1');
+    await runScan(page);
+    await page.evaluate(() => {
+      window.__mockLatency = { run_deep_scan: 2000 };
+    });
+    const scan = page.getByRole('button', { name: 'Run Security Scan' });
+    await page.getByRole('button', { name: 'Verify with sudo' }).click();
+    await expect(scan).toBeDisabled();
+
+    // The pressed button is disabled now and may still hold focus, where a
+    // browser can swallow the key. This moves focus off it.
+    await page.getByRole('heading', { level: 1 }).click();
+    await page.keyboard.press('Control+Shift+S');
+    await expect(scan).toBeEnabled({ timeout: 10000 });
+    expect(await commandCount(page, 'run_scan')).toBe(1);
+
+    await page.keyboard.press('Control+Shift+S');
+    await expect.poll(() => commandCount(page, 'run_scan')).toBe(2);
+  });
