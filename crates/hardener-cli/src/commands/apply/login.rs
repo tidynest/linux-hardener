@@ -40,7 +40,8 @@ pub(crate) fn touches_remote_access(plugin_ids: &[PluginId], config: &HardenerCo
 
 /// Whether the apply may have changed how the next SSH login goes: a plugin
 /// that can stop it changed something, failed part way, or errored before it
-/// could say what it did.
+/// could say what it did. A plugin that refused to start changed nothing, so
+/// it does not count.
 pub(crate) fn needs_after_check(result: &ApplyHostResult) -> bool {
     result
         .errored

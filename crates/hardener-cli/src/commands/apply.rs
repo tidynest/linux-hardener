@@ -3,6 +3,7 @@
 use crate::cli::OutputFormat;
 use crate::output;
 use anyhow::{Result, bail};
+use hardener_common::error::HardeningError;
 use hardener_common::types::PluginId;
 use hardener_core::{
     ApplyResult, Context, HardenerConfig, PluginMetadata, SshConfig, SystemExecutor,
@@ -41,6 +42,10 @@ pub(crate) struct ApplyHostResult {
     /// `results` because such a plugin may have changed the host before it
     /// failed, which its empty change list does not say.
     pub errored: Vec<(PluginMetadata, ApplyResult)>,
+    /// Plugins that refused to start because their checkpoint could not be
+    /// saved, each with a failed result that carries the refusal. Kept apart
+    /// from `errored` because these changed nothing.
+    pub refused: Vec<(PluginMetadata, ApplyResult)>,
     /// The audit logger this run wrote to, handed back so a check made after
     /// the apply can record its verdict in the same trail.
     pub audit: Option<Arc<AuditLogger>>,
@@ -63,10 +68,13 @@ impl ApplyHostResult {
     }
 
     /// Every plugin that ran: The ones that returned a result, then the ones
-    /// that errored. What reports the run to an operator reads this, so a
-    /// refused plugin is never missing from it.
+    /// that errored, then the ones that refused. What reports the run to an
+    /// operator reads this, so a refused plugin is never missing from it.
     pub fn outcomes(&self) -> impl Iterator<Item = &(PluginMetadata, ApplyResult)> {
-        self.results.iter().chain(&self.errored)
+        self.results
+            .iter()
+            .chain(&self.errored)
+            .chain(&self.refused)
     }
 
     /// The skipped plugin ids as an operator writes them in a config file.
@@ -85,7 +93,7 @@ impl ApplyHostResult {
 /// result collection. Rendering and the CLI-level root gate live in `run`.
 ///
 /// A dry run needs no `checkpoint`. A real apply without one changes nothing:
-/// Each plugin that would change the host refuses, and is listed in `errored`.
+/// Each plugin that would change the host refuses, and is listed in `refused`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_host(
     executor: Arc<dyn SystemExecutor>,
@@ -114,6 +122,7 @@ pub(crate) async fn apply_host(
     let mut had_failure = false;
     let mut skipped = Vec::new();
     let mut errored = Vec::new();
+    let mut refused = Vec::new();
 
     for plugin_id in plugin_ids {
         let Ok(Some(plugin)) = registry.get(plugin_id) else {
@@ -210,7 +219,11 @@ pub(crate) async fn apply_host(
                         apply_checkpoint_id: None,
                         apply_error: Some(e.to_string()),
                     };
-                    errored.push((metadata, failed));
+                    if matches!(e, HardeningError::ApplyRefused(_)) {
+                        refused.push((metadata, failed));
+                    } else {
+                        errored.push((metadata, failed));
+                    }
                 }
             }
         }
@@ -226,6 +239,7 @@ pub(crate) async fn apply_host(
         had_failure,
         skipped,
         errored,
+        refused,
         audit: ctx.audit_logger().cloned(),
     }
 }

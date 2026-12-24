@@ -121,6 +121,7 @@ fn a_host_whose_config_disabled_every_plugin_is_not_a_clean_apply() {
         had_failure: false,
         skipped: vec![PluginId::new("ssh-hardening")],
         errored: vec![],
+        refused: vec![],
         audit: None,
     };
 
@@ -149,7 +150,8 @@ fn a_host_where_every_plugin_errored_before_a_result_is_not_a_clean_apply() {
         validation_reports: vec![],
         had_failure: true,
         skipped: vec![],
-        errored: vec![
+        errored: vec![],
+        refused: vec![
             refused_row("permissions-hardening", "Apply refused: no stat"),
             refused_row("kernel-hardening", "Apply refused: disk full"),
         ],
@@ -223,7 +225,8 @@ fn a_refused_plugin_beside_an_applied_one_fails_the_host_and_says_why() {
         validation_reports: vec![],
         had_failure: true,
         skipped: vec![],
-        errored: vec![refused_row("permissions-hardening", "Apply refused")],
+        errored: vec![],
+        refused: vec![refused_row("permissions-hardening", "Apply refused")],
         audit: None,
     };
 
@@ -278,6 +281,7 @@ fn the_apply_envelope_names_each_plugin() {
         had_failure: true,
         skipped: vec![],
         errored: vec![],
+        refused: vec![],
         audit: None,
     };
 
@@ -338,6 +342,7 @@ fn a_severity_the_single_host_dry_run_calls_advisory_is_not_a_fleet_failure() {
             had_failure: false,
             skipped: vec![],
             errored: vec![],
+            refused: vec![],
             audit: None,
         };
 
@@ -374,6 +379,7 @@ fn a_severity_the_single_host_dry_run_blocks_on_is_a_fleet_failure() {
             had_failure: false,
             skipped: vec![],
             errored: vec![],
+            refused: vec![],
             audit: None,
         };
 
