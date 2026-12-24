@@ -134,11 +134,10 @@ fn a_host_whose_config_disabled_every_plugin_is_not_a_clean_apply() {
 }
 
 /// Every plugin's `apply()` opens with a checkpoint capture, so one remote
-/// checkpoint failure errors every plugin before any of them produces a
-/// result: `results` stays empty, `skipped` stays empty (the config did not
-/// disable anything), and `had_failure` is the only trace. Unguarded, that
-/// reads as `Applied { ok: 0, failed: 0, plugins: [] }`, exit code 0 - a
-/// fleet apply that did nothing at all would read as complete success.
+/// checkpoint failure refuses every plugin before any of them produces a
+/// result: `results` stays empty and so does `skipped`, since the config did
+/// not disable anything. The host fails, and the operator reads each plugin's
+/// own reason, because the fleet apply runs quiet and prints it nowhere else.
 ///
 /// `skipped` is deliberately empty here so `nothing_ran()` is false and the
 /// fixture reaches the guard under test rather than the earlier early
@@ -150,15 +149,24 @@ fn a_host_where_every_plugin_errored_before_a_result_is_not_a_clean_apply() {
         validation_reports: vec![],
         had_failure: true,
         skipped: vec![],
-        errored: vec![],
+        errored: vec![
+            refused_row("permissions-hardening", "Apply refused: no stat"),
+            refused_row("kernel-hardening", "Apply refused: disk full"),
+        ],
         audit: None,
     };
 
     match status_from_result(true, &result) {
-        ApplyStatus::Failed { error } => assert!(
-            !error.is_empty(),
-            "the error must say something happened, not just be present"
-        ),
+        ApplyStatus::Failed { error } => {
+            assert!(
+                error.contains("permissions-hardening: Apply refused: no stat"),
+                "got: {error}"
+            );
+            assert!(
+                error.contains("kernel-hardening: Apply refused: disk full"),
+                "got: {error}"
+            );
+        }
         other => panic!(
             "a host where every plugin errored before a result must not report success: {other:?}"
         ),
@@ -197,6 +205,50 @@ fn apply_result_failed(plugin: PluginId, error: &str) -> ApplyResult {
         apply_checkpoint_id: None,
         apply_error: Some(error.to_string()),
     }
+}
+
+/// A plugin whose `apply` returned an error, as `apply_host` records it.
+fn refused_row(plugin: &str, error: &str) -> (PluginMetadata, ApplyResult) {
+    let id = PluginId::new(plugin);
+    (metadata_for(&id), apply_result_failed(id, error))
+}
+
+/// One plugin refused beside one that applied. The host used to read as 1 ok
+/// and 0 failed, exit 0, with a success in the audit trail.
+#[test]
+fn a_refused_plugin_beside_an_applied_one_fails_the_host_and_says_why() {
+    let kernel = PluginId::new("kernel-hardening");
+    let result = super::super::apply::ApplyHostResult {
+        results: vec![(metadata_for(&kernel), apply_result_ok(kernel))],
+        validation_reports: vec![],
+        had_failure: true,
+        skipped: vec![],
+        errored: vec![refused_row("permissions-hardening", "Apply refused")],
+        audit: None,
+    };
+
+    let status = status_from_result(true, &result);
+
+    let ApplyStatus::Applied { ok, failed, .. } = &status else {
+        panic!("one plugin applied, so the host is Applied: {status:?}");
+    };
+    assert_eq!((*ok, *failed), (1, 1));
+    let reason = apply_audit_outcome(&status)
+        .expect("an executed apply is audited")
+        .expect_err("a refused plugin makes the host a failure");
+    assert!(
+        reason.contains("permissions-hardening: Apply refused"),
+        "got: {reason}"
+    );
+
+    let outcomes = [ApplyOutcome {
+        name: "web-01".to_string(),
+        target: "root@web-01:22".to_string(),
+        status,
+        login_check: None,
+    }];
+    assert_eq!(apply_exit_code(&outcomes), 1);
+    assert!(render_apply_text(&outcomes).contains("permissions-hardening: Apply refused"));
 }
 
 /// The envelope carries a row per plugin, not just the two counts.

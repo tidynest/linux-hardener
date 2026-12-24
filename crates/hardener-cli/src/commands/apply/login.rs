@@ -42,7 +42,10 @@ pub(crate) fn touches_remote_access(plugin_ids: &[PluginId], config: &HardenerCo
 /// that can stop it changed something, failed part way, or errored before it
 /// could say what it did.
 pub(crate) fn needs_after_check(result: &ApplyHostResult) -> bool {
-    result.errored.iter().any(is_remote_access)
+    result
+        .errored
+        .iter()
+        .any(|(_, r)| is_remote_access(&r.apply_plugin_id))
         || result.results.iter().any(|(_, r)| {
             is_remote_access(&r.apply_plugin_id)
                 && (r.applied_change_count() > 0 || !r.apply_success)

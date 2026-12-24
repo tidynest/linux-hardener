@@ -309,6 +309,9 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
 /// Without a checkpoint manager no plugin that would change the host may run,
 /// whoever calls this: The command, the fleet apply and the desktop, which
 /// starts one of the two. The dry run beside it is the control.
+///
+/// The desktop reads the JSON and drops stderr, so the refusal has to be in the
+/// document: A plugin missing from it showed as a clean apply.
 #[tokio::test]
 async fn an_apply_without_a_checkpoint_manager_is_refused_and_a_dry_run_is_not() {
     let ids = vec![
@@ -335,8 +338,23 @@ async fn an_apply_without_a_checkpoint_manager_is_refused_and_a_dry_run_is_not()
             assert!(result.errored.is_empty(), "{:?}", result.errored);
             assert_eq!(result.validation_reports.len(), ids.len());
         } else {
-            assert_eq!(result.errored, ids);
             assert!(result.had_failure);
+            let json = serde_json::to_string(&result.outcomes().collect::<Vec<_>>())
+                .expect("serialise as `apply_results` does");
+            let shown: Vec<(PluginMetadata, ApplyResult)> =
+                serde_json::from_str(&json).expect("parse as the desktop does");
+            assert_eq!(shown.len(), ids.len(), "{json}");
+            for ((metadata, refused), id) in shown.iter().zip(&ids) {
+                assert_eq!(&metadata.plugin_id, id);
+                assert_eq!(&refused.apply_plugin_id, id);
+                assert!(!refused.apply_success);
+                assert!(
+                    refused
+                        .failure_reason()
+                        .is_some_and(|reason| reason.contains("Apply refused")),
+                    "{refused:?}"
+                );
+            }
         }
     }
 }
@@ -450,7 +468,7 @@ pub(crate) fn ran(id: &str, success: bool, changed: usize) -> (PluginMetadata, A
 
 pub(crate) fn host_result(
     results: Vec<(PluginMetadata, ApplyResult)>,
-    errored: Vec<PluginId>,
+    errored: Vec<(PluginMetadata, ApplyResult)>,
 ) -> ApplyHostResult {
     ApplyHostResult {
         results,
@@ -482,7 +500,7 @@ fn a_disabled_ssh_plugin_takes_no_baseline() {
 
 #[test]
 fn an_ssh_plugin_that_errored_still_gets_the_after_check() {
-    let result = host_result(vec![], vec![PluginId::new("ssh-hardening")]);
+    let result = host_result(vec![], vec![ran("ssh-hardening", false, 0)]);
     assert!(needs_after_check(&result));
 }
 
@@ -502,7 +520,7 @@ fn a_firewall_apply_that_failed_part_way_gets_the_after_check() {
 fn only_the_remote_access_plugins_call_for_the_after_check() {
     let result = host_result(
         vec![ran("kernel-hardening", true, 3)],
-        vec![PluginId::new("audit-hardening")],
+        vec![ran("audit-hardening", false, 0)],
     );
     assert!(!needs_after_check(&result));
     let result = host_result(vec![ran("ssh-hardening", true, 1)], vec![]);

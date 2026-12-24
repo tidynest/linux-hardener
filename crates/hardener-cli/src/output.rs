@@ -399,7 +399,7 @@ pub fn scan_timings(timings: &[(String, u64)], wall: std::time::Duration) {
     );
 }
 
-pub fn apply_results(format: &OutputFormat, results: &[(PluginMetadata, ApplyResult)]) {
+pub fn apply_results(format: &OutputFormat, results: &[&(PluginMetadata, ApplyResult)]) {
     match format {
         OutputFormat::Json => match serde_json::to_string_pretty(&results) {
             Ok(json) => println!("{json}"),

@@ -270,6 +270,8 @@ pub async fn run_apply(
     // Execute with root privileges. Exit 1 with a parseable payload is a
     // partial-failure result, not a transport error: the CLI already printed
     // per-plugin JSON before `bail!`ing, and the UI renders per-change status.
+    // A plugin that was refused has a failed entry with the reason in it, so
+    // dropping stderr here loses nothing.
     let raw = run_privileged(&args).await.map_err(safe_err)?;
     let parsed: Vec<(PluginMetadata, ApplyResult)> = accept_json_output(&raw).map_err(safe_err)?;
     let results: Vec<ApplyResult> = parsed.into_iter().map(|(_, r)| r).collect();

@@ -306,7 +306,8 @@ pub(crate) async fn report_armed(
 ) -> Result<()> {
     // A plugin that errored left no result, so its checkpoint id never reached
     // this command and no timer can name it.
-    for id in result.errored.iter().filter(|id| is_remote_access(id)) {
+    let errored = result.errored.iter().map(|(_, r)| &r.apply_plugin_id);
+    for id in errored.filter(|id| is_remote_access(id)) {
         output::warning(
             format,
             &format!(

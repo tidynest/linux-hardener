@@ -1342,19 +1342,19 @@ fn status_from_result(execute: bool, result: &super::apply::ApplyHostResult) -> 
 
     if execute {
         let plugins: Vec<PluginOutcome> = result
-            .results
-            .iter()
+            .outcomes()
             .map(|(_, r)| PluginOutcome::from(r))
             .collect();
         // Every plugin's `apply()` opens with a checkpoint capture, so one
-        // remote checkpoint failure can error every plugin before any of
-        // them produces a result: `results` stays empty and `had_failure`
-        // is the only trace. Reporting that as `Applied { ok: 0, failed: 0 }`
-        // is indistinguishable from a host that genuinely needed nothing.
-        if plugins.is_empty() && result.had_failure {
+        // remote checkpoint failure can refuse every plugin before any of them
+        // produces a result. That is a host-level failure, and it carries each
+        // reason, because `apply_host` ran quiet and nothing else says them.
+        if result.results.is_empty() && result.had_failure {
             return ApplyStatus::Failed {
-                error: "every plugin errored before producing a result; nothing was applied"
-                    .to_string(),
+                error: format!(
+                    "no plugin finished its apply. {}",
+                    PluginOutcome::join_failures(&plugins)
+                ),
             };
         }
         let ok = plugins.iter().filter(|p| p.success).count();
@@ -1897,15 +1897,7 @@ fn apply_audit_outcome(status: &ApplyStatus) -> Option<std::result::Result<(), S
         ApplyStatus::Applied {
             failed, plugins, ..
         } => {
-            let named = plugins
-                .iter()
-                .filter(|p| !p.success)
-                .map(|p| {
-                    let reason = p.error.as_deref().unwrap_or("no reason given");
-                    format!("{}: {reason}", p.plugin.as_str())
-                })
-                .collect::<Vec<_>>()
-                .join("; ");
+            let named = PluginOutcome::join_failures(plugins);
             Some(Err(format!("{failed} plugin(s) failed. {named}")))
         }
         ApplyStatus::Failed { error } => Some(Err(error.clone())),

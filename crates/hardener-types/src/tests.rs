@@ -363,6 +363,28 @@ mod plugin_outcome_tests {
         assert_eq!(outcome.failed, 0);
         assert!(outcome.error.is_none());
     }
+
+    #[test]
+    fn joined_failures_name_each_failed_plugin_and_no_other() {
+        let row = |plugin: &str, success: bool, error: Option<&str>| PluginOutcome {
+            plugin: PluginId::new(plugin),
+            success,
+            applied: 0,
+            failed: 0,
+            error: error.map(str::to_string),
+        };
+        let rows = [
+            row("ssh-hardening", false, Some("Apply refused")),
+            row("kernel-hardening", true, None),
+            row("pam-hardening", false, None),
+        ];
+
+        assert_eq!(
+            PluginOutcome::join_failures(&rows),
+            "ssh-hardening: Apply refused; pam-hardening: no reason given"
+        );
+        assert_eq!(PluginOutcome::join_failures(&rows[1..2]), "");
+    }
 }
 mod fleet_mutation_tests {
     use crate::*;

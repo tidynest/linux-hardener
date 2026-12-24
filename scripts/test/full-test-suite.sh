@@ -1561,14 +1561,21 @@ apply_reported_failure() {
     grep -Eq '"apply_success"[[:space:]]*:[[:space:]]*false' "$1" 2>/dev/null
 }
 
+# Whether a plugin's apply returned an error outright, as a refused one does.
+# The document has a failed result for it, the same shape a partial apply has,
+# and the container allowance below must not wave it through. The CLI says it on
+# stderr, as `{"error":"Failed to apply <name>: ..."}` under `--format json`.
+apply_errored_outright() {
+    grep -q '"Failed to apply ' "$1" 2>/dev/null
+}
+
 # The plugins in the table that an apply document holds no result for, one per
 # line, and nothing at all when every one of them is represented.
 #
-# This is what makes `--all` mean all. A plugin leaves no entry when its apply
-# returned an error outright, and when the config disabled it, and the CLI
-# prints neither fact into the results block: the first goes to stderr and the
-# second to a status line, so the aggregate output of a run that hardened six
-# plugins reads exactly like one that hardened eight. Section 2 already asserts
+# This is what makes `--all` mean all. A plugin leaves no entry when the config
+# disabled it, and the CLI says so in a status line and not in the results
+# block, so the aggregate output of a run that hardened six plugins reads
+# exactly like one that hardened eight. Section 2 already asserts
 # the binary REGISTERS these eight; this asserts `--all` SELECTED them.
 #
 # Matched on the key and its value together, the way `report_has_blocking_issue`
@@ -1648,9 +1655,9 @@ test_apply_other_plugins() {
     #
     # The document's own verdict is read too, for the reason `run_dry_run_test`
     # gives: accepting any document at all left the row unable to fail. For a
-    # single plugin the CLI's exit code is exactly `apply_success` (an apply
-    # that errors outright leaves no document and is caught above), so the two
-    # disagreeing means one of them is wrong.
+    # single plugin the CLI's exit code is exactly `apply_success`, so the two
+    # disagreeing means one of them is wrong. An apply that errored outright is
+    # no partial apply, and fails the row.
     for plugin in ssh-hardening permissions-hardening pam-hardening firewall-hardening service-minimisation; do
         if [[ "$CONTAINER_MODE" == "true" ]]; then
             log_test "Apply $plugin"
@@ -1669,6 +1676,9 @@ test_apply_other_plugins() {
                 fi
             elif ! produced_result_document "$apply_json" apply_plugin_id; then
                 log_fail "Apply $plugin (the plugin reported no result at all)"
+                surface_tool_error "$apply_err"
+            elif apply_errored_outright "$apply_err"; then
+                log_fail "Apply $plugin (the apply was refused or broke off)"
                 surface_tool_error "$apply_err"
             elif apply_reported_failure "$apply_json"; then
                 log_pass "Apply $plugin (partial apply: expected in container)"
@@ -1750,7 +1760,10 @@ test_apply_all() {
     elif [[ -n "$missing" ]]; then
         log_fail "Apply --all (no result for: ${missing//$'\n'/, })"
         log_info "  --all selects every registered plugin, so a plugin with no result was"
-        log_info "  either disabled by config or failed before it could report."
+        log_info "  disabled by config."
+        surface_tool_error "$all_err"
+    elif apply_errored_outright "$all_err"; then
+        log_fail "Apply --all (an apply was refused or broke off)"
         surface_tool_error "$all_err"
     elif (( exit_code == 0 )); then
         if apply_reported_failure "$all_json"; then
@@ -2541,6 +2554,7 @@ LISTING
     cat > "$workdir/fake-tool" <<'TOOL'
 #!/usr/bin/env bash
 cat "$FAKE_DOC"
+printf '%s' "${FAKE_ERR:-}" >&2
 exit "$FAKE_STATUS"
 TOOL
     chmod +x "$workdir/fake-tool"
@@ -2710,6 +2724,10 @@ JSON
         "an --all that produced no result document at all fails"
     check_eq "$(row_all_verdict "$workdir/all-partial.json" 1 false)" "fail" \
         "the partial-apply allowance is the container's alone: on a host the same run fails"
+    export FAKE_ERR='{"error":"Failed to apply Audit: State error: Apply refused"}'
+    check_eq "$(row_all_verdict "$workdir/all-partial.json" 1 true)" "fail" \
+        "an --all with a refused plugin is no partial apply, though its document reads like one"
+    unset FAKE_ERR
 
     BINARY="$all_saved_binary"
     REPORT_DIR="$all_saved_report_dir"

@@ -1165,15 +1165,15 @@ pub enum FileRestoreAction {
 /// entries an apply can create, and they carry their own reasoning. None can be
 /// recorded absent by the apply that creates it, for two different reasons: the
 /// kernel and audit plugins create `/etc/sysctl.d` and `/etc/audit/rules.d`
-/// above their own checkpoints, which capture those directories, so each
-/// capture records its own as present; the pam plugin creates `/etc/security`
-/// from its shared file writer and needs no such ordering, because no plugin
-/// captures that directory at all, so no apply ever writes a row for it. All
+/// below their own checkpoints and leave a missing one out of the checkpoint
+/// with `create_checkpoint_leaving_out`, so no apply writes an absent row for
+/// it; the pam plugin creates `/etc/security` from its shared file writer and
+/// needs no such care, because no plugin captures that directory at all. All
 /// three entries stay as a backstop for a checkpoint that did record one
-/// absent, whether taken before that ordering existed or by `checkpoint
-/// create`, whose own path list holds all three directories: the host has since
-/// gained the directory, and deleting one the distribution shares between
-/// packages would be far worse than leaving an empty one behind.
+/// absent, whether taken by an older version or by `checkpoint create`, whose
+/// own path list holds all three directories: the host has since gained the
+/// directory, and deleting one the distribution shares between packages would
+/// be far worse than leaving an empty one behind.
 ///
 /// Exact matches only. `/etc/sudoers.d` the directory is protected; a drop-in
 /// file inside it that an apply created stays removable.
@@ -1682,6 +1682,22 @@ impl From<&ApplyResult> for PluginOutcome {
     }
 }
 
+impl PluginOutcome {
+    /// The plugins in `plugins` that failed, each with its reason, on one line.
+    /// Empty when none failed.
+    pub fn join_failures(plugins: &[PluginOutcome]) -> String {
+        plugins
+            .iter()
+            .filter(|p| !p.success)
+            .map(|p| {
+                let reason = p.error.as_deref().unwrap_or("no reason given");
+                format!("{}: {reason}", p.plugin.as_str())
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+}
+
 /// One framework's compliance posture for a fleet host: the summary, plus one
 /// verdict per control so the count can be drilled into.
 ///
@@ -1777,20 +1793,17 @@ pub enum ApplyStatus {
         failed: usize,
     },
     /// Execute: `ok` plugins applied, `failed` did not, and one
-    /// [`PluginOutcome`] row per plugin that returned a result, naming which
-    /// was which.
+    /// [`PluginOutcome`] row per plugin that ran, naming which was which.
     ///
     /// The counts are kept beside the rows rather than derived from them
     /// because the text renderer and the GUI cells both read them directly,
     /// and because a consumer wanting only the headline should not have to
     /// walk the list to get it.
     ///
-    /// Ceiling: a plugin whose `apply()` returns `Err` outright never reaches
-    /// `results`, so it gets no row here either. When every selected plugin
-    /// fails that way, there is nothing to build a row from at all; the fleet
-    /// path reports `Failed` rather than `Applied { ok: 0, failed: 0,
-    /// plugins: [] }` for that case, so an empty list is never how a fleet
-    /// apply that did nothing reads as success.
+    /// A plugin whose `apply()` returns `Err` outright, as one refused for want
+    /// of a checkpoint does, has a failed row that carries the error. When
+    /// every selected plugin fails that way the fleet path reports `Failed`
+    /// with each reason, because no plugin finished anything on that host.
     ///
     /// Wire contract: for anything this version emits, `plugins.len() == ok +
     /// failed`. `#[serde(default)]` lets an older producer's payload, one

@@ -10,7 +10,6 @@
 use super::*;
 use crate::commands::apply::tests::{host_result, ran};
 use hardener_common::executor::{CommandOutput, MockExecutor};
-use hardener_common::types::PluginId;
 
 fn exits(exit_code: i32, stderr: &str) -> CommandOutput {
     CommandOutput {
@@ -498,7 +497,7 @@ async fn an_errored_plugin_is_warned_about_without_failing_the_rest() {
             1,
             "cp_firewall",
         )],
-        vec![PluginId::new("ssh-hardening")],
+        vec![ran("ssh-hardening", false, 0)],
     );
     let found = Armed {
         wanted: vec!["cp_firewall".to_string()],

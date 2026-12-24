@@ -36,10 +36,11 @@ pub(crate) struct ApplyHostResult {
     /// can tell "nothing needed changing" apart from "nothing was allowed to
     /// run". Both otherwise render as a clean exit.
     pub skipped: Vec<PluginId>,
-    /// Plugins whose `apply` returned an error before it produced a result.
-    /// The login check reads this, because such a plugin may have changed the
-    /// host before it failed and left no result to say so.
-    pub errored: Vec<PluginId>,
+    /// Plugins whose `apply` returned an error before it produced a result,
+    /// each with a failed result that carries the error. Kept apart from
+    /// `results` because such a plugin may have changed the host before it
+    /// failed, which its empty change list does not say.
+    pub errored: Vec<(PluginMetadata, ApplyResult)>,
     /// The audit logger this run wrote to, handed back so a check made after
     /// the apply can record its verdict in the same trail.
     pub audit: Option<Arc<AuditLogger>>,
@@ -59,6 +60,13 @@ impl ApplyHostResult {
             && self.results.is_empty()
             && self.validation_reports.is_empty()
             && !self.had_failure
+    }
+
+    /// Every plugin that ran: The ones that returned a result, then the ones
+    /// that errored. What reports the run to an operator reads this, so a
+    /// refused plugin is never missing from it.
+    pub fn outcomes(&self) -> impl Iterator<Item = &(PluginMetadata, ApplyResult)> {
+        self.results.iter().chain(&self.errored)
     }
 
     /// The skipped plugin ids as an operator writes them in a config file.
@@ -189,13 +197,20 @@ pub(crate) async fn apply_host(
                 Ok(result) => results.push((metadata, result)),
                 Err(e) => {
                     had_failure = true;
-                    errored.push(plugin_id.clone());
                     if !quiet {
                         output::error(
                             format,
                             &format!("Failed to apply {}: {e}", metadata.plugin_name),
                         );
                     }
+                    let failed = ApplyResult {
+                        apply_plugin_id: plugin_id.clone(),
+                        apply_success: false,
+                        apply_changes: Vec::new(),
+                        apply_checkpoint_id: None,
+                        apply_error: Some(e.to_string()),
+                    };
+                    errored.push((metadata, failed));
                 }
             }
         }
@@ -367,7 +382,7 @@ pub async fn run(
     if dry_run {
         output::validation_reports(&format, &result.validation_reports);
     } else {
-        output::apply_results(&format, &result.results);
+        output::apply_results(&format, &result.outcomes().collect::<Vec<_>>());
     }
 
     if let (Some(armed), Some(timed)) = (armed, &timed_rollback) {
