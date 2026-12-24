@@ -767,7 +767,7 @@ The thirteenth, `modal.spec.js`, came on 2026-12-24.
 **164 `test()` call sites produce 213 cases**, because four sites are
 parameterised and
 generate their cases at collection time: `themes.spec.js:200` produces 42
-screenshots (6 states x 7 themes), `contrast.spec.js:768` produces one case per
+screenshots (6 states x 7 themes), `contrast.spec.js:769` produces one case per
 theme, `hardening.spec.js:702` produces one per viewport width, and `T-FIND-18`
 in `analysis.spec.js` runs on two pages. Reading the
 runner rather than grepping the sources is therefore deliberate: a count of
