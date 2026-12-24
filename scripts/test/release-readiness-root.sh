@@ -44,8 +44,10 @@
 #      there is no per-suite exception for a reader to get wrong, and it is what
 #      lets --only run any single suite on its own and still be trustworthy.
 #
-# The cost of that rule is time, not attention. Expect several hours unattended,
-# most of it in container creation, and a working network throughout: the
+# The cost of that rule is time, not attention. Expect about an hour and a half
+# unattended on a warm cache, measured 2026-12-20 at v1.11.1 on seven
+# distributions; a cold run has not been timed. Most of it goes on container
+# creation, and it needs a working network throughout: the
 # bootstraps fetch from pacman, apt and podman registries, and the GUI suite
 # installs Playwright inside each container.
 #
