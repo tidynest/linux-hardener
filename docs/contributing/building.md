@@ -157,10 +157,11 @@ cargo tauri build
 
 Produces distributable packages: `.AppImage`, `.deb`, and `.rpm` (configured in `src-tauri/tauri.conf.json`).
 
-The desktop binary embeds Noto Sans, Martian Mono and IBM Plex Sans, which are
-under the SIL OFL 1.1, so `bundle.license` reads `Apache-2.0 AND OFL-1.1` and
-each bundle carries the licence texts. The `.deb` gets `packaging/debian/copyright`
-as its copyright file. The `.rpm` and the AppImage get `LICENSE` and the three
+The desktop binary embeds the fonts of the PDF report and of the five designs.
+Hardener Schola is under the LPPL 1.3c and the others are under the SIL OFL 1.1,
+so `bundle.license` reads `Apache-2.0 AND OFL-1.1 AND LPPL-1.3c` and each bundle
+carries the licence texts. The `.deb` gets `packaging/debian/copyright`
+as its copyright file. The `.rpm` and the AppImage get `LICENSE` and the six
 font licences under `/usr/share/licenses/linux-hardener/`.
 
 ### Environment info

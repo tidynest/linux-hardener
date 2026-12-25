@@ -220,6 +220,15 @@ const SHOTS = [
   },
 
   { name: 'settings', route: '/settings', ready: '.theme-toggle' },
+
+  // The shots above are in the default design. These show the other four.
+  ...['strip-board', 'front-panel', 'plain-letter', 'tempered-steel'].map((design) => ({
+    name: `dashboard-${design}`,
+    route: '/',
+    design,
+    ready: '.app-shell, .main-content',
+    steps: runScan,
+  })),
 ];
 
 (async () => {
@@ -231,6 +240,9 @@ const SHOTS = [
   for (const shot of SHOTS) {
     const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
     try {
+      if (shot.design) {
+        await page.addInitScript((id) => localStorage.setItem('design', id), shot.design);
+      }
       await page.goto(BASE + shot.route, { waitUntil: 'networkidle' });
       // The WASM boots after networkidle; wait for the shell before driving.
       await page.locator('.app-shell, .main-content, #app').first().waitFor({ timeout: 20000 });

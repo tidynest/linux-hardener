@@ -116,10 +116,11 @@ exceptions = [
     # list
     #{ allow = ["Zlib"], crate = "adler32" },
     # The two workspace crates that hold font files: Noto Sans for the PDF
-    # report, Martian Mono and IBM Plex Sans for the desktop. Allowed per crate
-    # rather than globally, so a dependency that bundles a font still gets read.
+    # report, and the fonts of the five designs for the desktop. LPPL-1.3c is the
+    # GUST font licence of Hardener Schola. Allowed per crate rather than
+    # globally, so a dependency that bundles a font still gets read.
     { allow = ["OFL-1.1"], crate = "hardener-compliance" },
-    { allow = ["OFL-1.1"], crate = "hardener-ui" },
+    { allow = ["OFL-1.1", "LPPL-1.3c"], crate = "hardener-ui" },
 ]
 
 # Some crates don't have (easily) machine readable licensing information,

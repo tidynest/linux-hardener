@@ -192,11 +192,11 @@ The desktop app (`linux-hardener-desktop`) wraps the same engine:
 4. Use the Hardening History tab on the Hardening page (it lists the
    checkpoints saved on every apply) to roll back if needed.
 
-Seven pages in total, reached from the row across the top: Dashboard,
+Seven pages in total: Dashboard,
 Analysis and Hardening for this machine; Hosts (the merged read-only
 multi-host scan posture and remote scanning), Fleet Apply (apply and roll
-back across hosts) and Scheduler for the fleet; and Settings (theme
-picker and About) at the right end. `Ctrl+1` to `Ctrl+7` jump to
+back across hosts) and Scheduler for the fleet; and Settings
+(design, colours and About). `Ctrl+1` to `Ctrl+7` jump to
 Dashboard, Analysis, Hardening, Hosts, Scheduler, Fleet Apply and Settings.
 `Ctrl+Shift+S` starts a scan from anywhere, unless one is already running.
 `Alt+T` cycles themes, `F11` toggles fullscreen, `Escape` closes panels. The old

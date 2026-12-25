@@ -24,7 +24,7 @@ returns representative JSON per command, so the real UI renders fully populated.
   trims bottom whitespace. Edit the `PAGES` list to choose routes/filenames.
   **Routes only**: `--screenshot` loads a URL and shoots it, so nothing behind a
   click is reachable.
-- `capture-docs.js` - the 23 states `docs/assets/screenshots/` documents, at a
+- `capture-docs.js` - the 27 states `docs/assets/screenshots/` documents, at a
   fixed 1920x1080, driven with Playwright from `gui-tests/node_modules`. Every
   shot names a `ready` selector that exists ONLY in the state it claims and
   fails if it never appears, because a step that clicked and hoped would write
@@ -68,7 +68,7 @@ cd scripts/screenshots
 python3 build.py                 # assemble serve/
 python3 serve.py &               # localhost:8137 (SPA fallback)
 python3 shoot.py                 # 7 routes, trimmed -> shots/*.png
-node capture-docs.js             # all 23 documented states at 1920x1080
+node capture-docs.js             # all 27 documented states at 1920x1080
 cp shots/*.png ../../docs/assets/screenshots/   # refresh the committed corpus
 # when done:
 kill %1                          # stop the server

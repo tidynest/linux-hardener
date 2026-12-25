@@ -1,6 +1,6 @@
 # Linux Hardener - File Map
 
-**Last Updated**: 2026-12-24
+**Last Updated**: 2026-12-25
 
 This document lists all source files with their purpose and key exports.
 
@@ -574,16 +574,21 @@ pub struct ScanRunner {
 | File | Purpose | Key Exports |
 |------|---------|-------------|
 | `index.html` | Entry HTML; a `copy-dir` link bundles `fonts/` into `dist/` (a remote font stylesheet would be blocked by the Tauri CSP) | `#app` mount point |
-| `fonts/` | Martian Mono and IBM Plex Sans, variable woff2, latin subset, OFL licences beside them; declared by the two `@font-face` rules at the top of `styles.css` | two `.woff2`, two licence texts |
-| `styles.css` | The whole look: Font faces, one token block per theme (`[data-theme="..."]`), the scale of sizes and spaces, shared controls, then one section per screen. Direction in `DESIGN.md`, tokens in `docs/design/theming.md` | Colour tokens (`--bg-*`, `--text*`, `--fill-*`, `--state-*`, `--accent*`, `--head-*`), scale tokens |
+| `fonts/` | Every font the designs use, as Latin subsets, with the licence texts beside them. Each `@font-face` rule is at the top of the sheet that needs it | `.woff2` files, `LICENSE-*.txt` |
+| `images/` | The wash texture Star Fort paints its plan with | `star-fort-wash.webp` |
+| `designs/` | One sheet per design, scoped to `[data-design="id"]`. Tempered Steel has none, because `styles.css` is that design | `star-fort.css`, `strip-board.css`, `front-panel.css`, `plain-letter.css` |
+| `styles.css` | The base every design builds on, and the whole of Tempered Steel. Wrapped in `@layer base`, so a design sheet wins without extra weight: Font faces, one token block per theme (`[data-theme="..."]`), the scale of sizes and spaces, shared controls, then one section per screen. Direction in `DESIGN.md`, tokens in `docs/design/theming.md` | Colour tokens (`--bg-*`, `--text*`, `--fill-*`, `--state-*`, `--accent*`, `--head-*`), scale tokens |
 | `src/lib.rs` | Main App component and WASM entry point; defines seven routes (Dashboard, Analysis, Hardening, Hosts at `/fleet`, Fleet Apply, Scheduler, Settings) plus a `/remote` -> `/fleet` redirect, mounts the `Masthead`, and owns the sole theme apply/persist `Effect` | `App`, `#[wasm_bindgen(start)] main()` |
 | `src/types.rs` | Re-exports from hardener-types, and nothing else. It defined `CheckpointInfo`, `CheckpointList`, `ScanSessionInfo`, `CheckpointDetail` and `CheckpointFileInfo` by hand until #157; those five now come from `hardener-types/src/checkpoint.rs`, so no type in the UI is a copy of a backend one | `pub use hardener_types::*` (ApplyResult, Change, ChangeType, CheckpointDetail, CheckpointFileInfo, CheckpointInfo, CheckpointList, ComplianceFramework, ComplianceMapping, ComplianceReport, ComplianceSummary, ConfigSummary, ControlResult, ControlStatus, FileRestoreAction, FileRestoreResult, Finding, FindingCategory, FindingPolicyException, PluginId, PluginMetadata, RollbackResult, ScanResult, ScanSessionInfo, Severity, UncheckedCheck, ValidationIssue, ValidationReport, WrittenException), scheduler re-exports (SchedulerUiConfig, NotificationUiConfig, EmailUiConfig, WebhookUiConfig, TestNotificationResult) |
 | `src/state/mod.rs` | Reactive state | `AppState` (24 signals; `last_scan_completed_at` is the history-backed last-scan stamp one `Effect` in `App` owns; `scan_in_progress()` and `begin_scan()` keep a plain and a privileged scan from running at once), `unchecked_tally()`, `SchedulerForm` (the lifted Scheduler-page form bundle, imported by `pages/scheduler_page.rs` and `components/notification_section.rs`) |
+| `src/scan.rs` | Starts a plain or a privileged scan. Every button and the shortcut call these two | `run_scan()`, `run_deep_scan()` |
 | `src/tauri_bindings.rs` | Tauri command bindings | `tauri_available`, `invoke_scan`, `invoke_deep_scan`, `invoke_apply`, `invoke_apply_dry_run`, `invoke_generate_report`, `invoke_export_report`, `invoke_get_latest_scan`, `invoke_get_checkpoints`, `invoke_create_checkpoint`, `invoke_delete_checkpoint`, `invoke_get_scan_history`, `invoke_get_scan_session`, `invoke_get_checkpoint_detail`, `invoke_rollback`, `invoke_list_remote_hosts`, `invoke_save_remote_host`, `invoke_delete_remote_host`, `invoke_connect_remote`, `invoke_disconnect_remote`, `invoke_remote_scan`, `invoke_fleet_scan`, `invoke_fleet_apply`, `invoke_fleet_rollback`, `invoke_get_host_history`, `invoke_list_plugins`, `invoke_get_scheduler_config`, `invoke_save_scheduler_config`, `invoke_test_notification`, `invoke_validate_config`, `invoke_pick_config_file`, `invoke_add_policy_exception`, `invoke_remove_policy_exception` (both called from the finding row's Accept/Remove control in `components/findings_tab.rs`) |
 | `src/keyboard.rs` | Global keyboard event handler | Ctrl+1-7 page nav (`/`, `/analysis`, `/hardening`, `/fleet`, `/scheduler`, `/fleet-apply`, `/settings`, looked up in `page_shortcut()`; Ctrl+4 navigates straight to `/fleet`, not through the retained `/remote` redirect), Ctrl+Shift+S scan from anywhere unless a scan is running, Alt+T theme cycle, Escape priority chain, F11 fullscreen |
 | `src/navigation.rs` | Navigation signal helpers | Page routing helpers for keyboard and UI nav |
 | `src/utils/mod.rs` | Utils module exports and preview/apply helpers | `annotate_preview()`, `PreviewDecision`, `apply_change_summary()`, `is_auth_cancelled()`, `parse_rate_limit_wait_secs()`, `unchecked_honesty_line()`, `apply_written_exception()`, `clear_exception()`, `adhoc_target_error()` (refuses an ad-hoc target that is malformed, already added or already a saved host, for Hosts and Fleet Apply), `shown_user()` (the login user a saved host's row shows, `root` when it names none), `PluginFinding`, `profile_badge_label()` (suppresses the `Generic` default, otherwise delegates to `hardener_types::profile_label`); `theme` mod |
 | `src/utils/theme.rs` | Shared theme metadata plus the single apply/persist side effects; the only writer of `<html data-theme>` and the `theme` localStorage key | `THEMES` (7 themes), `apply_theme()`, `get_stored_theme()`, `store_theme()` |
+| `src/utils/design.rs` | The list of designs, and what applies and stores the choice | `Design` (5 designs) |
+| `src/utils/design/tests.rs` | Unit tests for the list of designs and their ids |
 | `src/utils/tests.rs` | Unit tests for `src/utils/mod.rs` | Test-only; that file *is* the module `utils`, so its tests go in the directory it already owns |
 | `src/utils/theme/tests.rs` | Unit tests for `src/utils/theme.rs` | Test-only; `super` resolves to `crate::utils::theme` |
 | `src/pages/mod.rs` | Pages module exports | `DashboardPage`, `AnalysisPage`, `HardeningPage`, `HostsPage`, `SchedulerPage`, `SettingsPage`, `FleetApplyPage` |
@@ -600,7 +605,40 @@ pub struct ScanRunner {
 | `src/pages/fleet_apply_page.rs` | Mutating multi-host **Fleet Apply** page: apply/roll back across saved hosts by shelling out to the audited `batch apply/rollback` CLI; mode toggle, host+plugin select, mandatory dry-run + confirm modal | `FleetApplyPage` |
 | `src/pages/fleet_apply_page/tests.rs` | Unit tests for `src/pages/fleet_apply_page.rs` | Test-only; `super` resolves to `crate::pages::fleet_apply_page` |
 | `src/pages/scheduler_page.rs` | Scheduler and notification configuration | `SchedulerPage` |
-| `src/pages/settings_page.rs` | Settings page: Appearance theme swatch grid plus a static About block | `SettingsPage` |
+| `src/pages/settings_page.rs` | Settings page: The design and colour pickers plus a static About block | `SettingsPage` |
+
+### Designs
+
+What a design draws that a stylesheet cannot. The pages share their controls, labels and roles in every design. How it fits together is in `docs/design/theming.md`.
+
+| File | Purpose |
+|------|---------|
+| `src/designs/mod.rs` | The slots a page offers, and which design fills each |
+| `src/designs/star_fort/mod.rs` | Star Fort: The machine as the plan of a fortress with nine bastions. The slots it fills |
+| `src/designs/star_fort/dashboard.rs` | The dashboard: The plan with its labels, and a column with the figures |
+| `src/designs/star_fort/survey.rs` | What a scan found in each area, in the words and gaps the plan draws |
+| `src/designs/star_fort/geometry.rs` | Vauban's construction on a nonagon: The wall, the ditch and the slopes around it |
+| `src/designs/star_fort/drawing.rs` | The plan as path data. Each mark names its class, and the stylesheet gives it a colour |
+| `src/designs/star_fort/fort.rs` | The drawing as SVG |
+| `src/designs/star_fort/layout.rs` | Where the plan and its labels stand on the dashboard |
+| `src/designs/star_fort/survey/tests.rs` | Unit tests for the survey |
+| `src/designs/star_fort/geometry/tests.rs` | Unit tests for the geometry |
+| `src/designs/star_fort/drawing/tests.rs` | Unit tests for the drawing, among them that an area nobody measured has no wall |
+| `src/designs/star_fort/layout/tests.rs` | Unit tests for the layout: No label overlaps another at four window sizes |
+| `src/designs/strip_board/mod.rs` | Strip Board: An air traffic control board with paper strips. The slots it fills |
+| `src/designs/strip_board/board.rs` | What goes in which bay, as pure functions over the scan and apply results |
+| `src/designs/strip_board/pen.rs` | The blue pen: Values and reasons written on a strip, one stroke path to each character |
+| `src/designs/strip_board/tests.rs` | Unit tests for the bays and the pen |
+| `src/designs/front_panel/mod.rs` | Front Panel: A laboratory instrument in a rack. The control module at the left and the slots it fills |
+| `src/designs/front_panel/dashboard.rs` | The dashboard: The needle meter, the lamps by area, the activity slip and the framework meters |
+| `src/designs/front_panel/geometry.rs` | Where the marks on the dials go |
+| `src/designs/front_panel/words.rs` | The sentences printed on the instrument |
+| `src/designs/front_panel/tests.rs` | Unit tests for the geometry and the sentences |
+| `src/designs/plain_letter/mod.rs` | Plain Letter: The app in sentences, with its controls inside them. The slots it fills |
+| `src/designs/plain_letter/dashboard.rs` | The dashboard as a letter, then the nine areas and the frameworks as tables |
+| `src/designs/plain_letter/words.rs` | The sentences of the letter, built from what a scan returned |
+| `src/designs/plain_letter/words/tests.rs` | Unit tests that read each sentence as text |
+| `src/designs/tempered_steel.rs` | Tempered Steel: The dashboard. Everything else is `styles.css` |
 
 ### Components
 
@@ -624,6 +662,7 @@ pub struct ScanRunner {
 | `src/components/card.rs` | Reusable card container component | `Card`, `HeadingLevel` |
 | `src/components/theme_toggle.rs` | Theme quick-switch `<select>` in the masthead, bound to the shared `AppState.theme` signal (presentational only; the App `Effect` applies/persists it) | `ThemeToggle` |
 | `src/components/theme_picker.rs` | Settings page theme picker: WAI-ARIA radiogroup of plates, each a miniature of the dashboard in that theme's own tokens, one per `THEMES` entry | `ThemePicker` |
+| `src/components/design_picker.rs` | Settings page design picker: One plate per design with a small drawing of it, a WAI-ARIA radiogroup | `DesignPicker` |
 | `src/components/status_icons.rs` | Shared status/flag inline SVG icon set (applied/failed/manual/skipped plus the issue mark), declared through a `status_icon!` macro and re-exported from `components/mod.rs` | `IconCheck`, `IconInfo`, `IconX`, `IconWrench`, `IconMinus` |
 | `src/components/icons.rs` | The brand mark, a Vickers hardness indent, and the disclosure chevron. The module is private; callers reach it as `super::icons::...` | `IconMark`, `IconChevron` |
 | `src/components/load_error.rs` | What a list shows when it could not be read: The reason and a "Try again" button, in place of an empty state | `LoadError` |
@@ -821,7 +860,7 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `packaging/debian/changelog` | Debian changelog |
 | `packaging/debian/postinst` | Post-installation script (systemd reload, permissions) |
 | `packaging/debian/prerm` | Pre-removal script (stop/disable timer) |
-| `packaging/debian/copyright` | Machine-readable copyright file: Apache-2.0 for the project's own files, OFL-1.1 with its full text for the three embedded fonts |
+| `packaging/debian/copyright` | Machine-readable copyright file: Apache-2.0 for the project's own files, OFL-1.1 and LPPL-1.3c with their full texts for the embedded fonts |
 
 ---
 
@@ -867,7 +906,7 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/screenshots/build.py` | Assembles the screenshot harness's `serve/` directory: a copy of the prebuilt `crates/hardener-ui/dist`, plus `gui-tests/tauri-mock.js` injected ahead of the WASM module so `is_tauri_available()` sees a runtime, plus an animation/transition killer so headless virtual time settles on a deterministic frame. Refuses when `dist/` is absent rather than serving an empty directory, since it cannot build the frontend and a missing one otherwise looks like a broken page |
 | `scripts/screenshots/serve.py` | Localhost SPA server on port 8137 for that directory: unknown paths fall back to `index.html`, so the Leptos client-side router resolves `/analysis`, `/fleet-apply` and the rest |
 | `scripts/screenshots/shoot.py` | Captures the seven static routes through `chromium --headless --screenshot`, trimmed to content height. Cannot reach a state behind a click, which is why `capture-docs.js` exists beside it |
-| `scripts/screenshots/capture-docs.js` | Drives all 23 states `docs/assets/screenshots/` documents, at a fixed 1920x1080, with Playwright out of `gui-tests/node_modules`. Each shot names a `ready` selector that exists ONLY in the state it claims and fails when it never appears: twelve of the first run's twenty-three failed on selectors guessed from the previous corpus, and a capture step that clicked and hoped would have written a plausible PNG of the wrong screen |
+| `scripts/screenshots/capture-docs.js` | Drives all 27 states `docs/assets/screenshots/` documents, at a fixed 1920x1080, with Playwright out of `gui-tests/node_modules`. Each shot names a `ready` selector that exists ONLY in the state it claims and fails when it never appears: twelve of the first run's twenty-three failed on selectors guessed from the previous corpus, and a capture step that clicked and hoped would have written a plausible PNG of the wrong screen |
 | `scripts/screenshots/mock-scan.json` | Curated demo `get_latest_scan` payload, wire-shaped like `hardener_types::ScanResult`. `build.py` copies it into `serve/` and nothing reads it there: `tauri-mock.js` answers that command itself, for `shoot.py` and `capture-docs.js` alike |
 | `scripts/screenshots/mock-reports.json` | Curated `generate_compliance_report` payload, real `ComplianceReport` JSON, regenerable with `hardener report --scenario all --report-format json --quiet`. Copied like `mock-scan.json`, and read by nothing either |
 | `scripts/screenshots/README.md` | How to run the harness, and why its IPC fixture is `gui-tests/tauri-mock.js` rather than a copy of its own |
@@ -896,7 +935,7 @@ pub async fn validate_config(path: String) -> Result<ConfigSummary, String>
 | `scripts/validate/validate_write_sites.py` | File-creation site registry: every plugin call site that creates a file is classified on two questions, `ensured` or `exempt` for its parent directory and `declared` or `exempt` for its plugin's pre-apply checkpoint, each with a written reason; the `cp` sites are additionally asserted to copy with both `-p` and `--no-dereference` |
 | `scripts/validate/validate_unit_state_reads.py` | Unit state read registry: every `systemctl is-enabled` call site declares whether it judges systemd's word or its exit status and why, with the declared answer cross-checked against whether the enclosing function reads `output.success()` |
 | `scripts/validate/validate_test_assertions.py` | Test assertion reachability across the whole tree: every test function must reach an assertion on every path through its body, so a test cannot exit 0 having asserted nothing while still counting towards the suite total. A `match` with every arm asserting, an `if`/`else` chain ending in a bare `else`, and a `for` over a table written at the site (in the header, or bound just above by a non-`mut` `let` or `const`) all satisfy it; an `if` with no `else`, a loop over a `let mut` binding, and a loop over a table declared in another file do not |
-| `scripts/validate/validate_contrast.py` | Colour contrast validator: the static half of contrast checking. Weighs every foreground and background pair `crates/hardener-ui/styles.css` declares together in one rule, across all seven themes, translucent fills included, each `rgba()` composited over every opaque `--bg-*` surface the theme declares and scored on the best of those ratios so that a failure holds whatever the real ancestor turns out to be |
+| `scripts/validate/validate_contrast.py` | Colour contrast validator: the static half of contrast checking. Weighs every foreground and background pair that `crates/hardener-ui/styles.css` or a design sheet declares together in one rule, across all seven themes, translucent fills included, each `rgba()` composited over every opaque `--bg-*` surface the theme declares and scored on the best of those ratios so that a failure holds whatever the real ancestor turns out to be |
 | `scripts/validate/validate_directory_modes.py` | Directory mode registry: every file that states a mode for the packaged directories agrees with the authority |
 | `scripts/validate/validate_gitignore.py` | Ignore rules: every documented claim that a path is ignored holds, and no file is both tracked and ignored without a reason |
 | `scripts/validate/validate_test_counts.py` | Test counts: the figures the evidence ledger states, held to the tree |
@@ -1029,9 +1068,9 @@ compares every row with the tree on each run. Treat them as the size of each
 crate's declared test surface, and read the workspace run itself for what
 passed.
 
-The table covers the ten crates under `crates/` and sums to 2842. The eleventh
+The table covers the ten crates under `crates/` and sums to 2907. The eleventh
 workspace member, `src-tauri`, carries 201 more, which is why the tree total the
-evidence ledger records is 3043 and not this table's sum.
+evidence ledger records is 3108 and not this table's sum.
 
 | Crate | Unit Tests | Integration Tests | Annotations |
 |-------|------------|-------------------|-------------|
@@ -1044,7 +1083,7 @@ evidence ledger records is 3043 and not this table's sum.
 | hardener-plugins | `lib.rs`, `strictness.rs`, `scan_outcome.rs`, `shell_config.rs`, and eight of the nine plugin modules, `updates` being tested from `tests/` only (`ssh/dropin.rs`, `ssh/include.rs`, `kernel/divergence.rs`, `firewall/divergence.rs`, `ssh/divergence.rs`, `ssh/staleness.rs`, `mac/divergence.rs`, `services/divergence.rs`, `audit/divergence.rs` and `audit/never_task.rs` also carry their own) | `*_tests.rs` (9 files), `*_mock_tests.rs` (10 files: one per plugin, plus `pam_hashing_mock_tests.rs`), `ssh_integration_tests.rs`, `common/mod.rs` | 1269 |
 | hardener-core | `config.rs`, `config/scope.rs`, `config_loader.rs`, `config_validation.rs`, `plugin.rs`, `inventory.rs`, `context.rs`, `config_write.rs`, `executor/local.rs`, `executor/ssh.rs`, `executor/login_check.rs` | `config_env_precedence.rs`, `config_tests.rs`, `context_tests.rs`, `inventory_shared_path.rs`, `mock_executor_tests.rs`, `plugin_manager_tests.rs`, `registry_tests.rs`, `ssh_executor_tests.rs` | 274 |
 | hardener-types | `lib.rs`, `remote.rs`, `scheduler.rs`, `time.rs` | `time_library_guard.rs` | 98 |
-| hardener-ui | `keyboard.rs`, `state/mod.rs`, `utils/mod.rs`, `utils/theme.rs`, `pages/fleet_apply_page.rs`, and eight of `components/`: `area_map.rs`, `compliance_tab.rs`, `configure_section.rs`, `fleet_outcome_row.rs`, `modal.rs`, `scan_history_tab.rs`, `schedule_section.rs`, `security_score.rs` | - | 181 |
+| hardener-ui | `keyboard.rs`, `state/mod.rs`, `utils/mod.rs`, `utils/theme.rs`, `utils/design.rs`, `pages/fleet_apply_page.rs`, the four drawn designs under `designs/`, and eight of `components/`: `area_map.rs`, `compliance_tab.rs`, `configure_section.rs`, `fleet_outcome_row.rs`, `modal.rs`, `scan_history_tab.rs`, `schedule_section.rs`, `security_score.rs` | - | 246 |
 
 ### Executor and Mock Test Files
 
@@ -1064,9 +1103,9 @@ counts measured the same way as the table above, last re-counted on
 
 ## GUI Tests (Playwright + Desktop)
 
-**231 Playwright tests in 14 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 44 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
+**235 Playwright tests in 14 files target the Web UI across every distro in `DISTRO_ORDER`.** The last container run, the v1.11.1 release run of 2026-12-20, was green on all seven at 187 of 187. The 48 added since have not run in that suite yet. [distribution-validation.md](distribution-validation.md) holds the readings. Separately from the Web UI suite, **89 desktop checks validate the Tauri app** through `scripts/test/run-desktop-tests.sh`, 43 in `tauri-ux-test.sh` and 46 in `tauri-functional-test.sh`, and **`gui-tests/run-tests.mjs` carries 28 checks** over keyboard navigation, themes, ARIA, clipboard and the TabBar. Those three figures are counts of distinct check names in the sources, not readings.
 
-The rows below were counted again from the spec files on 2026-12-25, and they add up to the 231. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
+The rows below were counted again from the spec files on 2026-12-25, and they add up to the 235. They are written by hand and no validator reads them, and they had been too low since August, so check a row against its file before you quote it.
 
 ### Test Files
 
@@ -1082,7 +1121,7 @@ The rows below were counted again from the spec files on 2026-12-25, and they ad
 | `gui-tests/debug-tabs.mjs` | Tab system debugging helper |
 | `gui-tests/tests/helpers.js` | Shared test helpers and utilities |
 | `gui-tests/tests/dashboard.spec.js` | T-DASH-01..13 (13 tests): Score, scan trigger, navigation and its shortcuts, activity, the area map |
-| `gui-tests/tests/analysis.spec.js` | T-FIND-01..20, T-COMP-01..12, T-EXC-01..05 (38 tests): Findings, the state label, the lockout between a plain and a privileged scan, compliance and its filters, and finding-row exception authoring. T-FIND-18 runs once on Analysis and once on the Dashboard |
+| `gui-tests/tests/analysis.spec.js` | T-FIND-01..23, T-COMP-01..13, T-EXC-01..05 (42 tests): Findings, the state label, the lockout between a plain and a privileged scan, compliance and its filters, and finding-row exception authoring. T-FIND-18 runs once on Analysis and once on the Dashboard |
 | `gui-tests/tests/hardening.spec.js` | T-CONF-01..16, T-HIST-01..06 and 11..16, T-APPLY-01..05, T-DIVG-01..05 (39 tests): Configure, history, what an executed apply produces, and the rollback modal's divergence section. T-DIVG-03 is parameterised over two widths (`-wide`, `-narrow`), so the five DIVG ids run as 6 tests |
 | `gui-tests/tests/rollback-modal.spec.js` | T-RBM-01..09 (9 tests): the rollback modal's lifecycle around that divergence section |
 | `gui-tests/tests/modal.spec.js` | T-MODAL-01..09 (9 tests): What the shared modal shell gives every dialog, which is the Tab trap, focus return and Escape, and the host dialog while its save runs |
@@ -1109,4 +1148,4 @@ The rows below were counted again from the spec files on 2026-12-25, and they ad
 
 ---
 
-**Last Updated**: 2026-12-24
+**Last Updated**: 2026-12-25

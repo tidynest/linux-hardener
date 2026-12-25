@@ -1,6 +1,6 @@
 # Project Scripts
 
-**Last Updated**: 2026-12-24
+**Last Updated**: 2026-12-25
 
 This directory contains utility scripts for the Linux Hardening Tool project.
 
@@ -1356,10 +1356,10 @@ Two scripts run the Playwright Web UI suite inside nspawn containers, and two ru
 **Script**: `run-gui-tests.sh`
 
 **Purpose**: Host orchestrator that runs the Playwright Web UI suite across
-every distro in `DISTRO_ORDER`. The suite is **231 tests in 14 files**, counted
+every distro in `DISTRO_ORDER`. The suite is **235 tests in 14 files**, counted
 from the spec files. The last full run was the v1.11.1 release run on 2026-12-20:
 187 of 187 on all seven distributions, 44 screenshots each, 3.8 to 4.2 minutes
-each. The 44 tests added since have not run in the containers yet. Readings are
+each. The 48 tests added since have not run in the containers yet. Readings are
 in [distribution-validation.md](../docs/reference/distribution-validation.md).
 The count is partly generated rather than literal, which is why `npx
 playwright test --list` is the way to read it:

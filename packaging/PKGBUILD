@@ -7,7 +7,7 @@ arch=('x86_64')
 url="https://github.com/tidynest/linux-hardener"
 # The binaries embed Noto Sans, Martian Mono and IBM Plex Sans, which are
 # under the SIL OFL 1.1; package() installs their licence texts.
-license=('Apache-2.0' 'OFL-1.1')
+license=('Apache-2.0' 'OFL-1.1' 'LPPL-1.3c')
 # Carries an existing install across the rename from linux-system-hardener
 # (#51), at the moment somebody installs this package. `conflicts` stops both
 # being installed at once, `replaces` makes the removal automatic rather than
@@ -162,12 +162,15 @@ WRAPPER
     install -dm700 "$pkgdir/var/lib/linux-hardener"
     install -dm700 "$pkgdir/var/log/linux-hardener"
 
-    # Licence and docs. The three fonts the binaries embed are under the SIL
-    # OFL 1.1, which requires its text to travel with every copy.
+    # Licence and docs. The fonts the binaries embed are under the SIL OFL 1.1
+    # and the LPPL 1.3c, which require their texts to travel with every copy.
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/" \
         crates/hardener-compliance/src/fonts/LICENSE-noto-sans.txt \
         crates/hardener-ui/fonts/LICENSE-ibm-plex-sans.txt \
-        crates/hardener-ui/fonts/LICENSE-martian-mono.txt
+        crates/hardener-ui/fonts/LICENSE-martian-mono.txt \
+        crates/hardener-ui/fonts/LICENSE-noto.txt \
+        crates/hardener-ui/fonts/LICENSE-open-sans-condensed.txt \
+        crates/hardener-ui/fonts/LICENSE-hardener-schola.txt
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

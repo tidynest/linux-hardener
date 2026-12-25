@@ -2,8 +2,8 @@ Name:           linux-hardener
 Version:        1.11.1
 Release:        1%{?dist}
 Summary:        Linux security automation: scanning, hardening, and rollback
-# OFL-1.1 covers the fonts the binaries embed; %files ships their texts.
-License:        Apache-2.0 AND OFL-1.1
+# OFL-1.1 and LPPL-1.3c cover the fonts the binaries embed; %files ships their texts.
+License:        Apache-2.0 AND OFL-1.1 AND LPPL-1.3c
 URL:            https://github.com/tidynest/linux-hardener
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
@@ -103,6 +103,9 @@ systemctl daemon-reload || true
 %license crates/hardener-compliance/src/fonts/LICENSE-noto-sans.txt
 %license crates/hardener-ui/fonts/LICENSE-ibm-plex-sans.txt
 %license crates/hardener-ui/fonts/LICENSE-martian-mono.txt
+%license crates/hardener-ui/fonts/LICENSE-noto.txt
+%license crates/hardener-ui/fonts/LICENSE-open-sans-condensed.txt
+%license crates/hardener-ui/fonts/LICENSE-hardener-schola.txt
 %doc README.md
 %doc packaging/assets/config.toml.example
 %{_bindir}/hardener

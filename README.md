@@ -252,14 +252,23 @@ The finding prints the command that copies the file into `/etc` for you. See the
 </p>
 <p align="center">
   <img src="docs/assets/screenshots/hardening.png" alt="System Hardening: security profiles and per-plugin selection" width="49%">
-  <img src="docs/assets/screenshots/settings.png" alt="Settings: theme picker and build information" width="49%">
+  <img src="docs/assets/screenshots/settings.png" alt="Settings: the five designs and the colour themes" width="49%">
 </p>
 <p align="center">
   <img src="docs/assets/screenshots/fleet-apply.png" alt="Fleet Apply: staged preview and execute across hosts" width="49%">
   <img src="docs/assets/screenshots/analysis-findings.png" alt="Security Analysis: findings grouped by severity" width="49%">
 </p>
 
-<p align="center"><sub>The real Leptos/WASM interface on the default Tempered theme, captured on 2026-12-24 after the redesign that follows 1.11.1, against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 231-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these five do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
+<p align="center">
+  <img src="docs/assets/screenshots/dashboard-strip-board.png" alt="The dashboard in the Strip Board design" width="49%">
+  <img src="docs/assets/screenshots/dashboard-front-panel.png" alt="The dashboard in the Front Panel design" width="49%">
+</p>
+<p align="center">
+  <img src="docs/assets/screenshots/dashboard-plain-letter.png" alt="The dashboard in the Plain Letter design" width="49%">
+  <img src="docs/assets/screenshots/dashboard-tempered-steel.png" alt="The dashboard in the Tempered Steel design" width="49%">
+</p>
+
+<p align="center"><sub>The real Leptos/WASM interface on the default Star Fort design, captured on 2026-12-25 after the redesign that follows 1.11.1, against the test fixture rather than a live scan, which is why the hosts read <code>web-01</code> and <code>db-01</code>. The fixture is <code>gui-tests/tauri-mock.js</code>, driven by the 235-case Playwright suite, so these are reproducible on any machine and contain no data from anyone's system. The Hosts and Scheduler screens, and the states these do not reach, are in <a href="docs/assets/screenshots/">docs/assets/screenshots</a>.</sub></p>
 
 ---
 
@@ -351,8 +360,8 @@ lives at `~/.config/linux-hardener/hosts.toml`.
    "Nothing to Apply" when the selection would change nothing.
 6. Roll back from **Hardening History** if needed.
 
-Seven pages, reached from the row across the top. Seven colour themes, two of
-them light and one at WCAG AAA contrast for text.
+Seven pages. Settings has five designs to choose from, each in seven colour
+themes, one of them at WCAG AAA contrast for text.
 
 | Shortcut | Action |
 |---|---|
@@ -634,4 +643,4 @@ Project, OpenSSH, ssh-audit and others.
 **Contact**: tidynest@proton.me
 **Repository**: https://github.com/tidynest/linux-hardener
 
-**Last Updated**: 2026-12-24
+**Last Updated**: 2026-12-25

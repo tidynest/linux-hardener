@@ -74,14 +74,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **The desktop app has a new design.** Every screen is laid out again around
-  the colours of tempered steel, which now carry the severity scale. The pages
-  sit in a row across the top, where the sidebar was. The dashboard opens with
-  the score at full size and one plate per hardening area, and an area whose
-  worst finding is high no longer shares the medium colour. The protection
-  level, the nine areas and the change count take the space the preview's small
-  text had. `DESIGN.md` records the direction.
-- **Seven new themes replace the old palettes.** Tempered, Cyanotype, Olive
+- **The desktop app is redesigned.** Every screen is laid out again. An area
+  whose worst finding is high no longer shares the medium colour. The
+  protection level, the nine areas and the change count take the space the
+  preview's small text had. `DESIGN.md` records the direction.
+- **Five designs to choose from.** Settings now has Star Fort, Strip Board,
+  Front Panel, Plain Letter and Tempered Steel. Each changes the layout, the
+  type and the drawings of every page, and each comes in all seven colour
+  themes. Star Fort is the first one you see. The choice applies at once and is
+  remembered. The default theme is called Original, because it is each design's
+  own colours.
+- **Seven new themes replace the old palettes.** Original, Cyanotype, Olive
   Drab, Greenbar, Verdigris, Zinc and High Contrast. Greenbar and Zinc are
   light. A saved choice stays on the same slot and takes its new palette.
 - **Findings list the areas without a result last.** The line above the
@@ -111,6 +114,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A score of 0 no longer stands for "nothing was measured".** When policy
+  excluded every control of a framework, it read 0/100 and Critical. It now
+  reads "Not scored", and it does not pull the security score down.
+- **An area whose scan failed is listed on Findings, with its reason.** It was
+  left out, and when every area failed the page said that there were no
+  findings.
+- **The severity filter shows the value it filters by.** After a visit to
+  another page it read "All" while it still hid the lower severities.
 - **Score bars could stay empty in the desktop window.** Their width was set in
   a `style` attribute, which the app's content security policy refuses. The
   widths are now set in a way the policy allows.
@@ -9069,4 +9080,4 @@ Configuration file support with layered loading, compliance framework reporting 
 [1.0.1]: https://github.com/tidynest/linux-hardener/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/tidynest/linux-hardener/releases/tag/v1.0.0
 
-**Last Updated**: 2026-12-24
+**Last Updated**: 2026-12-25
