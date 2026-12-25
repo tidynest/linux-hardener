@@ -63,16 +63,7 @@ fn findings_are_counted_by_severity() {
         .map(|run| run.mark)
         .filter(|mark| *mark != Mark::None)
         .collect();
-    assert_eq!(
-        marks,
-        [
-            Mark::Critical,
-            Mark::High,
-            Mark::Medium,
-            Mark::Low,
-            Mark::Excepted
-        ]
-    );
+    assert_eq!(marks, [Mark::Critical, Mark::High, Mark::Medium, Mark::Low]);
 }
 
 #[test]

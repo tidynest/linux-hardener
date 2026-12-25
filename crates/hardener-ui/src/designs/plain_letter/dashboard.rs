@@ -2,8 +2,7 @@
 //! what was not measured, then the nine areas and the frameworks as tables.
 
 use super::words::{
-    Mark, Run, Unmeasured, count, findings_sentence, framework_name, needing_attention,
-    score_sentence,
+    Mark, Run, Unmeasured, findings_sentence, framework_name, needing_attention, score_sentence,
 };
 use super::written;
 use crate::components::{
@@ -31,10 +30,13 @@ pub fn dashboard() -> AnyView {
     let unmeasured = move || results.with(|r| Unmeasured::of(&area_tiles(r)));
     let has_gap = move || scanned() && unmeasured().total() != 0;
     let tally = move || results.with(|r| unchecked_tally(r));
+    let areas = area_tiles(&[]).len();
+    // A score is only worth reading when at least one area gave a result.
     let score = Signal::derive(move || {
-        app_state
-            .compliance_reports
-            .with(|reports| (!reports.is_empty()).then(|| calculate_all_scores(reports).0))
+        app_state.compliance_reports.with(|reports| {
+            (!reports.is_empty() && unmeasured().total() < areas)
+                .then(|| calculate_all_scores(reports).0)
+        })
     });
 
     let opening = move || {
@@ -47,19 +49,15 @@ pub fn dashboard() -> AnyView {
         let mut runs = score_sentence(score.get());
         runs.extend(findings_sentence(
             counts(),
-            area_tiles(&[]).len(),
+            areas,
             unmeasured().total(),
             tally().total,
         ));
         written(runs)
     };
-    let fixable = move || {
-        scanned()
-            .then(|| needing_attention(counts()))
-            .filter(|n| *n > 0)
-    };
+    let fixable = move || needing_attention(counts()) > 0;
     let scan_class = move || {
-        if fixable().is_some() {
+        if fixable() {
             "btn score-scan-btn"
         } else {
             "btn btn-primary score-scan-btn"
@@ -85,8 +83,9 @@ pub fn dashboard() -> AnyView {
                         <p class="pl-say">{move || written(unmeasured().sentence())}</p>
                     </Show>
                     <div class="pl-actions">
-                        {move || fixable().map(|n| view! {
-                            <A href="/hardening" attr:class="btn btn-primary">{fix_label(n)}</A>
+                        // Not a promise to fix them all: Some areas only report.
+                        {move || fixable().then(|| view! {
+                            <A href="/hardening" attr:class="btn btn-primary">"Choose fixes in Hardening"</A>
                         })}
                         <button
                             class=scan_class
@@ -144,13 +143,6 @@ pub fn dashboard() -> AnyView {
         </div>
     }
     .into_any()
-}
-
-fn fix_label(findings: usize) -> String {
-    match findings {
-        1 => "Fix the finding in Hardening".to_string(),
-        n => format!("Fix the {} in Hardening", count(n, "finding")),
-    }
 }
 
 /// The opening when no result is loaded. A scan from an earlier run of the app

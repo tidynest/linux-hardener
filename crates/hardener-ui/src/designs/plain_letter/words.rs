@@ -278,12 +278,11 @@ pub fn findings_sentence(
         )));
     }
     if counts.excepted > 0 {
-        runs.push(plain("Your policy "));
-        runs.push(run(
-            Mark::Excepted,
-            format!("excepts {}", more(counts.excepted, total + counts.info > 0)),
-        ));
-        runs.push(plain(". "));
+        // The strike stays off this sentence: It would cancel the words.
+        runs.push(plain(format!(
+            "Your policy excepts {}. ",
+            more(counts.excepted, total + counts.info > 0)
+        )));
     }
     runs
 }
