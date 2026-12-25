@@ -168,7 +168,14 @@ fn the_pen_writes_every_printable_value_a_scan_is_likely_to_report() {
 /// A missing stroke must not swallow a character: The caller sets type instead.
 #[test]
 fn the_pen_refuses_what_it_cannot_write_in_full() {
-    for text in ["", "   ", "a\u{e5}b", "a|b", "/etc/ssh/sshd_config.d/x", &"xx ".repeat(48)] {
+    for text in [
+        "",
+        "   ",
+        "a\u{e5}b",
+        "a|b",
+        "/etc/ssh/sshd_config.d/x",
+        &"xx ".repeat(48),
+    ] {
         assert!(pen::write(text).is_none(), "{text:?}");
     }
 }
