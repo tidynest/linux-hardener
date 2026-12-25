@@ -8,9 +8,9 @@ mod geometry;
 mod words;
 
 use super::{ConfigureView, FindingsView};
-use crate::components::{area_tiles, calculate_all_scores, live_counts};
+use crate::components::{LiveCounts, area_tiles, calculate_all_scores, live_counts};
 use crate::state::AppState;
-use crate::types::Finding;
+use crate::types::{ComplianceReport, Finding};
 use crate::utils::{score_band, score_band_label, severity_class, severity_label};
 use geometry::Selector;
 use leptos::prelude::*;
@@ -94,6 +94,16 @@ fn knob(
     }
 }
 
+/// The score of the machine, or nothing where no framework could be scored.
+/// The shared sum gives 0 for both, and a needle at 0 claims a measurement.
+fn machine_score(reports: &[ComplianceReport]) -> Option<i32> {
+    let (score, frameworks) = calculate_all_scores(reports);
+    frameworks
+        .iter()
+        .any(|framework| framework.score.is_some())
+        .then_some(score)
+}
+
 /// A counter with one wheel to a digit. The number is always in words nearby.
 fn counter(value: Option<usize>, width: usize) -> impl IntoView {
     view! {
@@ -106,24 +116,32 @@ fn counter(value: Option<usize>, width: usize) -> impl IntoView {
     }
 }
 
+/// A lamp with its count in it, or an unlit one for none.
+fn lamp(class: &str, n: usize) -> impl IntoView + use<> {
+    let class = if n == 0 { "fp-lamp-off" } else { class };
+    view! { <i class=format!("fp-lamp {class}")>{(n > 0).then_some(n)}</i> }
+}
+
 /// The page selector, the condition of the machine and the time of its last
 /// scan. The last two are hidden from a screen reader, which has the posture
 /// strip with the same readings. The stylesheet hides that strip from view.
 pub fn masthead_part() -> AnyView {
     let app_state = expect_context::<AppState>();
     let path = use_location().pathname;
-    let score = move || {
-        let reports = app_state.compliance_reports.get();
-        (!reports.is_empty()).then(|| calculate_all_scores(&reports).0)
+    let score = move || app_state.compliance_reports.with(|r| machine_score(r));
+    let tiles = move || area_tiles(&app_state.scan_results.get());
+    let without_result = move || words::areas_without_result(&tiles());
+    // Nothing is known where no area has a result, and an unlit lamp must not
+    // pass for a clean one.
+    let live = move |read: fn(&LiveCounts) -> usize| {
+        let tiles = tiles();
+        (words::areas_without_result(&tiles) < tiles.len())
+            .then(|| read(&live_counts(&app_state.scan_results.get())))
     };
-    let counts = move || live_counts(&app_state.scan_results.get());
-    let without_result =
-        move || words::areas_without_result(&area_tiles(&app_state.scan_results.get()));
-    let lamp = |class: &'static str, n: usize| {
-        if n == 0 {
-            view! { <i class="fp-lamp fp-lamp-off"></i> }.into_any()
-        } else {
-            view! { <i class=format!("fp-lamp {class}")>{n}</i> }.into_any()
+    let severity = move |word: &'static str, class: &'static str, read| {
+        move || {
+            let n = live(read);
+            view! { {lamp(class, n.unwrap_or(0))} {words::severity_line(n, word)} }
         }
     };
 
@@ -138,9 +156,12 @@ pub fn masthead_part() -> AnyView {
                     {move || score().map_or("None", |s| score_band_label(score_band(s)))}
                 </span>
             </p>
-            <p>{move || lamp("severity_critical", counts().critical)}"critical findings"</p>
-            <p>{move || lamp("severity_high", counts().high)}"high findings"</p>
-            <p>{move || lamp("fp-lamp-none", without_result())}"areas with no result"</p>
+            <p>{severity("critical", "severity_critical", |c| c.critical)}</p>
+            <p>{severity("high", "severity_high", |c| c.high)}</p>
+            <p>
+                {move || lamp("fp-lamp-none", without_result())}
+                {move || if without_result() == 1 { "area with no result" } else { "areas with no result" }}
+            </p>
             <p>
                 <i
                     class="fp-lamp fp-lamp-off"

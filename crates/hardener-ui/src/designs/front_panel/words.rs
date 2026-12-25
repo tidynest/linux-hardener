@@ -36,11 +36,29 @@ pub fn areas_without_result(tiles: &[AreaTile]) -> usize {
         .count()
 }
 
+/// What a severity lamp in the condition box stands for. `None` is a machine
+/// with no result, which is not the same as none found.
+pub fn severity_line(n: Option<usize>, word: &str) -> String {
+    match n {
+        None => format!("{word} not known"),
+        Some(0) => format!("no {word} findings"),
+        Some(1) => format!("{word} finding"),
+        Some(_) => format!("{word} findings"),
+    }
+}
+
+/// The areas the slip has no counts for, or nothing when it covers them all.
+pub fn missing_line(tiles: &[AreaTile]) -> Option<String> {
+    let missing = areas_without_result(tiles);
+    (missing > 0).then(|| format!("{}, no result", count(missing, "area", "areas")))
+}
+
 /// The line under the lamps: The sum, and what a policy exception keeps out
 /// of it.
 pub fn matrix_note(tiles: &[AreaTile]) -> String {
-    if tiles.iter().all(|t| t.status == AreaStatus::NotScanned) {
-        return "Nothing has been scanned, so no lamp can light.".to_string();
+    let missing = areas_without_result(tiles);
+    if missing == tiles.len() {
+        return "No area has a result, so no lamp can light.".to_string();
     }
     let live: usize = tiles
         .iter()
@@ -48,7 +66,12 @@ pub fn matrix_note(tiles: &[AreaTile]) -> String {
         .map(|c| c.critical + c.high + c.medium + c.low + c.info)
         .sum();
     let excepted: Vec<&AreaTile> = tiles.iter().filter(|t| t.counts.excepted > 0).collect();
-    let open = format!("{} open.", count(live, "finding", "findings"));
+    let open = if live == 0 && missing > 0 {
+        let read = count(tiles.len() - missing, "area", "areas");
+        format!("No findings in the {read} scanned.")
+    } else {
+        format!("{} open.", count(live, "finding", "findings"))
+    };
     let total = excepted.iter().map(|t| t.counts.excepted).sum();
     let exceptions = count(total, "policy exception", "policy exceptions");
     match excepted.as_slice() {

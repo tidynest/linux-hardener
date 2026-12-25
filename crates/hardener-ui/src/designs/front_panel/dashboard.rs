@@ -1,12 +1,12 @@
 //! The dashboard: The needle meter, the lamps by area, the activity slip and
 //! one edgewise meter to each framework.
 
-use super::counter;
 use super::geometry::{
     DIAL_CX, DIAL_CY, DIAL_R, dial_angle, dial_arc, dial_ticks, edge_pointer, edge_ticks, edge_y,
     needle_angle, polar,
 };
-use super::words::{band_note, count_lines, critical_note, matrix_note, meter_name};
+use super::words::{band_note, count_lines, critical_note, matrix_note, meter_name, missing_line};
+use super::{counter, lamp, machine_score};
 use crate::components::{
     AreaStatus, AreaTile, LiveCounts, area_href, area_status_text, area_tile_class, area_tiles,
     calculate_all_scores, live_counts,
@@ -103,9 +103,19 @@ fn dial(score: impl Fn() -> Option<i32> + Send + Sync + 'static) -> impl IntoVie
 
 fn score_plate() -> impl IntoView {
     let app_state = expect_context::<AppState>();
-    let score = move || {
-        let reports = app_state.compliance_reports.get();
-        (!reports.is_empty()).then(|| calculate_all_scores(&reports).0)
+    let score = move || app_state.compliance_reports.with(|r| machine_score(r));
+    let no_score = move || {
+        if app_state.compliance_reports.with(Vec::is_empty) {
+            (
+                "No score yet",
+                "A scan reads this machine's settings and changes nothing.",
+            )
+        } else {
+            (
+                "No score",
+                "No control in these frameworks applies to this machine.",
+            )
+        }
     };
     let tally = move || unchecked_tally(&app_state.scan_results.get());
     let deep_running = app_state.deep_scan_running;
@@ -134,10 +144,8 @@ fn score_plate() -> impl IntoView {
                         .into_any(),
                         None => view! {
                             <div class="fp-reading">
-                                <p class="score-empty-title">"No score yet"</p>
-                                <p class="score-empty-hint">
-                                    "A scan reads this machine's settings and changes nothing."
-                                </p>
+                                <p class="score-empty-title">{no_score().0}</p>
+                                <p class="score-empty-hint">{no_score().1}</p>
                             </div>
                         }
                         .into_any(),
@@ -151,7 +159,7 @@ fn score_plate() -> impl IntoView {
                     })}
                 </div>
             </div>
-            <Show when=move || score().is_some() && tally().total != 0>
+            <Show when=move || tally().total != 0>
                 <p class="score-honesty">
                     {move || unchecked_honesty_line(tally())}
                     <Show when=move || tally().privilege_would_help()>
@@ -244,10 +252,7 @@ fn area_row(tile: AreaTile, columns: &[LampColumn]) -> impl IntoView + use<> {
     let lamps = (tile.status == AreaStatus::Scanned).then(|| {
         columns
             .iter()
-            .map(|(_, class, read)| match read(&tile.counts) {
-                0 => view! { <i class="fp-lamp fp-lamp-off"></i> }.into_any(),
-                n => view! { <i class=format!("fp-lamp {class}")>{n}</i> }.into_any(),
-            })
+            .map(|(_, class, read)| lamp(class, read(&tile.counts)))
             .collect_view()
     });
     let class = format!("area-tile {}", area_tile_class(&tile));
@@ -279,11 +284,10 @@ fn activity_plate() -> impl IntoView {
             .with(|results| results.iter().map(|r| r.scan_findings.len()).sum::<usize>())
     };
     let score_line = move || {
-        let reports = app_state.compliance_reports.get();
-        (!reports.is_empty()).then(|| {
-            let score = calculate_all_scores(&reports).0;
-            format!("Score {score}, {}", score_band_label(score_band(score)))
-        })
+        app_state
+            .compliance_reports
+            .with(|r| machine_score(r))
+            .map(|score| format!("Score {score}, {}", score_band_label(score_band(score))))
     };
 
     view! {
@@ -317,6 +321,8 @@ fn activity_plate() -> impl IntoView {
                                     .into_iter()
                                     .map(|line| view! { <span>{line}</span> })
                                     .collect_view()}
+                                {move || missing_line(&area_tiles(&app_state.scan_results.get()))
+                                    .map(|line| view! { <span>{line}</span> })}
                             </li>
                         </Show>
                         {move || last_apply().map(|result| view! {
@@ -362,7 +368,7 @@ fn framework_plate() -> impl IntoView {
                 .map(|&framework| Reading {
                     name: meter_name(framework),
                     score: None,
-                    detail: "no scan yet".to_string(),
+                    detail: "no scan".to_string(),
                     unassessed: 0,
                     excluded: 0,
                 })
@@ -377,7 +383,7 @@ fn framework_plate() -> impl IntoView {
                 score: row.score,
                 detail: match row.score {
                     Some(_) => format!("{} of {}", row.passing, row.total),
-                    None => "no applicable controls".to_string(),
+                    None => "n/a".to_string(),
                 },
                 unassessed: row.manual_review,
                 excluded: row.excluded,
@@ -404,6 +410,7 @@ fn framework_plate() -> impl IntoView {
                     <span>"Per cent"</span>
                     <span>"Passed"</span>
                     <span>"Unassessed"</span>
+                    <span>"Excluded"</span>
                 </div>
                 <ul class="compliance-list">
                     {move || readings().into_iter().map(framework_meter).collect_view()}
@@ -449,7 +456,7 @@ fn framework_meter(reading: Reading) -> impl IntoView {
                 })}
                 {(reading.excluded != 0).then(|| view! {
                     <span class="compliance-excluded" title="Controls declared not applicable in configuration. These leave the score's denominator.">
-                        {format!("{} excluded by policy", reading.excluded)}
+                        {reading.excluded}<span class="sr-only">" excluded by policy"</span>
                     </span>
                 })}
             </span>
