@@ -315,10 +315,14 @@
   --frame: 17px;
   --block: 62px;
   --foot: calc(var(--frame) + var(--block));
-  --sheet-height: calc(100vh - var(--frame) - var(--foot));
+  --sheet-top: calc(var(--frame) + var(--banner));
+  --sheet-height: calc(100vh - var(--sheet-top) - var(--foot));
+  --banner: 0px;
+  --head: 68px;
   --z-frame: 30;
 
   /* Drawn as masks, so that they take the ink of the theme. */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10'%3E%3Cpath fill='%2317252f' d='M0 5.2L1.7 3.6L4.6 6.2L10.3 .4L12 2L4.8 9.6Z'/%3E%3C/svg%3E");
   --wall-critical: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 18'%3E%3Cpath d='M1 5H14l2 3l-1 2l3 3H1ZM51 5H38l-3 3l1 2l-3 3H51Z'/%3E%3C/svg%3E");
   --stones-critical: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 18'%3E%3Cpath d='M20 4l3-1l1 3l-3 1ZM28 2l3-1l1 3l-3 1ZM32 6l3-1l1 3l-3 1ZM25 7l3-1l1 3l-3 1ZM17 1l3-1l1 3l-3 1ZM34 1l3-1l1 3l-3 1Z'/%3E%3C/svg%3E");
   --wall-high: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 18'%3E%3Cpath d='M1 5H18l2 3l-1 2l3 3H1ZM51 5H34l-3 3l1 2l-3 3H51Z'/%3E%3C/svg%3E");
@@ -335,6 +339,10 @@
   --plan-baseline: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 62 62'%3E%3Cpath d='M41.0 12.1L42.4 9.8L49.0 9.6L49.9 16.1L47.9 17.9ZM50.8 23.0L53.3 22.1L58.6 26.1L55.0 31.7L52.4 31.8Z'/%3E%3C/svg%3E");
   --plan-secure: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 62 62'%3E%3Cpath d='M26.5 10.1L26.1 7.4L31.0 3.0L35.9 7.4L35.5 10.1ZM41.0 12.1L42.4 9.8L49.0 9.6L49.9 16.1L47.9 17.9ZM50.8 23.0L53.3 22.1L58.6 26.1L55.0 31.7L52.4 31.8ZM51.3 37.6L53.8 38.5L55.2 45.0L49.0 47.0L46.9 45.3ZM42.4 49.1L43.6 51.5L40.6 57.3L34.5 54.8L33.9 52.2Z'/%3E%3C/svg%3E");
   --plan-high: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 62 62'%3E%3Cpath d='M26.5 10.1L26.1 7.4L31.0 3.0L35.9 7.4L35.5 10.1ZM41.0 12.1L42.4 9.8L49.0 9.6L49.9 16.1L47.9 17.9ZM50.8 23.0L53.3 22.1L58.6 26.1L55.0 31.7L52.4 31.8ZM51.3 37.6L53.8 38.5L55.2 45.0L49.0 47.0L46.9 45.3ZM42.4 49.1L43.6 51.5L40.6 57.3L34.5 54.8L33.9 52.2ZM28.1 52.2L27.5 54.8L21.4 57.3L18.4 51.5L19.6 49.1ZM15.1 45.3L13.0 47.0L6.8 45.0L8.2 38.5L10.7 37.6ZM9.6 31.8L7.0 31.7L3.4 26.1L8.7 22.1L11.2 23.0ZM14.1 17.9L12.1 16.1L13.0 9.6L19.6 9.8L21.0 12.1Z'/%3E%3C/svg%3E");
+}
+
+[data-design="star-fort"]:has(.app-content > .error-banner) {
+  --banner: 56px;
 }
 
 [data-design="star-fort"] body {
@@ -489,7 +497,7 @@
 /* The head of a page: Its name, one line about it, and the tabs or buttons. */
 [data-design="star-fort"] .page-head {
   align-items: center;
-  min-height: 68px;
+  min-height: var(--head);
   padding: 12px var(--gutter);
   border-bottom: 1px solid var(--text);
   background-color: transparent;
@@ -583,6 +591,7 @@
   position: sticky;
   top: var(--frame);
   z-index: 25;
+  min-height: var(--banner);
   border-bottom: 1px solid var(--text);
 }
 
@@ -602,9 +611,13 @@
 
 [data-design="star-fort"] .modal {
   border: 1px solid var(--text);
-  outline: 3px double var(--text);
-  outline-offset: 4px;
-  box-shadow: 0 0 0 9px var(--bg-ground);
+  /* Shadows, because the outline goes when the dialog takes the focus. */
+  box-shadow:
+    0 0 0 4px var(--bg-ground),
+    0 0 0 5px var(--text),
+    0 0 0 6px var(--bg-ground),
+    0 0 0 7px var(--text),
+    0 0 0 11px var(--bg-ground);
   background-color: var(--bg-ground);
 }
 
@@ -647,9 +660,9 @@
 
 [data-design="star-fort"] .wordmark {
   min-height: 0;
-  padding: 0 20px;
-  font-family: var(--font-display);
-  font-size: 21px;
+  padding: 0 18px;
+  font-size: 20px;
+  font-weight: 700;
   letter-spacing: 0;
 }
 
@@ -749,6 +762,7 @@
 [data-design="star-fort"] .posture-seg,
 [data-design="star-fort"] .posture-band {
   gap: 5px;
+  white-space: nowrap;
 }
 
 [data-design="star-fort"] .posture-band {
@@ -771,7 +785,12 @@
   display: inline;
 }
 
-[data-design="star-fort"] .posture-busy .posture-stamp {
+[data-design="star-fort"]:has(.analysis-page) .posture-score {
+  flex-basis: 100%;
+}
+
+/* The head of the Analysis page gives the date already. */
+[data-design="star-fort"] :is(.posture-busy, .posture-strip:has(~ .app-main .analysis-page)) .posture-stamp {
   display: none;
 }
 
@@ -857,16 +876,33 @@
   }
 
   [data-design="star-fort"]:has(.analysis-page) .masthead {
-    --tail: 334px;
+    --tail: 358px;
   }
 
   [data-design="star-fort"]:has(.analysis-page) .posture-strip {
-    width: 160px;
+    width: 184px;
     padding: 0 10px;
   }
+}
 
-  [data-design="star-fort"]:has(.analysis-page) .posture-stamp {
-    display: none;
+/* The line about the page goes below its name, and the plan is smaller. */
+@media (max-width: 1239px) {
+  [data-design="star-fort"] .sf-plan-large .sf-score-max {
+    font-size: 17px;
+  }
+
+  [data-design="star-fort"] .review-group summary > .review-group-note {
+    padding-left: 0;
+  }
+
+  [data-design="star-fort"]:has(.hardening-page) {
+    --head: 84px;
+  }
+}
+
+@media (max-width: 1000px) {
+  [data-design="star-fort"]:has(.hardening-page) {
+    --head: 104px;
   }
 }
 
@@ -886,7 +922,7 @@
     order: 1;
     flex: 1;
     height: 46px;
-    font-size: 21px;
+    font-size: 20px;
   }
 
   [data-design="star-fort"] .masthead-end {
@@ -1123,13 +1159,13 @@
 
 [data-design="star-fort"] .sf-score-max {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
 }
 
 [data-design="star-fort"] .sf-key .sf-score {
   font-family: var(--font-sans);
-  font-size: 17px;
+  font-size: 19px;
 }
 
 [data-design="star-fort"] .sf-bastion {
@@ -1221,7 +1257,7 @@
 
 [data-design="star-fort"] .sf-sheet {
   position: sticky;
-  top: var(--frame);
+  top: var(--sheet-top);
   height: var(--sheet-height);
   min-height: 560px;
   margin: 0;
@@ -1579,10 +1615,6 @@
     linear-gradient(90deg, transparent 50%, var(--draw) 0) 0 100% / 26px 50% repeat-x;
 }
 
-[data-design="star-fort"] .compliance-unscored .compliance-bar {
-  border-style: dotted;
-}
-
 [data-design="star-fort"] .compliance-item > .compliance-detail {
   color: var(--text);
   font-size: 14px;
@@ -1604,19 +1636,16 @@
   color: inherit;
 }
 
+[data-design="star-fort"] .compliance-unscored {
+  grid-template-columns: 88px auto 1fr;
+}
+
 [data-design="star-fort"] .compliance-unscored .compliance-score {
-  grid-column: 2;
   font-weight: 500;
-  text-align: left;
 }
 
 [data-design="star-fort"] .compliance-unscored .compliance-bar {
   display: none;
-}
-
-[data-design="star-fort"] .compliance-unscored > .compliance-detail {
-  grid-column: 3 / -1;
-  white-space: nowrap;
 }
 
 [data-design="star-fort"] .recent-activity {
@@ -1703,7 +1732,7 @@
 [data-design="star-fort"] .tab-panel:has(> .findings-tab) {
   --key: max(270px, 21vw);
   --list: max(340px, 26vw);
-  --pane: calc(var(--sheet-height) - 68px);
+  --pane: calc(var(--sheet-height) - var(--head));
   position: relative;
   padding: 0;
 }
@@ -1865,7 +1894,7 @@
 /* The key */
 [data-design="star-fort"] .sf-key-column {
   grid-area: 1 / 1;
-  padding: 14px 12px 4px;
+  padding: 14px 22px 4px 8px;
 }
 
 [data-design="star-fort"] .sf-key {
@@ -1876,11 +1905,15 @@
 }
 
 [data-design="star-fort"] .sf-key-hint {
-  padding: 8px 14px 0;
+  padding: 8px 4px 0 18px;
 }
 
-[data-design="star-fort"] .findings-tab:has(> .empty-state) .sf-key-hint {
+[data-design="star-fort"] .findings-tab:has(> .empty-state) :is(.sf-key-hint, .sf-legend-lead) {
   display: none;
+}
+
+[data-design="star-fort"] .findings-tab:has(> .empty-state) .sf-legend-list {
+  margin-top: 14px;
 }
 
 [data-design="star-fort"] .sf-key-name {
@@ -1998,11 +2031,16 @@
   right: 0;
   bottom: 0;
   left: calc(var(--key) + var(--list));
-  padding: 18px 27px 22px;
+  padding: 18px 27px 0;
   overflow-y: auto;
+  scroll-padding-bottom: 74px;
 }
 
 [data-design="star-fort"] .sf-finding-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   font-family: var(--font-display);
   font-size: 34px;
   font-weight: 700;
@@ -2083,9 +2121,23 @@
   margin-top: 5px;
 }
 
+/* The app writes this label in capitals. */
+[data-design="star-fort"] .finding-exception-label {
+  text-transform: lowercase;
+}
+
+[data-design="star-fort"] .finding-exception-label::first-letter {
+  text-transform: uppercase;
+}
+
 [data-design="star-fort"] .finding-actions {
-  padding: 20px 0 0;
+  position: sticky;
+  bottom: 0;
   gap: 12px;
+  margin-top: 20px;
+  padding: 13px 0;
+  border-top: 1px solid var(--text);
+  background-color: var(--bg-ground);
 }
 
 @media (max-width: 1399px) {
@@ -2138,7 +2190,7 @@
 
 [data-design="star-fort"] .compliance-frameworks {
   gap: 0;
-  margin-bottom: 0;
+  margin-bottom: 24px;
   border: solid var(--text);
   border-width: 1px 0 0 1px;
 }
@@ -2153,13 +2205,15 @@
 }
 
 [data-design="star-fort"] .framework-chip::before {
+  width: 20px;
+  height: 20px;
   border-color: var(--text);
   background-color: var(--field);
 }
 
 [data-design="star-fort"] .framework-chip.selected::before {
   border-color: var(--text);
-  background-color: var(--works);
+  background: var(--tick) 50% 50% / 14px no-repeat var(--works);
 }
 
 [data-design="star-fort"] :is(.framework-chip, .framework-chip.selected):hover {
@@ -2172,6 +2226,7 @@
 
 [data-design="star-fort"] .compliance-reports {
   gap: 0;
+  border-top: 1px solid var(--text);
   margin: 0 calc(-1 * var(--gutter));
 }
 
@@ -2230,8 +2285,9 @@
   background-color: var(--stone);
 }
 
+/* Hatched, because its colour is close to the wall in some themes. */
 [data-design="star-fort"] :is(.compliance-shares, .compliance-count) .status-fail {
-  background-color: var(--stain);
+  background: repeating-linear-gradient(135deg, var(--stain) 0 4px, var(--draw) 4px 5px);
 }
 
 [data-design="star-fort"] :is(.compliance-shares, .compliance-count) .status-manual {
@@ -2373,7 +2429,7 @@
    ============================================================ */
 
 [data-design="star-fort"] .tab-panel:has(> .configure-section) {
-  --pane: calc(var(--sheet-height) - 68px);
+  --pane: calc(var(--sheet-height) - var(--head));
   padding: 0;
 }
 
@@ -2392,7 +2448,7 @@
   grid-row: 1 / -1;
   align-self: start;
   position: sticky;
-  top: var(--frame);
+  top: var(--sheet-top);
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
@@ -2897,6 +2953,7 @@
   width: 22px;
   height: 22px;
   border-color: var(--text);
+  background-color: transparent;
 }
 
 [data-design="star-fort"] .outcome-head {
@@ -3238,6 +3295,11 @@
 
 [data-design="star-fort"] .host-row-open .host-row-main :is(.host-row-expand, .host-row-detail, .host-row-chev, .host-score-name, .host-score b, .host-tally, .host-run) {
   color: inherit;
+}
+
+[data-design="star-fort"] .host-row-open .host-row-main input[type="checkbox"]:not(:checked) {
+  border-color: var(--on-accent);
+  background-color: transparent;
 }
 
 [data-design="star-fort"] .host-row-main:has(.host-row-expand:focus-visible) .host-row-id {
@@ -3672,6 +3734,11 @@
     border-left: 0;
     background-color: var(--bg-ground);
   }
+
+  /* Its height, so that the field in focus does not stop behind it. */
+  [data-design="star-fort"]:has(.fleet-ticket) {
+    scroll-padding-bottom: calc(var(--foot) + 130px);
+  }
 }
 
 /* ============================================================
@@ -3759,6 +3826,8 @@
 }
 
 [data-design="star-fort"] .schedule-when .scheduler-override-note {
+  display: block;
+  width: fit-content;
   border: 1px solid var(--draw);
   background-color: var(--works);
   color: var(--on-works);

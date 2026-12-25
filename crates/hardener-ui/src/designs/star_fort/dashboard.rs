@@ -165,14 +165,17 @@ fn Plan(areas: Memo<Vec<Area>>) -> impl IntoView {
     let fonts = RwSignal::new(false);
 
     let fit = move || {
-        if let Some(el) = sheet.get_untracked() {
+        if let Some(el) = sheet.try_get_untracked().flatten() {
             let (width, height) = (f64::from(el.offset_width()), f64::from(el.offset_height()));
             size.set(Some(frame(width, height)));
         }
     };
     Effect::new(move |_| {
+        // The error banner takes its height from the sheet, but only once both
+        // are on the page.
+        app_state.error_message.track();
         sheet.track();
-        fit();
+        request_animation_frame(fit);
     });
     let resize = window_event_listener(ev::resize, move |_| fit());
     on_cleanup(move || resize.remove());
@@ -225,19 +228,19 @@ fn Plan(areas: Memo<Vec<Area>>) -> impl IntoView {
                         } else {
                             14.0
                         };
-                        labels(&tiles[k], ".sf-line-out")
-                            .into_iter()
+                        let rows = labels(&tiles[k], ".sf-line-out");
+                        let past = |row: &web_sys::HtmlElement| match is_right(k) {
+                            true => 0.0,
+                            false => f64::from(row.offset_left() + row.offset_width()) + 5.0,
+                        };
+                        let edge = x + rows.iter().map(past).fold(0.0, f64::max);
+                        rows.iter()
                             .zip(targets(&areas[k], &drawings[k]))
                             .map(|(row, (end, is_breach))| {
-                                let past = if is_right(k) {
-                                    0.0
-                                } else {
-                                    f64::from(row.offset_left() + row.offset_width()) + 5.0
-                                };
                                 let y = at[k] + f64::from(row.offset_top()) + 10.0;
                                 let end = f.place(end, unit);
                                 Leader {
-                                    d: path(&f.leader(k, pt(x + past, y), end), false),
+                                    d: path(&f.leader(k, pt(x + past(row), y), edge, end), false),
                                     end,
                                     is_breach,
                                 }

@@ -25,7 +25,7 @@ pub struct Frame {
 pub fn frame(width: f64, height: f64) -> Frame {
     let reach = SECTOR.extent();
     let (mut left, mut right) = (124.0, 204.0);
-    let across = reach + 1.2;
+    let across = 2.0 * reach;
     let scale = ((height - 16.0) / 2.0 / (reach * 0.985))
         .min((width - left - right) / across)
         .max(60.0);
@@ -34,7 +34,7 @@ pub fn frame(width: f64, height: f64) -> Frame {
     right += (spare * 0.4).min(120.0);
     let rest = (width - left - right - across * scale).max(0.0);
     Frame {
-        centre: pt(left + 1.2 * scale + rest / 2.0, height / 2.0 + 2.0),
+        centre: pt(left + reach * scale + rest / 2.0, height / 2.0 + 2.0),
         scale,
         left,
         right,
@@ -97,6 +97,8 @@ impl Frame {
             let y = match k {
                 0 => return EDGE,
                 8 => self.centre.y - self.scale * 0.86,
+                // Between two points of the glacis, which reach far left here.
+                7 => self.centre.y,
                 _ => self.centre.y + angle.sin() * self.scale * 1.16,
             };
             y - heights[k] / 2.0
@@ -117,10 +119,12 @@ impl Frame {
     }
 
     /// From beside a line of a label to a point on the wall. `row` is the line's
-    /// free end at half the height of its first line of text.
-    pub fn leader(&self, k: usize, row: Pt, to: Pt) -> [Pt; 3] {
+    /// free end at half the height of its first line of text, and `edge` is where
+    /// the longest line of the label ends: A leader that bent before it would run
+    /// over the words of the next line.
+    pub fn leader(&self, k: usize, row: Pt, edge: f64, to: Pt) -> [Pt; 3] {
         let tail = if is_right(k) { -TAIL } else { TAIL };
-        [row, pt(row.x + tail, row.y), to]
+        [row, pt(edge + tail, row.y), to]
     }
 }
 

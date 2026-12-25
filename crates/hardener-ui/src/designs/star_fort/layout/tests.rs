@@ -13,7 +13,10 @@ const SIZES: [(f64, f64); 4] = [
 fn the_plan_stays_between_its_columns() {
     for (width, height) in SIZES {
         let f = frame(width, height);
-        assert!(f.centre.x - 1.2 * f.scale >= f.left - 0.01, "{width}");
+        assert!(
+            f.centre.x - SECTOR.extent() * f.scale >= f.left - 0.01,
+            "{width}"
+        );
         assert!(
             f.centre.x + SECTOR.extent() * f.scale <= width - f.right + 0.01,
             "{width}"
@@ -61,8 +64,16 @@ fn a_column_too_tall_for_the_sheet_is_noticed() {
 fn a_leader_leaves_its_label_on_the_side_of_the_plan() {
     let f = frame(1010.0, 804.0);
     let to = pt(500.0, 300.0);
-    let right = f.leader(2, pt(815.0, 300.0), to);
+    let right = f.leader(2, pt(815.0, 300.0), 815.0, to);
     assert!(right[1].x < right[0].x);
-    let left = f.leader(7, pt(130.0, 300.0), to);
+    let left = f.leader(7, pt(130.0, 300.0), 130.0, to);
     assert!(left[1].x > left[0].x);
+}
+
+#[test]
+fn a_leader_bends_past_the_longest_line_of_its_label() {
+    let f = frame(1010.0, 804.0);
+    let bend = f.leader(0, pt(130.0, 40.0), 210.0, pt(500.0, 300.0))[1];
+    assert!(bend.x > 210.0);
+    assert_eq!(bend.y, 40.0);
 }
