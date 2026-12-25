@@ -2065,8 +2065,15 @@
   font-weight: 700;
 }
 
+[data-design="strip-board"] .sb-needs .sb-cell {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
 [data-design="strip-board"] .sb-unmeasured .sb-paper {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   background-color: var(--paper-none);
 }
 
@@ -2077,8 +2084,8 @@
 }
 
 [data-design="strip-board"] .sb-unmeasured .sb-cell {
-  max-width: 15em;
   padding-block: 4px;
+  text-align: right;
   border-top: 0;
   overflow-wrap: anywhere;
 }
@@ -2524,12 +2531,19 @@
   font-weight: 400;
 }
 
+/* A long value is cut after three lines here. The opened strip shows it whole. */
 [data-design="strip-board"] .finding-title::after {
   content: attr(data-now);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  align-self: center;
   order: 2;
   flex: none;
-  width: 88px;
+  overflow: hidden;
+  width: 92px;
   padding-right: 6px;
+  line-height: 1.15;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -2537,6 +2551,8 @@
 [data-design="strip-board"] .finding-area::before {
   content: "Should be";
   order: -2;
+  flex: none;
+  width: 66px;
   padding: 0 6px 0 8px;
   color: var(--ink-soft);
   font-size: var(--size-small);
@@ -2544,11 +2560,16 @@
 
 [data-design="strip-board"] .finding-area::after {
   content: attr(data-should);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  align-self: center;
   order: -1;
+  flex: none;
+  overflow: hidden;
   width: 122px;
   margin-right: 9px;
   padding-right: 6px;
-  border-right: 1px solid var(--rule);
   font-weight: 700;
   line-height: 1.15;
   white-space: normal;
@@ -2557,6 +2578,10 @@
 
 [data-design="strip-board"] .finding-row-head > .finding-area {
   min-width: 312px;
+  background-image: linear-gradient(var(--rule), var(--rule));
+  background-position: 190px 0;
+  background-size: 1px 100%;
+  background-repeat: no-repeat;
   padding-right: 9px;
 }
 
@@ -2611,7 +2636,9 @@
 }
 
 [data-design="strip-board"] .sb-opened-note {
+  --plastic: var(--paper);
   padding: 0 14px 9px;
+  background-color: var(--paper);
   font-size: 19px;
   line-height: 1;
 }
@@ -2657,7 +2684,7 @@
 [data-design="strip-board"] .finding-value-recommended dd::after {
   content: "";
   position: absolute;
-  inset: -5px -15px;
+  inset: -8px -17px;
   background-color: var(--pen);
   mask: var(--pen-ring) center / 100% 100% no-repeat;
 }
@@ -2753,6 +2780,7 @@
 @media (max-width: 1560px) {
   [data-design="strip-board"] .finding-row-head > .finding-area {
     min-width: 0;
+    background-image: none;
     padding-right: 0;
     font-size: 0;
   }
@@ -2760,7 +2788,6 @@
   [data-design="strip-board"] .finding-area::after {
     width: 116px;
     margin: 0;
-    border: 0;
   }
 
   [data-design="strip-board"] .finding-row-head > .finding-source {
@@ -2987,7 +3014,7 @@
 [data-design="strip-board"] .compliance-report .control-row {
   min-height: 34px;
   padding: 3px 12px;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: 116px minmax(0, 1fr) auto;
 }
 
 [data-design="strip-board"] .control-row + .control-row {
@@ -3108,7 +3135,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.16fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 0 var(--gap);
-  min-height: calc(100vh - var(--console-h) - 146px);
+  min-height: calc(100vh - var(--console-h) - 126px);
 }
 
 [data-design="strip-board"] .configure-main {
@@ -3355,7 +3382,7 @@
 /* The open findings of the chosen areas, old value struck and new one written. */
 [data-design="strip-board"] .sb-run {
   grid-area: 1 / 3 / 4 / 4;
-  max-height: calc(100vh - var(--console-h) - 150px);
+  max-height: calc(100vh - var(--console-h) - 212px);
 }
 
 [data-design="strip-board"] .sb-edit {
@@ -3379,7 +3406,7 @@
   bottom: calc(var(--console-h) + 6px);
   grid-area: 4 / 3;
   align-self: end;
-  background: none;
+  background-color: var(--bg-ground);
 }
 
 [data-design="strip-board"] .configure-aside-inner {
@@ -4366,13 +4393,13 @@
 
 [data-design="strip-board"] .hosts-list-head,
 [data-design="strip-board"] .host-row-main {
-  grid-template-columns: minmax(230px, 1fr) minmax(calc(4 * 74px + var(--scores)), 1.7fr);
+  grid-template-columns: minmax(230px, 1fr) minmax(calc(4 * 74px + var(--scores) + var(--gutter)), 1.7fr);
   gap: 0;
 }
 
 [data-design="strip-board"] .hosts-head-posture,
 [data-design="strip-board"] .host-row-posture {
-  grid-template-columns: repeat(4, minmax(0, 1fr)) var(--scores);
+  grid-template-columns: repeat(4, minmax(0, 1fr)) calc(var(--scores) + 8px);
   gap: 0;
 }
 
@@ -4431,7 +4458,8 @@
 }
 
 [data-design="strip-board"] .hosts-list-head .host-scores {
-  padding-inline: 0;
+  align-items: center;
+  padding: 0 8px 0 0;
   color: inherit;
   letter-spacing: 0;
 }
@@ -4542,7 +4570,7 @@
 }
 
 [data-design="strip-board"] .host-row-posture .host-scores {
-  padding: 0;
+  padding: 0 8px 0 0;
   background-color: var(--paper);
 }
 
@@ -4678,6 +4706,11 @@
   padding: 0 10px;
   border: 1px solid var(--rule);
   background-color: var(--paper-none);
+}
+
+[data-design="strip-board"] .host-collapse-sub > summary:has(> .host-severity-label),
+[data-design="strip-board"] .host-collapse-sub > summary:has(> .host-severity-label):hover {
+  padding-left: 0;
 }
 
 [data-design="strip-board"] .host-collapse-sub > summary:hover {

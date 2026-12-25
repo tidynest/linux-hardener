@@ -9,6 +9,9 @@ use leptos::prelude::*;
 /// Longest text the pen writes. More than this is quicker to read in type.
 const LONGEST: usize = 140;
 
+/// Longest single word. The pen does not break words, so a path is typed.
+const LONGEST_WORD: usize = 20;
+
 /// Units from the top of a line to the bottom, descenders included.
 const LINE: f32 = 15.5;
 
@@ -28,13 +31,15 @@ pub struct Word {
     pub strokes: Vec<Stroke>,
 }
 
-/// Lays a text out as pen strokes. `None` when it is empty, too long, or
-/// holds a character the pen has no stroke for.
+/// Lays a text out as pen strokes. `None` when it is empty, too long,
+/// has a word too long for one line, or holds a character the pen has no stroke for.
 pub fn write(text: &str) -> Option<Vec<Word>> {
     if text.trim().is_empty() || text.chars().count() > LONGEST {
         return None;
     }
-    text.split_whitespace().map(write_word).collect()
+    text.split_whitespace()
+        .map(|word| (word.chars().count() <= LONGEST_WORD).then(|| write_word(word))?)
+        .collect()
 }
 
 fn write_word(word: &str) -> Option<Word> {
