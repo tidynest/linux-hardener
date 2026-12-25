@@ -1516,7 +1516,7 @@
 /* The lamp matrix. One set of columns for the head, the rows and the sum. */
 [data-design="front-panel"] .fp-areas {
   --fp-lamp-columns: repeat(4, 1fr);
-  --fp-matrix: minmax(150px, 172px) minmax(0, 1fr);
+
   display: flex;
   flex-direction: column;
 }
@@ -1847,15 +1847,11 @@
 /* The keys and the open finding share one grid, so the finding can print on the
    plate beside its key. The lists between them take no part in the layout. */
 [data-design="front-panel"] .findings-tab {
-  --fp-pad: 18px;
   display: grid;
   grid-template-columns: minmax(422px, 0.86fr) minmax(0, 1fr);
   grid-template-rows: repeat(150, auto) minmax(0, 1fr);
   gap: 0 var(--fp-gap);
   padding: 0;
-  background:
-    linear-gradient(var(--fp-rack), var(--fp-rack)) calc((100% - var(--fp-gap)) * 0.86 / 1.86) 0 / 0 0 no-repeat,
-    var(--fp-plate);
 }
 
 [data-design="front-panel"] .findings-tab:not(:has(.finding-row)) {
@@ -4320,6 +4316,14 @@
     display: none;
   }
 
+  [data-design="front-panel"] .findings-tab {
+    grid-template-columns: minmax(474px, 1.1fr) minmax(0, 1fr);
+  }
+
+  [data-design="front-panel"] .finding-value dd {
+    font-size: 18px;
+  }
+
   /* The dial is drawn smaller here, so its lettering is cut larger. */
   [data-design="front-panel"] :is(.fp-dial-number, .fp-dial-name) {
     font-size: 24px;
@@ -4478,8 +4482,9 @@
   }
 
   [data-design="front-panel"] .fp-condition {
-    gap: 7px;
-    margin-top: 18px;
+    gap: 5px;
+    margin-top: 16px;
+    padding-bottom: 8px;
   }
 
   [data-design="front-panel"] :is(.score-scan-btn, .analysis-page > .page-head > .btn) {
@@ -4614,10 +4619,17 @@
   }
 
   [data-design="front-panel"] .configure-aside-inner {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  [data-design="front-panel"] .apply-summary {
+    flex: 1;
   }
 
   [data-design="front-panel"] .configure-aside .btn {
+    flex: none;
     width: auto;
     margin-top: 0;
   }
@@ -4647,6 +4659,16 @@
     z-index: var(--z-sticky);
     padding-block: 12px;
     border: 0;
+  }
+
+  [data-design="front-panel"] .review-lockout-tick:not(:has(:checked)) {
+    min-height: 104px;
+    margin-bottom: -48px;
+  }
+
+  [data-design="front-panel"] .fp-condition {
+    font-size: 13.5px;
+    line-height: 1.1;
   }
 
   [data-design="front-panel"] .compliance-report {
@@ -4721,4 +4743,31 @@
 [data-design="front-panel"][data-theme="high-contrast"] :is(.fp-paper, .finding-body, .review-groups, .partial-area-list, .timeline-detail, .timeline-node, .compliance-controls-list, .finding-value dd, .fp-drum, .fp-edge, .fp-bezel, .fp-glass, .plugin-row-indicator, .design-plate, .theme-swatch, .host-panel, .framework-chip, .compliance-count, .segment-btn, .tab-button):not(:focus-visible) {
   outline: 2px solid #ffffff;
   outline-offset: -1px;
+}
+
+[data-design="front-panel"][data-theme="high-contrast"] :is(.tab-button.tab-active, .segment-btn.is-active, .segment-btn.is-active:hover:not(:disabled), .finding-row.open > .finding-row-head) {
+  --text-soft: #000000;
+  background-color: #ffffff;
+  color: #000000;
+}
+
+[data-design="front-panel"][data-theme="high-contrast"] .configure-main > .segmented-control .segment-btn:not(:focus-visible) {
+  outline: 0;
+}
+
+/* The well is black here, so fields and rockers take a white edge. */
+[data-design="front-panel"][data-theme="high-contrast"] .app-shell :is(input, textarea, select, .pick input[type="checkbox"], .toggle-switch input[type="checkbox"]) {
+  border-color: #ffffff;
+}
+
+[data-design="front-panel"][data-theme="high-contrast"] .app-shell :is(.pick, .toggle-switch) input[type="checkbox"]:not(:checked) {
+  background: #000000;
+}
+
+[data-design="front-panel"][data-theme="high-contrast"] .app-shell .review-lockout-tick input[type="checkbox"] {
+  border-color: #000000;
+}
+
+[data-design="front-panel"][data-theme="high-contrast"] .review-lockout-tick input[type="checkbox"]::after {
+  background-color: #000000;
 }

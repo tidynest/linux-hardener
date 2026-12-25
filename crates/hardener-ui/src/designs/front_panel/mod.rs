@@ -135,7 +135,7 @@ pub fn masthead_part() -> AnyView {
                 <span>"Score"</span>
                 {move || counter(score().map(|s| s.max(0) as usize), 2)}
                 <span>
-                    {move || score().map_or("None yet", |s| score_band_label(score_band(s)))}
+                    {move || score().map_or("None", |s| score_band_label(score_band(s)))}
                 </span>
             </p>
             <p>{move || lamp("severity_critical", counts().critical)}"critical findings"</p>
