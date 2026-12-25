@@ -2231,7 +2231,7 @@
 
 [data-design="strip-board"] .compliance-list > .compliance-item {
   --plastic: var(--holder);
-  grid-template-columns: 86px minmax(34px, 1fr) 42px 62px 122px;
+  grid-template-columns: 95px minmax(34px, 1fr) 42px 62px 118px;
   align-items: stretch;
   gap: 0;
   padding-block: 3px;
@@ -2323,7 +2323,7 @@
 }
 
 [data-design="strip-board"] .compliance-unscored > .compliance-name {
-  width: 86px;
+  width: 95px;
 }
 
 [data-design="strip-board"] .compliance-unscored > .compliance-detail {
@@ -2435,7 +2435,7 @@
   }
 
   [data-design="strip-board"] .compliance-list > .compliance-item {
-    grid-template-columns: 83px minmax(34px, 1fr) 38px 56px 100px;
+    grid-template-columns: 95px minmax(34px, 1fr) 38px 54px 96px;
   }
 }
 

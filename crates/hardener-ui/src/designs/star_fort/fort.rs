@@ -54,7 +54,7 @@ fn earthworks(detail: Detail, is_surveyed: [bool; SIDES]) -> (AnyView, AnyView) 
         <g class="sf-pigment" clip-path=clip>
             <image
                 clip-path=format!("url(#{inside})")
-                href="/fonts/star-fort-wash.webp"
+                href="/images/star-fort-wash.webp"
                 x=-reach
                 y=-reach
                 width=reach * 2.0

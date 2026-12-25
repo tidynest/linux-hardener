@@ -12,7 +12,9 @@
 //! "Not scanned yet" and "Latest", which the fleet and hardening specs count
 //! as exact matches on their own routes.
 
-use crate::components::{area_tile_class, area_tiles, calculate_all_scores, live_counts};
+use crate::components::{
+    any_area_scanned, area_tile_class, area_tiles, calculate_all_scores, live_counts,
+};
 use crate::state::AppState;
 use crate::utils::{score_band, score_band_class, score_band_label};
 use leptos::prelude::*;
@@ -31,10 +33,9 @@ fn value_class(n: usize) -> &'static str {
 pub fn PostureStrip() -> impl IntoView {
     let app_state = expect_context::<AppState>();
 
-    let has_score = move || !app_state.compliance_reports.get().is_empty();
     let score = move || calculate_all_scores(&app_state.compliance_reports.get()).0;
-    let band = move || score_band(score());
-    let has_results = move || !app_state.scan_results.get().is_empty();
+    // A scan in which every area failed found nothing, which is not zero.
+    let has_results = move || app_state.scan_results.with(|r| any_area_scanned(r));
     let counts = move || live_counts(&app_state.scan_results.get());
     let busy = move || app_state.scan_in_progress();
 
@@ -48,15 +49,20 @@ pub fn PostureStrip() -> impl IntoView {
             </span>
             <span class="posture-seg posture-score">
                 <span class="posture-key">"Score"</span>
-                <Show
-                    when=has_score
-                    fallback=|| view! { <span class="posture-value posture-empty">"none"</span> }
-                >
-                    <span class=move || format!("posture-band {}", score_band_class(band()))>
-                        <span class="posture-value">{move || format!("{}/100", score())}</span>
-                        <span class="posture-band-label">{move || score_band_label(band())}</span>
-                    </span>
-                </Show>
+                {move || match score() {
+                    Some(score) => {
+                        let band = score_band(score);
+                        view! {
+                            <span class=format!("posture-band {}", score_band_class(band))>
+                                <span class="posture-value">{format!("{score}/100")}</span>
+                                <span class="posture-band-label">{score_band_label(band)}</span>
+                            </span>
+                        }.into_any()
+                    }
+                    None => view! {
+                        <span class="posture-value posture-empty">"none"</span>
+                    }.into_any(),
+                }}
             </span>
             <Show when=has_results>
                 <span class="posture-seg posture-count posture-count-critical">

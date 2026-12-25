@@ -107,6 +107,14 @@ pub fn area_tiles(results: &[ScanResult]) -> Vec<AreaTile> {
         .collect()
 }
 
+/// Whether the scan measured anything at all. Where every area failed or was
+/// skipped, a count of zero would read as a clean machine.
+pub fn any_area_scanned(results: &[ScanResult]) -> bool {
+    area_tiles(results)
+        .iter()
+        .any(|tile| tile.status == AreaStatus::Scanned)
+}
+
 /// Worst live severity present decides the band. Info and Low are Good:
 /// they are the findings a hardened host is allowed to carry.
 fn band_for(counts: LiveCounts) -> ScoreBand {
@@ -293,6 +301,15 @@ mod tests {
         assert!(tiles.iter().all(|t| t.status == AreaStatus::NotScanned));
         assert!(tiles.iter().all(|t| t.band.is_none()));
         assert!(tiles.iter().all(|t| t.counts == LiveCounts::default()));
+    }
+
+    #[test]
+    fn a_failed_or_skipped_area_was_not_scanned() {
+        let failed = result("kernel", false, None, vec![]);
+        let clean = result("ssh", true, None, vec![]);
+        assert!(!any_area_scanned(&[]));
+        assert!(!any_area_scanned(std::slice::from_ref(&failed)));
+        assert!(any_area_scanned(&[failed, clean]));
     }
 
     /// The backend speaks full registry ids and the table holds short ones,

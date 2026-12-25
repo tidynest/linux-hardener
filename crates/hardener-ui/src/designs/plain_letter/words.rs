@@ -188,7 +188,7 @@ impl Unmeasured {
 /// "This machine scores 73 out of 100, which is good."
 pub fn score_sentence(score: Option<i32>) -> Vec<Run> {
     let Some(score) = score else {
-        return vec![plain("This machine has no score yet. ")];
+        return vec![plain("This machine has no score. ")];
     };
     let verdict = match score_band(score) {
         ScoreBand::Good => "which is good",
@@ -342,19 +342,6 @@ pub fn area_in_a_sentence(id: &str, name: &'static str) -> &'static str {
         "updates" => "patch latency",
         _ => name,
     }
-}
-
-/// A framework the way its own documents write it.
-pub fn framework_name(name: String) -> String {
-    match name.as_str() {
-        "NIST" => "NIST 800-53",
-        "NIST800171" => "NIST 800-171",
-        "ISO27001" => "ISO 27001",
-        "PCIDSS" => "PCI DSS",
-        "SOC2" => "SOC 2",
-        _ => return name,
-    }
-    .to_string()
 }
 
 #[cfg(test)]

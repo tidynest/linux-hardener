@@ -17,14 +17,9 @@ use leptos::prelude::*;
 /// in `App` refreshes after every scan from anywhere in the app.
 pub fn dashboard() -> AnyView {
     let app_state = expect_context::<AppState>();
-    let hero_class = move || {
-        let reports = app_state.compliance_reports.get();
-        if reports.is_empty() {
-            "hero hero-unscored".to_string()
-        } else {
-            let band = score_band(calculate_all_scores(&reports).0);
-            format!("hero {}", score_band_class(band))
-        }
+    let hero_class = move || match calculate_all_scores(&app_state.compliance_reports.get()).0 {
+        Some(score) => format!("hero {}", score_band_class(score_band(score))),
+        None => "hero hero-unscored".to_string(),
     };
 
     view! {

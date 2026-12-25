@@ -34,8 +34,8 @@ mod theme_toggle;
 
 pub use adhoc_host_input::AdhocHostInput;
 pub use area_map::{
-    AreaMap, AreaStatus, AreaTile, LiveCounts, area_href, area_status_text, area_tile_class,
-    area_tiles, live_counts,
+    AreaMap, AreaStatus, AreaTile, LiveCounts, any_area_scanned, area_href, area_status_text,
+    area_tile_class, area_tiles, live_counts,
 };
 pub use card::{Card, HeadingLevel};
 pub use clipboard::CopyButton;
@@ -63,7 +63,7 @@ pub use recent_activity::RecentActivity;
 pub use rollback_modal::RollbackModal;
 pub use scan_history_tab::ScanHistoryTab;
 pub use schedule_section::ScheduleSection;
-pub use security_score::{FrameworkScores, SecurityScore, calculate_all_scores};
+pub use security_score::{FrameworkScores, SecurityScore, calculate_all_scores, no_score_text};
 pub use segmented_control::SegmentedControl;
 pub use status_icons::{IconCheck, IconInfo, IconMinus, IconWrench, IconX};
 pub use tabs::{TabBar, TabDef, TabPanel};

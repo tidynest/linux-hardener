@@ -10,7 +10,7 @@ mod words;
 use super::{ConfigureView, FindingsView};
 use crate::components::{LiveCounts, area_tiles, calculate_all_scores, live_counts};
 use crate::state::AppState;
-use crate::types::{ComplianceReport, Finding};
+use crate::types::Finding;
 use crate::utils::{score_band, score_band_label, severity_class, severity_label};
 use geometry::Selector;
 use leptos::prelude::*;
@@ -94,16 +94,6 @@ fn knob(
     }
 }
 
-/// The score of the machine, or nothing where no framework could be scored.
-/// The shared sum gives 0 for both, and a needle at 0 claims a measurement.
-fn machine_score(reports: &[ComplianceReport]) -> Option<i32> {
-    let (score, frameworks) = calculate_all_scores(reports);
-    frameworks
-        .iter()
-        .any(|framework| framework.score.is_some())
-        .then_some(score)
-}
-
 /// A counter with one wheel to a digit. The number is always in words nearby.
 fn counter(value: Option<usize>, width: usize) -> impl IntoView {
     view! {
@@ -128,7 +118,11 @@ fn lamp(class: &str, n: usize) -> impl IntoView + use<> {
 pub fn masthead_part() -> AnyView {
     let app_state = expect_context::<AppState>();
     let path = use_location().pathname;
-    let score = move || app_state.compliance_reports.with(|r| machine_score(r));
+    let score = move || {
+        app_state
+            .compliance_reports
+            .with(|r| calculate_all_scores(r).0)
+    };
     let tiles = move || area_tiles(&app_state.scan_results.get());
     let without_result = move || words::areas_without_result(&tiles());
     // Nothing is known where no area has a result, and an unlit lamp must not

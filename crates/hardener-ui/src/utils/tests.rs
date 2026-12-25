@@ -1016,7 +1016,7 @@ fn fw_posture(framework: ComplianceFramework, pct: f64) -> FleetFrameworkPosture
     FleetFrameworkPosture {
         framework,
         summary: ComplianceSummary {
-            summary_total_controls: 0,
+            summary_total_controls: 1,
             summary_passing: 0,
             summary_failing: 0,
             summary_manual_review: 0,
@@ -1051,7 +1051,10 @@ fn framework_score_cells_follows_all_order_and_bands() {
     ];
     assert_eq!(
         framework_score_cells(&compliance),
-        vec![("CIS", 84, "score-good"), ("STIG", 61, "score-warning")]
+        vec![
+            ("CIS", "84".to_string(), "score-good"),
+            ("STIG", "61".to_string(), "score-warning")
+        ]
     );
 }
 
@@ -1059,9 +1062,19 @@ fn framework_score_cells_follows_all_order_and_bands() {
 fn framework_score_cells_rounds_then_bands() {
     assert_eq!(
         framework_score_cells(&[fw_posture(ComplianceFramework::PCIDSS, 38.7)]),
-        vec![("PCI", 39, "score-critical")]
+        vec![("PCI", "39".to_string(), "score-critical")]
     );
     assert_eq!(framework_score_cells(&[]), Vec::new());
+}
+
+#[test]
+fn a_framework_with_no_applicable_control_has_no_number() {
+    let mut posture = fw_posture(ComplianceFramework::CIS, 0.0);
+    posture.summary.summary_not_applicable = 1;
+    assert_eq!(
+        framework_score_cells(&[posture]),
+        vec![("CIS", "n/a".to_string(), "score-none")]
+    );
 }
 
 #[test]
@@ -1907,8 +1920,8 @@ fn a_complete_scan_reports_nothing_missing() {
 }
 
 /// A plugin that ran and FAILED is present in the results, so it is not
-/// missing. It carries `scan_success: false` and reports itself; saying it did
-/// not run would be a second, wrong claim about the same plugin.
+/// missing. It has a list of its own with its error: Until 2026-12-25 nothing on
+/// the page named it, and the area looked clean.
 #[test]
 fn a_failed_scan_is_not_a_missing_one() {
     let mut failed = scan_result_for("ssh-hardening", vec![]);
@@ -1926,6 +1939,13 @@ fn a_failed_scan_is_not_a_missing_one() {
         unrun.skipped_by_config.is_empty(),
         "got {:?}",
         unrun.skipped_by_config
+    );
+    assert_eq!(
+        unrun.failed,
+        vec![(
+            "SSH Hardening".to_string(),
+            Some("permission denied".to_string())
+        )]
     );
 }
 

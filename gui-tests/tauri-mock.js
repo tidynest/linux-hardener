@@ -134,6 +134,18 @@
   // so the "Verify with sudo" button never renders.
   const uncheckedMode = params.get('unchecked') === '1';
 
+  // `?measured=partial` makes the PAM scan fail, `?measured=none` makes every
+  // area fail and leaves no compliance control that applies. A page must not
+  // show either as a clean machine or as a score of 0.
+  const measured = params.get('measured') || '';
+  const failedEntry = (entry) => ({
+    ...entry,
+    scan_success: false,
+    scan_findings: [],
+    scan_unchecked: [],
+    scan_error: 'Permission denied reading /etc/pam.d/system-auth',
+  });
+
   // ---- Mock Data ----
 
   // Field names match the Rust types exactly, and the frontend deserialises
@@ -404,6 +416,11 @@
           : entry,
       )
     : SCAN_RESULTS;
+  if (measured) {
+    scanResults = scanResults.map((entry) =>
+      measured === 'none' || entry.scan_plugin_id === 'pam-hardening' ? failedEntry(entry) : entry,
+    );
+  }
   if (uncheckedMode) {
     scanResults = scanResults.map((entry) =>
       entry.scan_plugin_id === 'ssh-hardening'
@@ -675,6 +692,10 @@
   // "excluded by policy" pill, which is exactly the branch this parameter
   // exists to make reachable.
   function makeComplianceReport(framework, score, passing, failing, manualReview, notApplicable = 0) {
+    if (measured === 'none') {
+      notApplicable += passing + failing + manualReview;
+      score = passing = failing = manualReview = 0;
+    }
     const total = passing + failing + manualReview + notApplicable;
     // One control row per excluded control, so the Compliance tab's per-control
     // list and `summary_not_applicable` cannot disagree. A summary claiming
@@ -716,7 +737,7 @@
           control_findings: [],
         },
         ...excludedControls,
-      ],
+      ].filter((control) => measured !== 'none' || control.control_status === 'NotApplicable'),
       report_summary: {
         summary_total_controls: total,
         summary_passing: passing,

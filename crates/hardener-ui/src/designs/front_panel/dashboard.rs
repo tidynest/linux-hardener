@@ -6,10 +6,10 @@ use super::geometry::{
     needle_angle, polar,
 };
 use super::words::{band_note, count_lines, critical_note, matrix_note, meter_name, missing_line};
-use super::{counter, lamp, machine_score};
+use super::{counter, lamp};
 use crate::components::{
     AreaStatus, AreaTile, LiveCounts, area_href, area_status_text, area_tile_class, area_tiles,
-    calculate_all_scores, live_counts,
+    calculate_all_scores, live_counts, no_score_text,
 };
 use crate::scan::{run_deep_scan, run_scan};
 use crate::state::{AppState, unchecked_tally};
@@ -103,20 +103,12 @@ fn dial(score: impl Fn() -> Option<i32> + Send + Sync + 'static) -> impl IntoVie
 
 fn score_plate() -> impl IntoView {
     let app_state = expect_context::<AppState>();
-    let score = move || app_state.compliance_reports.with(|r| machine_score(r));
-    let no_score = move || {
-        if app_state.compliance_reports.with(Vec::is_empty) {
-            (
-                "No score yet",
-                "A scan reads this machine's settings and changes nothing.",
-            )
-        } else {
-            (
-                "No score",
-                "No control in these frameworks applies to this machine.",
-            )
-        }
+    let score = move || {
+        app_state
+            .compliance_reports
+            .with(|r| calculate_all_scores(r).0)
     };
+    let no_score = move || no_score_text(app_state.compliance_reports.with(|r| !r.is_empty()));
     let tally = move || unchecked_tally(&app_state.scan_results.get());
     let deep_running = app_state.deep_scan_running;
 
@@ -286,7 +278,7 @@ fn activity_plate() -> impl IntoView {
     let score_line = move || {
         app_state
             .compliance_reports
-            .with(|r| machine_score(r))
+            .with(|r| calculate_all_scores(r).0)
             .map(|score| format!("Score {score}, {}", score_band_label(score_band(score))))
     };
 

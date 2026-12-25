@@ -587,6 +587,35 @@ pub fn framework_short_label(framework: ComplianceFramework) -> &'static str {
     }
 }
 
+/// A framework's name the way its own documents write it, in a list with room
+/// for it.
+pub fn framework_name(framework: ComplianceFramework) -> &'static str {
+    match framework {
+        ComplianceFramework::CIS => "CIS",
+        ComplianceFramework::STIG => "STIG",
+        ComplianceFramework::NIST => "NIST 800-53",
+        ComplianceFramework::PCIDSS => "PCI DSS",
+        ComplianceFramework::HIPAA => "HIPAA",
+        ComplianceFramework::GDPR => "GDPR",
+        ComplianceFramework::ISO27001 => "ISO 27001",
+        ComplianceFramework::SOC2 => "SOC 2",
+        ComplianceFramework::NIST800171 => "NIST 800-171",
+        ComplianceFramework::FedRAMP => "FedRAMP",
+    }
+}
+
+/// A score as a table cell prints it: The number and its band class, or "n/a"
+/// where no control applied.
+pub fn score_cell(summary: &hardener_types::ComplianceSummary) -> (String, &'static str) {
+    match summary.measured_score() {
+        Some(score) => {
+            let score = score.round() as i32;
+            (score.to_string(), score_band_class(score_band(score)))
+        }
+        None => ("n/a".to_string(), "score-none"),
+    }
+}
+
 /// The identifier scheme a fleet row's framework was scored under, for the
 /// badge beside its short label, or `None` when there is nothing worth saying.
 ///
@@ -610,23 +639,19 @@ pub fn profile_badge_label(
     }
 }
 
-/// One cell of the inventory row's framework score strip: (short label, rounded
-/// score, band CSS class). Built in `ComplianceFramework::ALL` order (stable
+/// One cell of the inventory row's framework score strip: The short label, then
+/// [`score_cell`]. Built in `ComplianceFramework::ALL` order (stable
 /// across hosts) from the frameworks actually present in `compliance`, so a
 /// host scanned against a subset shows only what it has, always in that order.
 pub fn framework_score_cells(
     compliance: &[FleetFrameworkPosture],
-) -> Vec<(&'static str, i32, &'static str)> {
+) -> Vec<(&'static str, String, &'static str)> {
     ComplianceFramework::ALL
         .into_iter()
         .filter_map(|framework| {
             let posture = compliance.iter().find(|p| p.framework == framework)?;
-            let score = posture.summary.summary_score_percentage.round() as i32;
-            Some((
-                framework_short_label(framework),
-                score,
-                score_band_class(score_band(score)),
-            ))
+            let (score, class) = score_cell(&posture.summary);
+            Some((framework_short_label(framework), score, class))
         })
         .collect()
 }
@@ -762,6 +787,8 @@ pub struct UnrunPlugins {
     /// before markers existed cannot separate these from disabled ones, and
     /// a registry lookup that returns nothing lands here too.
     pub unexplained: Vec<String>,
+    /// Plugins that ran and did not complete, each with the error it gave.
+    pub failed: Vec<(String, Option<String>)>,
 }
 
 /// Partitions the registered plugins a run says nothing about, by whether
@@ -797,6 +824,13 @@ pub fn unrun_plugins(
             unrun.skipped_by_config.push(meta.plugin_name.clone());
         } else if !present.contains(id) {
             unrun.unexplained.push(meta.plugin_name.clone());
+        } else if let Some(failed) = results
+            .iter()
+            .find(|r| r.scan_plugin_id.as_str() == id && !r.scan_success)
+        {
+            unrun
+                .failed
+                .push((meta.plugin_name.clone(), failed.scan_error.clone()));
         }
     }
     unrun

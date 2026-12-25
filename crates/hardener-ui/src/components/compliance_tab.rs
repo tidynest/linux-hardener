@@ -242,10 +242,12 @@ fn ReportSection(report: ComplianceReport) -> impl IntoView {
     let name = report.report_framework.full_name();
     let summary = report.report_summary;
     let controls = report.report_controls;
-    let score = summary.summary_score_percentage;
-    let band = score_band(score.round() as i32);
-    let band_cls = score_band_class(band);
-    let total = summary.summary_total_controls;
+    // No number where no control applied: "0/100, Critical" would be a claim
+    // about a machine nobody measured.
+    let score = summary.measured_score().map(|score| score.round() as i32);
+    let band_cls = score.map_or("score-none", |score| score_band_class(score_band(score)));
+    let band_text = score.map_or("Not scored", |score| score_band_label(score_band(score)));
+    let assessed = summary.summary_total_controls - summary.summary_not_applicable;
     let counts = [
         (ControlStatus::Pass, summary.summary_passing, "Pass"),
         (ControlStatus::Fail, summary.summary_failing, "Fail"),
@@ -280,11 +282,15 @@ fn ReportSection(report: ComplianceReport) -> impl IntoView {
                 <div class="compliance-report-label">
                     <h3 class="compliance-report-name">{name}</h3>
                     <div class="compliance-report-score">
-                        {format!("{:.0}", score)}
-                        <span class="compliance-report-max">"/100"</span>
+                        {match score {
+                            Some(score) => view! {
+                                {score}<span class="compliance-report-max">"/100"</span>
+                            }.into_any(),
+                            None => "n/a".into_any(),
+                        }}
                     </div>
-                    <p class="compliance-report-band">{score_band_label(band)}</p>
-                    <p>{format!("{total} controls assessed")}</p>
+                    <p class="compliance-report-band">{band_text}</p>
+                    <p>{format!("{assessed} controls assessed")}</p>
                 </div>
             </div>
             <div class="compliance-report-body">

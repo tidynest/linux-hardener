@@ -39,7 +39,7 @@ fn areas_memo(app_state: AppState) -> Memo<Vec<Area>> {
 fn score(app_state: AppState) -> Option<i32> {
     app_state
         .compliance_reports
-        .with(|reports| (!reports.is_empty()).then(|| calculate_all_scores(reports).0))
+        .with(|reports| calculate_all_scores(reports).0)
 }
 
 /// The small plan as a key to the list, and how to read a wall while no

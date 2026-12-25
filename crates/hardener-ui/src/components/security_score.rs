@@ -38,15 +38,15 @@ use crate::scan::{run_deep_scan, run_scan};
 use crate::state::{AppState, unchecked_tally};
 use crate::types::ComplianceReport;
 use crate::utils::{
-    VERIFY_WITH_SUDO, VERIFY_WITH_SUDO_HINT, score_band, score_band_class, score_band_label,
-    unchecked_honesty_line,
+    VERIFY_WITH_SUDO, VERIFY_WITH_SUDO_HINT, framework_name, score_band, score_band_class,
+    score_band_label, unchecked_honesty_line,
 };
 use leptos::prelude::*;
 
 /// Holds the score for a single framework, as the report scores it.
 #[derive(Clone)]
 pub struct FrameworkScore {
-    pub name: String,
+    pub name: &'static str,
     /// `None` when every control of the framework was declared not applicable,
     /// so nothing was measured and no percentage tells the truth. The option is
     /// the honesty: a bare `f64` can only say 0 or 100 here, and both are
@@ -94,12 +94,10 @@ pub struct FrameworkScore {
 /// measurement. Leaving the denominator is the only arithmetic that adds
 /// nothing.
 ///
-/// When *no* framework is scored the mean has no terms at all and the hero
-/// reads 0, the same direction `from_controls` takes for one framework: given a
-/// choice between a number that overstates compliance and one that understates
-/// it, this project takes the understating one. Every row beneath it says
-/// `Not scored`, so the zero arrives explained.
-pub fn calculate_all_scores(reports: &[ComplianceReport]) -> (i32, Vec<FrameworkScore>) {
+/// When *no* framework is scored, or there is no report yet, the mean has no
+/// terms and the overall score is `None`. It was 0 until 2026-12-25, which each
+/// page then had to explain, and most printed "0/100, Critical" bare.
+pub fn calculate_all_scores(reports: &[ComplianceReport]) -> (Option<i32>, Vec<FrameworkScore>) {
     let framework_scores: Vec<FrameworkScore> = reports
         .iter()
         .map(|report| {
@@ -108,8 +106,8 @@ pub fn calculate_all_scores(reports: &[ComplianceReport]) -> (i32, Vec<Framework
                 .summary_total_controls
                 .saturating_sub(summary.summary_not_applicable);
             FrameworkScore {
-                name: format!("{:?}", report.report_framework),
-                score: (total != 0).then_some(summary.summary_score_percentage),
+                name: framework_name(report.report_framework),
+                score: summary.measured_score(),
                 passing: summary.summary_passing,
                 total,
                 manual_review: summary.summary_manual_review,
@@ -120,11 +118,26 @@ pub fn calculate_all_scores(reports: &[ComplianceReport]) -> (i32, Vec<Framework
 
     let scored: Vec<f64> = framework_scores.iter().filter_map(|f| f.score).collect();
     if scored.is_empty() {
-        return (0, framework_scores);
+        return (None, framework_scores);
     }
 
     let avg = scored.iter().sum::<f64>() / scored.len() as f64;
-    (avg.round() as i32, framework_scores)
+    (Some(avg.round() as i32), framework_scores)
+}
+
+/// Why there is no overall score: Nothing was scanned, or nothing applied.
+pub fn no_score_text(has_reports: bool) -> (&'static str, &'static str) {
+    if has_reports {
+        (
+            "No score",
+            "No control in these frameworks applies to this machine.",
+        )
+    } else {
+        (
+            "No score yet",
+            "A scan reads this machine's settings and changes nothing.",
+        )
+    }
 }
 
 /// The Dashboard security-score hero: a band-coloured number with a thin bar,
@@ -138,7 +151,6 @@ pub fn SecurityScore() -> impl IntoView {
     let has_compliance_data = move || !app_state.compliance_reports.get().is_empty();
     let tally = move || unchecked_tally(&app_state.scan_results.get());
     let score = move || calculate_all_scores(&app_state.compliance_reports.get()).0;
-    let band = move || score_band(score());
 
     let on_run_scan = move |_| run_scan(app_state);
     let deep_running = app_state.deep_scan_running;
@@ -155,20 +167,21 @@ pub fn SecurityScore() -> impl IntoView {
     view! {
         <section class="score-hero" aria-label="Security score">
             <div class="score-reading">
-                <Show
-                    when=has_compliance_data
-                    fallback=|| view! {
-                        <p class="score-empty-title">"No score yet"</p>
-                        <p class="score-empty-hint">
-                            "A scan reads this machine's settings and changes nothing."
-                        </p>
+                {move || match score() {
+                    Some(score) => view! {
+                        <output class="score-number">
+                            {score}<span class="score-max">"/100"</span>
+                        </output>
+                        <p class="score-pill">{score_band_label(score_band(score))}</p>
+                    }.into_any(),
+                    None => {
+                        let (title, hint) = no_score_text(has_compliance_data());
+                        view! {
+                            <p class="score-empty-title">{title}</p>
+                            <p class="score-empty-hint">{hint}</p>
+                        }.into_any()
                     }
-                >
-                    <output class="score-number">
-                        {score}<span class="score-max">"/100"</span>
-                    </output>
-                    <p class="score-pill">{move || score_band_label(band())}</p>
-                </Show>
+                }}
             </div>
             <button
                 class="btn btn-large score-scan-btn"
@@ -178,8 +191,8 @@ pub fn SecurityScore() -> impl IntoView {
             >
                 {scan_label}
             </button>
-            <Show when=has_compliance_data>
-                <ScoreScale score=Signal::derive(score)/>
+            <Show when=move || score().is_some()>
+                <ScoreScale score=Signal::derive(move || score().unwrap_or_default())/>
             </Show>
             <Show when=move || has_compliance_data() && tally().total != 0>
                 <p class="score-honesty">
@@ -367,7 +380,11 @@ mod tests {
             Some(row.passing as f64 / row.total as f64 * 100.0),
             "the percentage must equal the fraction printed beside it"
         );
-        assert_eq!(overall, 75, "the hero is the mean of those same numbers");
+        assert_eq!(
+            overall,
+            Some(75),
+            "the hero is the mean of those same numbers"
+        );
     }
 
     /// `unassessed` and `excluded` point in opposite directions: unassessed stays
@@ -448,19 +465,26 @@ mod tests {
         assert_eq!(rows[1].score, Some(100.0));
         assert_eq!(rows[2].score, None);
         assert_eq!(
-            hero, 60,
+            hero,
+            Some(60),
             "the mean of the two measured frameworks, not of three"
         );
     }
 
     /// The degenerate end of the same case: every framework fully excluded, so
-    /// the mean has no terms at all. It reads 0 rather than 100, which is the
-    /// choice `ComplianceSummary::from_controls` already made for one
-    /// framework - between a number that overstates compliance and one that
-    /// understates it, this project takes the understating one. Every row says
-    /// `Not scored` beside it, so the zero is explained rather than bare.
+    /// the mean has no terms at all. No number is true of it, so there is none.
     #[test]
-    fn an_entirely_excluded_set_scores_zero_rather_than_full_marks() {
+    fn a_measured_zero_is_a_score() {
+        let (hero, _) = calculate_all_scores(&[
+            report_of(&[ControlStatus::NotApplicable]),
+            report_of(&[ControlStatus::Fail]),
+        ]);
+        assert_eq!(hero, Some(0));
+        assert_eq!(calculate_all_scores(&[]).0, None, "no report yet");
+    }
+
+    #[test]
+    fn an_entirely_excluded_set_has_no_score() {
         let (hero, rows) = calculate_all_scores(&[
             report_of(&[ControlStatus::NotApplicable]),
             report_of(&[ControlStatus::NotApplicable]),
@@ -468,6 +492,6 @@ mod tests {
 
         assert_eq!(rows.len(), 2, "neither framework disappears");
         assert!(rows.iter().all(|r| r.score.is_none()));
-        assert_eq!(hero, 0, "an unmeasured host must never publish 100");
+        assert_eq!(hero, None, "an unmeasured host must not publish a number");
     }
 }

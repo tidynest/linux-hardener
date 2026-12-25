@@ -324,9 +324,76 @@
   --fp-lamp-ring: #d8cfae;
 }
 
-/* Command: Light grey enamel and a graphite module. */
+/* Command (Greenbar): Pale green enamel and a deep green module. */
 [data-design="front-panel"][data-theme="command"],
 [data-design="front-panel"] [data-theme="command"] {
+  color-scheme: light;
+  --bg-sunk: #dae6dd;
+  --bg-ground: #bbd0c0;
+  --bg-plate: #cbdcce;
+  --bg-raised: #dfebe2;
+  --bg-head: #224b2f;
+  --head-text: #ffffff;
+  --head-soft: #deede1;
+  --head-accent: #eff6f0;
+  --on-head-accent: #162a1c;
+  --text: #15271a;
+  --text-soft: #2e4434;
+  --text-faint: #3a5040;
+  --line: #89a690;
+  --line-strong: #4a6550;
+  --accent: #224b2f;
+  --accent-hover: #14321d;
+  --on-accent: #ffffff;
+  --on-fill: #15271a;
+  --fill-critical: #ec694d;
+  --fill-high: #f2942a;
+  --fill-medium: #f6cb2d;
+  --fill-low: #86bbdd;
+  --fill-good: #8fcaa0;
+  --fill-none: #eef2ee;
+  --state-critical: #8a1f0a;
+  --state-high: #6d3400;
+  --state-medium: #554200;
+  --state-low: #1f4a69;
+  --state-good: #14502f;
+  --state-none: #33413c;
+  --fp-rack: #3b5341;
+  --fp-rail: #c8cfc9;
+  --fp-rail-hi: #e8ede9;
+  --fp-rail-lo: #8d9990;
+  --fp-hole: #1c291f;
+  --fp-plate-hi: #e7f1e9;
+  --fp-plate-lo: #83a18a;
+  --fp-module-hi: #497d58;
+  --fp-module-lo: #102918;
+  --fp-badge: #e0eae2;
+  --fp-on-badge: #15271a;
+  --fp-well: #1e3223;
+  --fp-well-lo: #0c180f;
+  --fp-cap: #f3f8f4;
+  --fp-cap-side: #8da492;
+  --fp-on-cap: #15271a;
+  --fp-cap-off: #a6bcab;
+  --fp-on-cap-off: #293d2e;
+  --fp-edge: #19291d;
+  --fp-face: #f8fbf9;
+  --fp-on-face: #15271a;
+  --fp-face-lo: #b9cabd;
+  --fp-zone-good: #377d4e;
+  --fp-rocker: #337248;
+  --fp-rocker-lo: #1a4327;
+  --fp-knob: #18271c;
+  --fp-knob-cap: #364a3b;
+  --fp-knob-grip: #a4b9a9;
+  --fp-perf: #8da492;
+  --fp-unlit: #91ac97;
+  --fp-lamp-ring: #f3f8f4;
+}
+
+/* Daywatch (Zinc): Light grey enamel and a graphite module. */
+[data-design="front-panel"][data-theme="daywatch"],
+[data-design="front-panel"] [data-theme="daywatch"] {
   color-scheme: light;
   --bg-sunk: #e6ebee;
   --bg-ground: #d3dbdf;
@@ -386,77 +453,6 @@
   --fp-perf: #97a5ac;
   --fp-unlit: #a9b5bb;
   --fp-lamp-ring: #ffffff;
-}
-
-/* Daywatch: Pale blue enamel, a teal module and an orange key. */
-[data-design="front-panel"][data-theme="daywatch"],
-[data-design="front-panel"] [data-theme="daywatch"] {
-  color-scheme: light;
-  --bg-sunk: #d9e5ea;
-  --bg-ground: #b9ced6;
-  --bg-plate: #c9dae1;
-  --bg-raised: #deeaef;
-  --bg-head: #15494f;
-  --head-text: #ffffff;
-  --head-soft: #dcecee;
-  --head-accent: #eef5f7;
-  --on-head-accent: #12292d;
-  --text: #12262b;
-  --text-soft: #2b4249;
-  --text-faint: #374e55;
-  --line: #86a3ae;
-  --line-strong: #46626c;
-  --accent: #15494f;
-  --accent-hover: #0c3035;
-  --on-accent: #ffffff;
-  --on-fill: #12262b;
-  --fill-critical: #ec694d;
-  --fill-high: #f2942a;
-  --fill-medium: #f6cb2d;
-  --fill-low: #86bbdd;
-  --fill-good: #8fcaa0;
-  --fill-none: #eef2ee;
-  --state-critical: #8a1f0a;
-  --state-high: #6d3400;
-  --state-medium: #554200;
-  --state-low: #1f4a69;
-  --state-good: #14502f;
-  --state-none: #33413c;
-  --fp-rack: #38505a;
-  --fp-rail: #c7ced1;
-  --fp-rail-hi: #e8ecee;
-  --fp-rail-lo: #8c989d;
-  --fp-hole: #1a282d;
-  --fp-plate-hi: #e6f0f4;
-  --fp-plate-lo: #809eaa;
-  --fp-module-hi: #3d7a81;
-  --fp-module-lo: #08282c;
-  --fp-badge: #dfe9ec;
-  --fp-on-badge: #12262b;
-  --fp-well: #1b3036;
-  --fp-well-lo: #0a171b;
-  --fp-cap: #f2f7f9;
-  --fp-cap-side: #8aa2ab;
-  --fp-on-cap: #12262b;
-  --fp-cap-off: #a3bac3;
-  --fp-on-cap-off: #263b42;
-  --fp-edge: #16282d;
-  --fp-main: #f08a3c;
-  --fp-main-hi: #fbbd8a;
-  --fp-main-side: #97480d;
-  --fp-on-main: #12262b;
-  --fp-face: #f8fbfc;
-  --fp-on-face: #12262b;
-  --fp-face-lo: #b7c8cf;
-  --fp-zone-good: #1f7a83;
-  --fp-rocker: #1f6f78;
-  --fp-rocker-lo: #0c4147;
-  --fp-knob: #16262b;
-  --fp-knob-cap: #33484f;
-  --fp-knob-grip: #a2b7bf;
-  --fp-perf: #8aa2ab;
-  --fp-unlit: #8da9b3;
-  --fp-lamp-ring: #f2f7f9;
 }
 
 /* High Contrast: Black, white outlines and no texture. */

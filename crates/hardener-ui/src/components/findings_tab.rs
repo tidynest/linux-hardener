@@ -8,7 +8,7 @@
 //! scan did not measure closes the list on hatched plates.
 
 use super::icons::IconChevron;
-use super::{ExceptionDraft, ExceptionModal};
+use super::{ExceptionDraft, ExceptionModal, any_area_scanned};
 use crate::designs::{self, FindingsView};
 use crate::scan::run_deep_scan;
 use crate::state::{AppState, unchecked_tally};
@@ -44,6 +44,17 @@ fn parse_severity(value: &str) -> Option<Severity> {
         "high" => Some(Severity::High),
         "critical" => Some(Severity::Critical),
         _ => None,
+    }
+}
+
+/// The dropdown value of a severity, which `parse_severity` reads back.
+fn severity_value(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Info => "info",
+        Severity::Low => "low",
+        Severity::Medium => "medium",
+        Severity::High => "high",
+        Severity::Critical => "critical",
     }
 }
 
@@ -150,7 +161,7 @@ pub fn FindingsTab() -> impl IntoView {
     };
     let unrun_count = move || {
         let unrun = unrun();
-        unrun.skipped_by_config.len() + unrun.unexplained.len()
+        unrun.skipped_by_config.len() + unrun.unexplained.len() + unrun.failed.len()
     };
 
     view! {
@@ -162,8 +173,10 @@ pub fn FindingsTab() -> impl IntoView {
                     let (title, hint) = if app_state.scan_results.with(Vec::is_empty) {
                         (
                             "No findings yet",
-                            "Run a Security Scan above to analyse your system. Findings are grouped by severity.",
+                            "Run a security scan to analyse your system. Findings are grouped by severity.",
                         )
+                    } else if !app_state.scan_results.with(|results| any_area_scanned(results)) {
+                        ("No results", "No area could be scanned, so this says nothing about the machine.")
                     } else {
                         ("No findings", "None of the checks that ran found a problem.")
                     };
@@ -196,8 +209,15 @@ pub fn FindingsTab() -> impl IntoView {
                             </span>
                         })}
                     </p>
-                    <select id="severity-select" on:change=on_severity_change aria-label="Minimum severity">
-                        <option value="" selected=true>"Min severity: All"</option>
+                    // The list is built again on every visit, while the filter
+                    // stays in the app's state.
+                    <select
+                        id="severity-select"
+                        prop:value=move || app_state.severity_filter.get().map_or("", severity_value)
+                        on:change=on_severity_change
+                        aria-label="Minimum severity"
+                    >
+                        <option value="">"Min severity: All"</option>
                         <option value="low">"Low and above"</option>
                         <option value="medium">"Medium and above"</option>
                         <option value="high">"High and above"</option>
@@ -272,6 +292,21 @@ pub fn FindingsTab() -> impl IntoView {
                                     was_or_were(skipped),
                                 )
                             }}
+                        </p>
+                    </div>
+                </div>
+            </Show>
+            <Show when=move || !unrun().failed.is_empty()>
+                <div class="finding-group findings-not-run" role="status">
+                    <p class="finding-group-head finding-group-unmeasured">"Scan failed"</p>
+                    <div class="findings-gap">
+                        {move || unrun().failed.into_iter().map(|(name, error)| view! {
+                            <p class="findings-gap-names">{name}</p>
+                            <p>{error.unwrap_or_else(|| "The scan gave no reason.".to_string())}</p>
+                        }).collect_view()}
+                        <p class="findings-gap-note">
+                            "A failed scan shows no findings, which looks the same as a clean area. \
+                             Nothing here was measured."
                         </p>
                     </div>
                 </div>

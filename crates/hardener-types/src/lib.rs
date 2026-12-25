@@ -1518,6 +1518,14 @@ pub struct ComplianceSummary {
 }
 
 impl ComplianceSummary {
+    /// The score, or `None` when no control applied. Nothing was measured
+    /// then, and `summary_score_percentage` still holds a number that a page
+    /// would show as a failing or a perfect host.
+    pub fn measured_score(&self) -> Option<f64> {
+        (self.summary_total_controls > self.summary_not_applicable)
+            .then_some(self.summary_score_percentage)
+    }
+
     /// Creates a new summary by calculating statistics from control results.
     pub fn from_controls(controls: &[ControlResult]) -> ComplianceSummary {
         let total = controls.len();

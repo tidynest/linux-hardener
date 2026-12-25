@@ -1,9 +1,7 @@
 //! The Dashboard as a letter: What the machine scores, what needs attention and
 //! what was not measured, then the nine areas and the frameworks as tables.
 
-use super::words::{
-    Mark, Run, Unmeasured, findings_sentence, framework_name, needing_attention, score_sentence,
-};
+use super::words::{Mark, Run, Unmeasured, findings_sentence, needing_attention, score_sentence};
 use super::written;
 use crate::components::{
     AreaStatus, AreaTile, LiveCounts, RecentActivity, area_href, area_status_text, area_tile_class,
@@ -34,8 +32,9 @@ pub fn dashboard() -> AnyView {
     // A score is only worth reading when at least one area gave a result.
     let score = Signal::derive(move || {
         app_state.compliance_reports.with(|reports| {
-            (!reports.is_empty() && unmeasured().total() < areas)
-                .then(|| calculate_all_scores(reports).0)
+            calculate_all_scores(reports)
+                .0
+                .filter(|_| unmeasured().total() < areas)
         })
     });
 
@@ -70,7 +69,7 @@ pub fn dashboard() -> AnyView {
             <div class="pl-line pl-opening">
                 <p class="pl-say">{opening}</p>
                 <div class="pl-margin">
-                    {move || score_reading(score.get())}
+                    {move || score_reading(score.get(), scanned())}
                     <p class="dashboard-subtitle">
                         {move || last_scanned_label(app_state.last_scan_completed_at.get().as_deref())}
                     </p>
@@ -166,9 +165,10 @@ fn before_a_scan(scanning: bool, scanned_before: bool) -> Vec<Run> {
 }
 
 /// The score in the margin, with its band and a ruler under it.
-fn score_reading(score: Option<i32>) -> AnyView {
+fn score_reading(score: Option<i32>, scanned: bool) -> AnyView {
     let Some(score) = score else {
-        return view! { <p class="score-empty-title">"No score yet"</p> }.into_any();
+        let title = if scanned { "No score" } else { "No score yet" };
+        return view! { <p class="score-empty-title">{title}</p> }.into_any();
     };
     let band = score_band(score);
     view! {
@@ -313,7 +313,7 @@ fn Frameworks() -> impl IntoView {
                         );
                         view! {
                             <li class=format!("compliance-item {band}")>
-                                <span class="compliance-name">{framework_name(row.name)}</span>
+                                <span class="compliance-name">{row.name}</span>
                                 <span class="compliance-score">{score}</span>
                                 <span class="compliance-detail">{detail}</span>
                                 <span class="compliance-notes">

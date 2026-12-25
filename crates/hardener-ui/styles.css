@@ -1578,7 +1578,7 @@ input[type="checkbox"]:checked::after {
 
 .compliance-item {
   display: grid;
-  grid-template-columns: 96px minmax(60px, 1fr) 48px 68px 190px;
+  grid-template-columns: 108px minmax(60px, 1fr) 48px 68px 190px;
   align-items: center;
   gap: var(--space-3);
 }
@@ -1604,6 +1604,11 @@ input[type="checkbox"]:checked::after {
 .compliance-score {
   font-weight: 700;
   text-align: right;
+}
+
+/* "Not scored" is wider than any percentage, so its two cells size to fit. */
+.compliance-unscored {
+  grid-template-columns: 108px minmax(60px, 1fr) max-content max-content 190px;
 }
 
 .compliance-unscored .compliance-score {
@@ -1951,6 +1956,12 @@ input[type="checkbox"]:checked::after {
   max-width: 96ch;
 }
 
+/* Each failed area sits close to its own reason and apart from the next. */
+.findings-gap > p ~ .findings-gap-names,
+.findings-gap > .findings-gap-names ~ .findings-gap-note {
+  margin-top: var(--space-3);
+}
+
 .findings-gap .findings-gap-names {
   margin-bottom: var(--space-1);
   color: var(--text);
@@ -2067,6 +2078,7 @@ input[type="checkbox"]:checked::after {
 .compliance-report.score-good > .compliance-report-plate { background-color: var(--fill-good); }
 .compliance-report.score-warning > .compliance-report-plate { background-color: var(--fill-medium); }
 .compliance-report.score-critical > .compliance-report-plate { background-color: var(--fill-critical); }
+.compliance-report.score-none > .compliance-report-plate { background-color: var(--fill-none); }
 
 .compliance-report-label {
   position: sticky;

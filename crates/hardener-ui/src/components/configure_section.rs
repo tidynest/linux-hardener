@@ -440,14 +440,7 @@ fn run_score_reveal(app_state: AppState, reveal: ScoreReveal) {
     reveal.revealing.set(true);
     reveal.delta_text.set(String::new());
 
-    let previous = {
-        let reports = app_state.compliance_reports.get_untracked();
-        if reports.is_empty() {
-            None
-        } else {
-            Some(calculate_all_scores(&reports).0)
-        }
-    };
+    let previous = calculate_all_scores(&app_state.compliance_reports.get_untracked()).0;
 
     let start_ms = js_sys::Date::now();
 
@@ -468,7 +461,10 @@ fn run_score_reveal(app_state: AppState, reveal: ScoreReveal) {
                     .collect();
                 match invoke_generate_report(frameworks).await {
                     Ok(reports) => {
-                        new_score = calculate_all_scores(&reports).0;
+                        match calculate_all_scores(&reports).0 {
+                            Some(score) => new_score = score,
+                            None => succeeded = false,
+                        }
                         app_state.compliance_reports.set(reports);
                     }
                     Err(e) => {

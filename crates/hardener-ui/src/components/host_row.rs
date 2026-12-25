@@ -152,7 +152,7 @@ pub fn HostRow(
                                             let cell = cells.iter().find(|(name, _, _)| *name == column);
                                             view! {
                                                 <span class="host-score">
-                                                    {cell.map(|&(name, score, band)| view! {
+                                                    {cell.cloned().map(|(name, score, band)| view! {
                                                         <span class="host-score-name">{name}" "</span>
                                                         <b class=band>{score}</b>
                                                     })}

@@ -6,9 +6,9 @@ use super::words::{
     areas_without_result, band_note, count_lines, critical_note, matrix_note, meter_name,
     missing_line, severity_line, wheels,
 };
-use super::{LEVEL_SELECTOR, PAGE_SELECTOR, machine_score, page_position};
+use super::{LEVEL_SELECTOR, PAGE_SELECTOR, page_position};
 use crate::components::{AreaStatus, AreaTile, LiveCounts, area_tiles};
-use crate::types::{ComplianceFramework, ComplianceSummary, ControlResult, ControlStatus};
+use crate::types::ComplianceFramework;
 
 fn scanned(mut tiles: Vec<AreaTile>, id: &str, counts: LiveCounts) -> Vec<AreaTile> {
     let tile = tiles.iter_mut().find(|t| t.id == id).expect("area exists");
@@ -121,35 +121,6 @@ fn a_lamp_line_tells_none_found_from_not_known() {
     assert_eq!(severity_line(Some(0), "high"), "no high findings");
     assert_eq!(severity_line(Some(1), "high"), "high finding");
     assert_eq!(severity_line(Some(2), "high"), "high findings");
-}
-
-/// Every control excluded is no measurement, though the shared sum says 0.
-#[test]
-fn a_machine_has_no_score_without_a_scored_framework() {
-    let report = |statuses: &[ControlStatus]| {
-        let controls: Vec<_> = statuses
-            .iter()
-            .map(|status| ControlResult {
-                control_id: String::new(),
-                control_title: String::new(),
-                control_section: String::new(),
-                control_status: status.clone(),
-                control_findings: Vec::new(),
-            })
-            .collect();
-        serde_json::from_value(serde_json::json!({
-            "report_framework": "CIS",
-            "report_generated_at": "2026-08-18T00:00:00Z",
-            "report_controls": controls,
-            "report_summary": ComplianceSummary::from_controls(&controls),
-        }))
-        .expect("the report deserialises")
-    };
-    let excluded = report(&[ControlStatus::NotApplicable]);
-    assert_eq!(machine_score(&[]), None);
-    assert_eq!(machine_score(std::slice::from_ref(&excluded)), None);
-    let failed = report(&[ControlStatus::Fail]);
-    assert_eq!(machine_score(&[excluded, failed]), Some(0), "a measured 0");
 }
 
 #[test]

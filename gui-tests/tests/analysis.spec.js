@@ -322,6 +322,39 @@ test.describe('Findings', () => {
     await expect(page.getByText('No findings yet')).toBeVisible();
     await expect(page.locator('.findings-not-run')).toHaveCount(0);
   });
+
+  // A failed area has no findings, exactly like a clean one. Until 2026-12-25
+  // nothing on this page named it.
+  test('T-FIND-21: a failed area is named with its error', async ({ page }) => {
+    await loadApp(page, '/analysis', 'measured=partial');
+    await runScan(page);
+    const notice = page.locator('.findings-not-run', { hasText: 'Scan failed' });
+    await expect(notice).toContainText('PAM Hardening');
+    await expect(notice).toContainText('Permission denied');
+  });
+
+  test('T-FIND-22: a scan where every area failed does not say "No findings"', async ({ page }) => {
+    await loadApp(page, '/analysis', 'measured=none');
+    await runScan(page);
+    await expect(page.locator('#panel-findings .empty-state-title')).toHaveText('No results');
+    // Nor does the strip count to zero: Nothing was measured.
+    await expect(page.locator('.posture-strip .posture-stamp')).toBeAttached();
+    await expect(page.locator('.posture-strip .posture-count')).toHaveCount(0);
+  });
+
+  // The page is built again on every visit, and the filter is not.
+  test('T-FIND-23: the severity filter still shows its value after a visit elsewhere', async ({
+    page,
+  }) => {
+    await runScan(page);
+    const filter = page.getByRole('combobox', { name: 'Minimum severity' });
+    await filter.selectOption('high');
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    await nav.getByRole('link', { name: 'Hardening', exact: true }).click();
+    await nav.getByRole('link', { name: 'Analysis', exact: true }).click();
+    await expect(filter).toHaveValue('high');
+    await expect(page.locator('#panel-findings .analysis-lead')).toContainText(' of ');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -366,6 +399,20 @@ test.describe('Compliance', () => {
   // T-COMP-01: Tab switch shows compliance content
   test('T-COMP-01: compliance tab shows framework selection', async ({ page }) => {
     await expect(page.getByRole('group', { name: 'Frameworks to include' })).toBeVisible();
+  });
+
+  // T-COMP-13: No control applies, so there is no score to show
+  //
+  // The report read "0/100, Critical" until 2026-12-25, and so did the strip.
+  test('T-COMP-13: a framework where nothing applied has no score', async ({ page }) => {
+    await loadApp(page, '/analysis', 'measured=none');
+    await runScan(page);
+    await expect(page.locator('.posture-strip')).toContainText('none');
+    await expect(page.locator('.posture-strip')).not.toContainText('/100');
+    await page.getByRole('tab', { name: 'Compliance' }).click();
+    const report = compliancePanel(page).locator('.compliance-report').first();
+    await expect(report).toContainText('Not scored');
+    await expect(report).not.toContainText('Critical');
   });
 
   // T-COMP-02: Every supported framework is offered

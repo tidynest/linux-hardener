@@ -9,8 +9,7 @@ use crate::tauri_bindings::invoke_get_host_history;
 use crate::types::{Finding, FleetHostScan};
 use crate::utils::{
     control_status_class, control_status_word, framework_short_label, group_findings_by_severity,
-    profile_badge_label, score_band, score_band_class, severity_class, severity_label,
-    split_policy_excepted,
+    profile_badge_label, score_cell, severity_class, severity_label, split_policy_excepted,
 };
 use hardener_types::remote::{HostSessionInfo, RemoteHostProfile};
 use leptos::prelude::*;
@@ -199,8 +198,7 @@ pub fn HostPanel(
                                         <tbody>
                                             {compliance.into_iter().map(|p| {
                                                 let sm = p.summary;
-                                                let score = sm.summary_score_percentage.round() as i32;
-                                                let band = score_band_class(score_band(score));
+                                                let (score, band) = score_cell(&sm);
                                                 // Which identifier scheme scored this
                                                 // row, where a scheme other than the
                                                 // default was used. Without it the

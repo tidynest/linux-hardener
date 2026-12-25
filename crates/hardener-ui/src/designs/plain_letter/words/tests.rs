@@ -42,10 +42,7 @@ fn the_score_is_named_by_its_band() {
     );
     assert!(text(&score_sentence(Some(40))).ends_with("which needs attention."));
     assert!(text(&score_sentence(Some(0))).ends_with("which is critical."));
-    assert_eq!(
-        text(&score_sentence(None)),
-        "This machine has no score yet."
-    );
+    assert_eq!(text(&score_sentence(None)), "This machine has no score.");
 }
 
 #[test]
