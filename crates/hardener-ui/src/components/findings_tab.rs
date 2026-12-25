@@ -491,11 +491,11 @@ fn finding_row(
                     }
                 }
             >
-                <span class="finding-title">{f.finding_title.clone()}</span>
+                <span class="finding-title" data-now=current.clone()>{f.finding_title.clone()}</span>
                 {state_source.map(|label| view! {
                     <span class="finding-tag finding-source">{label}</span>
                 })}
-                <span class="finding-tag finding-area">{category}</span>
+                <span class="finding-tag finding-area" data-should=recommended.clone()>{category}</span>
                 <IconChevron class="finding-chevron"/>
             </div>
             <Show when=move || is_open.get()>
