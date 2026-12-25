@@ -33,7 +33,10 @@ mod theme_picker;
 mod theme_toggle;
 
 pub use adhoc_host_input::AdhocHostInput;
-pub use area_map::{AreaMap, area_tile_class, area_tiles, live_counts};
+pub use area_map::{
+    AreaMap, AreaStatus, AreaTile, LiveCounts, area_href, area_status_text, area_tile_class,
+    area_tiles, live_counts,
+};
 pub use card::{Card, HeadingLevel};
 pub use clipboard::CopyButton;
 pub use compliance_tab::ComplianceTab;
