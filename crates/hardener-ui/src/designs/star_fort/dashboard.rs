@@ -183,7 +183,13 @@ fn Plan(areas: Memo<Vec<Area>>) -> impl IntoView {
         }
     });
 
-    let most = Memo::new(move |_| size.with(|f| most_named(f.map_or(0.0, |f| f.height))));
+    // Starts from the height of the sheet, and gives up a line for each area
+    // while the labels do not fit.
+    let most = RwSignal::new(MOST_GAPS);
+    Effect::new(move |_| {
+        areas.track();
+        most.set(size.with(|f| most_named(f.map_or(0.0, |f| f.height))));
+    });
     let drawings = Memo::new(move |_| {
         let draw = |(k, area): (usize, &Area)| {
             bastion(Detail::Plan, k, &area.bastion(most.get(), Work::None))
@@ -203,7 +209,12 @@ fn Plan(areas: Memo<Vec<Area>>) -> impl IntoView {
         if tiles.len() != SIDES {
             return;
         }
-        let at = f.tops(std::array::from_fn(|k| f64::from(tiles[k].offset_height())));
+        let heights = std::array::from_fn(|k| f64::from(tiles[k].offset_height()));
+        if !f.has_room(heights) && most.get_untracked() > 1 {
+            most.update(|most| *most -= 1);
+            return;
+        }
+        let at = f.tops(heights);
         let unit = Detail::Plan.pen().scale;
         let lines = areas.with_untracked(|areas| {
             drawings.with_untracked(|drawings| {

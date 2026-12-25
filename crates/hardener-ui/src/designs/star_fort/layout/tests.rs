@@ -32,7 +32,7 @@ fn labels_neither_overlap_nor_leave_the_sheet() {
         let f = frame(width, height);
         for tall in [44.0, 90.0, 110.0] {
             let tops = f.tops([tall; SIDES]);
-            for column in [[1, 2, 3, 4].as_slice(), &[0, 8, 7, 6, 5]] {
+            for column in COLUMNS {
                 for pair in column.windows(2) {
                     assert!(
                         tops[pair[0]] + tall <= tops[pair[1]],
@@ -45,6 +45,16 @@ fn labels_neither_overlap_nor_leave_the_sheet() {
             }
         }
     }
+}
+
+#[test]
+fn a_column_too_tall_for_the_sheet_is_noticed() {
+    let f = frame(1010.0, 804.0);
+    assert!(f.has_room([140.0; SIDES]));
+    assert!(!f.has_room([160.0; SIDES]));
+    let mut one_side = [100.0; SIDES];
+    one_side[7] = 400.0;
+    assert!(!f.has_room(one_side));
 }
 
 #[test]

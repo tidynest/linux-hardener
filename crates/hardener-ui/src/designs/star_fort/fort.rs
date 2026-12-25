@@ -129,13 +129,13 @@ pub fn key(
         .into_iter()
         .enumerate()
         .map(|(k, (name, line))| {
-            let spot = polar(146.0, k as f64 * 40.0 - 90.0);
+            let spot = polar(151.0, k as f64 * 40.0 - 90.0);
             let side = match spot.x {
                 x if x.abs() < 30.0 => "sf-key-name sf-key-middle",
                 x if x > 0.0 => "sf-key-name sf-key-right",
                 _ => "sf-key-name sf-key-left",
             };
-            let x = spot.x * 0.93;
+            let x = spot.x * 0.97;
             // Two lines hang from the baseline, so the pair is lifted by one.
             let y = spot.y + if line.is_some() { 0.0 } else { 6.0 };
             let y = if k == 0 && line.is_some() {
@@ -154,7 +154,7 @@ pub fn key(
         })
         .collect_view();
     view! {
-        <svg class="sf-plan sf-key" viewBox="-205 -178 410 356" aria-hidden="true">
+        <svg class="sf-plan sf-key" viewBox="-222 -186 444 366" aria-hidden="true">
             {fort(Detail::Key, areas, drawings, score, touch, marked)}
             {names}
         </svg>

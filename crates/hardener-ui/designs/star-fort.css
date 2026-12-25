@@ -96,7 +96,6 @@
   --draw: #17252f;
   --water: #8db9bf;
   --ripple: #2f6871;
-  --lining: #2f6871;
   --glacis: #a6bd9f;
   --hachure: #17252f;
   --way: #d3ddcf;
@@ -125,7 +124,6 @@
   --draw: #ffffff;
   --water: #0d2f63;
   --ripple: #7fb0ea;
-  --lining: #7fb0ea;
   --glacis: #2358a0;
   --hachure: #bdd2ee;
   --way: #3169b3;
@@ -154,7 +152,6 @@
   --draw: #f5f1de;
   --water: #3f5a55;
   --ripple: #8fb0a6;
-  --lining: #8fb0a6;
   --glacis: #545c37;
   --hachure: #d6d2b4;
   --way: #6a6e4a;
@@ -188,7 +185,6 @@
   --draw: #0f2619;
   --water: #86bdb4;
   --ripple: #2b6657;
-  --lining: #2b6657;
   --glacis: #94bf8c;
   --hachure: #17412c;
   --way: #cfe3bd;
@@ -217,7 +213,6 @@
   --draw: #f3f8ec;
   --water: #1b6c78;
   --ripple: #8fd0cf;
-  --lining: #8fd0cf;
   --glacis: #1f6351;
   --hachure: #c5dfd3;
   --way: #337a63;
@@ -251,7 +246,6 @@
   --draw: #141b20;
   --water: #9ab8c6;
   --ripple: #35586a;
-  --lining: #35586a;
   --glacis: #b5c1b9;
   --hachure: #26323a;
   --way: #d9dfd9;
@@ -280,7 +274,6 @@
   --draw: #ffffff;
   --water: #000000;
   --ripple: #ffffff;
-  --lining: #ffffff;
   --glacis: #000000;
   --hachure: #ffffff;
   --way: #000000;
@@ -710,7 +703,7 @@
   width: 128px;
   height: 100%;
   min-height: 0;
-  padding: 0 28px 0 12px;
+  padding: 0 24px 0 10px;
   border: 0;
   border-left: 1px solid var(--line-strong);
   background-color: transparent;
@@ -850,7 +843,7 @@
   }
 
   [data-design="star-fort"] .masthead .masthead-end select.theme-select {
-    width: 112px;
+    width: 120px;
   }
 
   [data-design="star-fort"] .dashboard-subtitle {
@@ -1316,6 +1309,12 @@
   padding: 0;
   font-size: 14px;
   line-height: 1.3;
+  text-shadow:
+    0 0 2px var(--bg-ground),
+    1px 1px 2px var(--bg-ground),
+    -1px -1px 2px var(--bg-ground),
+    1px -1px 2px var(--bg-ground),
+    -1px 1px 2px var(--bg-ground);
 }
 
 [data-design="star-fort"] .area-tile-link:focus-visible {
@@ -1661,6 +1660,18 @@
   white-space: nowrap;
 }
 
+@media (min-width: 1100px) and (max-width: 1399px) {
+  [data-design="star-fort"] .sf-tally ul {
+    column-gap: 12px;
+  }
+
+  [data-design="star-fort"] .sf-tally li {
+    gap: 6px;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 1099px) {
   [data-design="star-fort"] .sf-dashboard {
     grid-template-columns: minmax(0, 1fr);
@@ -1690,8 +1701,8 @@
 }
 
 [data-design="star-fort"] .tab-panel:has(> .findings-tab) {
-  --key: 21vw;
-  --list: max(320px, 26vw);
+  --key: max(270px, 21vw);
+  --list: max(340px, 26vw);
   --pane: calc(var(--sheet-height) - 68px);
   position: relative;
   padding: 0;
@@ -1798,6 +1809,7 @@
 
 [data-design="star-fort"] .finding-row-head {
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
   gap: 1px 10px;
   min-height: 0;
   padding: 7px 17px 8px;
@@ -1839,6 +1851,7 @@
 [data-design="star-fort"] .finding-row-head > .finding-source {
   grid-column: 2;
   grid-row: 2;
+  white-space: normal;
 }
 
 [data-design="star-fort"] .finding-row-head > .finding-source::before {
@@ -1857,6 +1870,8 @@
 
 [data-design="star-fort"] .sf-key {
   height: auto;
+  max-width: 560px;
+  margin: 0 auto;
   overflow: visible;
 }
 
@@ -1870,7 +1885,10 @@
 
 [data-design="star-fort"] .sf-key-name {
   fill: var(--text);
-  font-size: 18px;
+  stroke: var(--bg-ground);
+  stroke-width: 3px;
+  paint-order: stroke;
+  font-size: 20px;
   font-weight: 500;
 }
 
@@ -2036,7 +2054,7 @@
 
 [data-design="star-fort"] .finding-value dd {
   margin: 0;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
 }
 
@@ -2070,10 +2088,22 @@
   gap: 12px;
 }
 
+@media (max-width: 1399px) {
+  [data-design="star-fort"] .findings-tab #severity-select {
+    flex: none;
+    width: 142px;
+    padding: 0 26px 0 8px;
+  }
+
+  [data-design="star-fort"] .sf-key-column .sf-key-name {
+    font-size: 22px;
+  }
+}
+
 @media (max-width: 1099px) {
   [data-design="star-fort"] .tab-panel:has(> .findings-tab) {
     --key: 0px;
-    --list: 320px;
+    --list: 340px;
   }
 
   [data-design="star-fort"] .sf-key-column {
@@ -2372,7 +2402,7 @@
 }
 
 [data-design="star-fort"] .sf-works .sf-key-name {
-  font-size: 15.5px;
+  font-size: 16.5px;
 }
 
 [data-design="star-fort"] .sf-works.is-locked .sf-bastion {
@@ -3632,6 +3662,10 @@
 }
 
 @media (max-width: 900px) {
+  [data-design="star-fort"] .fleet-apply-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   [data-design="star-fort"] .fleet-ticket {
     bottom: var(--foot);
     border-top: 3px double var(--text);
@@ -3812,7 +3846,7 @@
 }
 
 [data-design="star-fort"] :is(.design-plate, .theme-swatch):focus-visible {
-  outline: 3px solid var(--sheet-ink, var(--text));
+  outline: 3px solid var(--text);
   outline-offset: 5px;
 }
 
@@ -4049,4 +4083,14 @@
 
 [data-design="star-fort"][data-theme="high-contrast"] .sf-stain {
   opacity: 0;
+}
+
+/* The base shows white between its plates here. A ruled table has no plates. */
+[data-design="star-fort"][data-theme="high-contrast"] :is(.configure-layout, .review-groups, .partial-area-list, .applying-areas, .done-area-list, .hosts-list) {
+  border-block: 0;
+  background-color: var(--bg-ground);
+}
+
+[data-design="star-fort"][data-theme="high-contrast"] .hosts-list-head {
+  background-color: var(--bg-ground);
 }

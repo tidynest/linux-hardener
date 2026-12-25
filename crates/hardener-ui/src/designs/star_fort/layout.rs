@@ -48,6 +48,9 @@ pub fn is_right(k: usize) -> bool {
     (1..=4).contains(&k)
 }
 
+/// The labels of each column, from the top down.
+const COLUMNS: [&[usize]; 2] = [&[1, 2, 3, 4], &[0, 8, 7, 6, 5]];
+
 /// Pushes the labels of one column apart, then back above the lower edge.
 fn stack(wanted: &[(f64, f64)], height: f64) -> Vec<f64> {
     let mut floor = EDGE;
@@ -79,6 +82,14 @@ impl Frame {
         }
     }
 
+    /// Whether labels of these heights fit above each other.
+    pub fn has_room(&self, heights: [f64; SIDES]) -> bool {
+        COLUMNS.iter().all(|column| {
+            let tall: f64 = column.iter().map(|&k| heights[k] + GAP).sum();
+            tall - GAP <= self.height - 2.0 * EDGE
+        })
+    }
+
     /// The top of each label, level with its bastion where there is room.
     pub fn tops(&self, heights: [f64; SIDES]) -> [f64; SIDES] {
         let level = |k: usize| {
@@ -91,7 +102,7 @@ impl Frame {
             y - heights[k] / 2.0
         };
         let mut tops = [0.0; SIDES];
-        for column in [[1, 2, 3, 4].as_slice(), &[0, 8, 7, 6, 5]] {
+        for column in COLUMNS {
             let wanted: Vec<(f64, f64)> = column.iter().map(|&k| (level(k), heights[k])).collect();
             for (&k, top) in column.iter().zip(stack(&wanted, self.height)) {
                 tops[k] = top;
