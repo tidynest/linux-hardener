@@ -1,6 +1,6 @@
 #![cfg(test)]
 
-use super::board::{hardened, in_run, setting_and_value, sort_findings, unmeasured};
+use super::board::{hardened, in_run, nothing_open, setting_and_value, sort_findings, unmeasured};
 use super::pen;
 use crate::components::AreaStatus;
 use crate::types::{ApplyResult, Finding, ScanResult};
@@ -133,8 +133,13 @@ fn a_change_is_split_only_when_it_names_a_setting_and_a_value() {
         setting_and_value("Set min=8 (currently not set) in /etc/x"),
         Some(("min", "8"))
     );
+    assert_eq!(
+        setting_and_value("Set PermitRootLogin no in /etc/ssh/sshd_config"),
+        Some(("PermitRootLogin", "no"))
+    );
     for whole in [
-        "Set PermitRootLogin no in /etc/ssh/sshd_config",
+        "Set kernel.kptr_restrict to '2' in /etc/sysctl.conf",
+        "Set SELinux to enforcing mode",
         "Masked service cups",
         "Set  = 2",
         "Set key =",
@@ -155,6 +160,25 @@ fn an_area_without_a_result_says_why() {
     assert_eq!(left[0].status, AreaStatus::Failed);
     assert_eq!(left[0].reason, "sshd is not installed");
     assert_eq!(left[1].reason, "Not scanned");
+}
+
+#[test]
+fn an_empty_first_bay_never_calls_an_unmeasured_machine_clean() {
+    assert!(nothing_open(&[]).starts_with("Nothing has been measured"));
+
+    let mut failed = scan("ssh-hardening", vec![]);
+    failed.scan_success = false;
+    assert!(nothing_open(std::slice::from_ref(&failed)).starts_with("No area gave a result"));
+
+    let some = [
+        scan("kernel-hardening", vec![]),
+        scan("pam-hardening", vec![]),
+        failed,
+    ];
+    assert_eq!(
+        nothing_open(&some),
+        "Nothing open in the 2 areas that gave a result. 7 gave none, see Not measured."
+    );
 }
 
 #[test]

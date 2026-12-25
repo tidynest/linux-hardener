@@ -63,11 +63,18 @@ pub fn hardened(results: &[ApplyResult]) -> Vec<Hardened> {
         .collect()
 }
 
-/// Splits "Set KEY = VALUE" and "Set KEY=VALUE in FILE" into key and value, so
-/// the value can be written in pen. `None` for any other sentence, which then
-/// stays whole.
+/// Splits "Set KEY = VALUE", "Set KEY=VALUE in FILE" and "Set KEY VALUE in FILE"
+/// into key and value, so the value can be written in pen. `None` for any other
+/// sentence, which then stays whole.
 pub fn setting_and_value(change: &str) -> Option<(&str, &str)> {
-    let (key, rest) = change.strip_prefix("Set ")?.split_once('=')?;
+    let change = change.strip_prefix("Set ")?;
+    if let [key, value, "in", file] = change.split(' ').collect::<Vec<_>>()[..]
+        && file.starts_with('/')
+        && !key.contains('=')
+    {
+        return Some((key, value));
+    }
+    let (key, rest) = change.split_once('=')?;
     let key = key.trim();
     let value = [" in /", " ("]
         .into_iter()
@@ -96,6 +103,23 @@ pub fn unmeasured(results: &[ScanResult]) -> Vec<Unmeasured> {
             reason: reason(&tile, results),
         })
         .collect()
+}
+
+/// What the empty first bay says. It never calls an unmeasured machine clean.
+pub fn nothing_open(results: &[ScanResult]) -> String {
+    if results.is_empty() {
+        return "Nothing has been measured yet. A scan fills this bay.".to_string();
+    }
+    let missing = unmeasured(results).len();
+    match area_tiles(results).len() - missing {
+        0 => "No area gave a result, so nothing is known about this machine.".to_string(),
+        _ if missing == 0 => "Nothing open in any area.".to_string(),
+        1 => "Nothing open in the one area that gave a result.".to_string(),
+        n => format!(
+            "Nothing open in the {n} areas that gave a result. {missing} gave none, \
+             see Not measured."
+        ),
+    }
 }
 
 fn reason(tile: &AreaTile, results: &[ScanResult]) -> String {

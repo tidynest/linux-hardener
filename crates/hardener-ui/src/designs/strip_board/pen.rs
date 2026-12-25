@@ -85,10 +85,12 @@ pub fn written(text: &str) -> AnyView {
     }
 }
 
-/// An old value with a pen line through it.
+/// An old value with a pen line through it. One stroke cannot cross out a value
+/// that wraps, so a long one has every line struck by the stylesheet.
 pub fn struck(value: &str) -> impl IntoView {
+    let long = value.chars().count() > LONGEST_WORD;
     view! {
-        <span class="sb-struck">
+        <span class="sb-struck" class:sb-struck-long=long>
             <span class="sr-only">"was "</span>
             <span class="sb-struck-value">{value.to_string()}</span>
             <svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">

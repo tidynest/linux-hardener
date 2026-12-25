@@ -12,7 +12,9 @@ mod pen;
 mod tests;
 
 use super::{ConfigureView, FindingsView};
-use crate::components::{AreaMap, FrameworkScores, RecentActivity, SecurityScore, live_counts};
+use crate::components::{
+    AreaMap, AreaStatus, FrameworkScores, RecentActivity, SecurityScore, live_counts,
+};
 use crate::state::AppState;
 use crate::types::{ExceptionOutcome, Finding};
 use crate::utils::{PluginFinding, severity_class, severity_label};
@@ -66,11 +68,11 @@ pub fn dashboard() -> AnyView {
                             .then_some("Open a strip to see the fix")}</p>
                     </div>
                     <div class="sb-rack">
-                        {move || sorted.with(|s| bay(&s.needs, false, if scanned() {
-                            "Nothing open in the areas that were scanned."
-                        } else {
-                            "Nothing has been measured yet. A scan fills this bay."
-                        }))}
+                        {move || sorted.with(|s| bay(
+                            &s.needs,
+                            false,
+                            app_state.scan_results.with(|r| board::nothing_open(r)),
+                        ))}
                     </div>
                 </section>
             </div>
@@ -84,9 +86,9 @@ pub fn dashboard() -> AnyView {
                     </div>
                     <div class="sb-rack">
                         {move || sorted.with(|s| bay(&s.accepted, true, if scanned() {
-                            "No finding is covered by a policy exception."
+                            "No finding is covered by a policy exception.".to_string()
                         } else {
-                            "Findings you accept are kept here with their reason."
+                            "Findings you accept are kept here with their reason.".to_string()
                         }))}
                     </div>
                 </section>
@@ -95,7 +97,13 @@ pub fn dashboard() -> AnyView {
                     <Show when=move || app_state.compliance_reports.with(Vec::is_empty)>
                         <div class="sb-plate"><h2>"Compliance"</h2></div>
                         <div class="sb-rack">
-                            <p class="sb-note">"Each framework gets a strip here after a scan."</p>
+                            <p class="sb-note">
+                                {move || if scanned() {
+                                    "This scan came without framework scores."
+                                } else {
+                                    "Each framework gets a strip here after a scan."
+                                }}
+                            </p>
                         </div>
                     </Show>
                 </div>
@@ -110,7 +118,8 @@ pub fn dashboard() -> AnyView {
     .into_any()
 }
 
-/// The five counts at the right end of the top strip.
+/// The counts at the right end of the top strip. Info is there only when the
+/// scan has some, because no other part of the strip ranks it.
 fn severity_counts() -> impl IntoView {
     let app_state = expect_context::<AppState>();
     let counts = app_state.scan_results.with(|r| live_counts(r));
@@ -129,13 +138,14 @@ fn severity_counts() -> impl IntoView {
             {entry("severity_high", counts.high, "high")}
             {entry("severity_medium", counts.medium, "medium")}
             {entry("severity_low", counts.low, "low")}
+            {(counts.info > 0).then(|| entry("severity_info", counts.info, "info"))}
             {entry("severity_exception", counts.excepted, "accepted")}
         </ul>
     }
 }
 
 /// The strips of one bay, or a note saying why it is empty.
-fn bay(findings: &[PluginFinding], accepted: bool, empty: &'static str) -> AnyView {
+fn bay(findings: &[PluginFinding], accepted: bool, empty: String) -> AnyView {
     if findings.is_empty() {
         return view! { <p class="sb-note">{empty}</p> }.into_any();
     }
@@ -258,8 +268,8 @@ fn hardened_bay(app_state: AppState) -> impl IntoView {
                 {move || changes.with(|list| if list.is_empty() {
                     view! {
                         <p class="sb-note">
-                            "No finished run is on the board. Changes stay here until you press \
-                             Done, and every run keeps its checkpoint."
+                            "No changes from this session to show. What a run changes stays here \
+                             until you press Done."
                         </p>
                     }.into_any()
                 } else {
@@ -290,24 +300,33 @@ fn unmeasured_bay(app_state: AppState) -> impl IntoView {
                 } else {
                     view! {
                         <ul class="sb-strips">
-                            {list.iter().map(|a| view! {
-                                <li class="sb-nodata">
-                                    <span class="sb-strip">
-                                        <span class="sb-cap">
-                                            <i class="sb-glyph" aria-hidden="true"></i>"No result"
-                                        </span>
-                                        <span class="sb-paper">
-                                            <span class="sb-title">{a.area}</span>
-                                            <span class="sb-cell sb-why">{a.reason.clone()}</span>
-                                        </span>
-                                    </span>
-                                </li>
-                            }).collect::<Vec<_>>()}
+                            {list.iter().map(unmeasured_strip).collect::<Vec<_>>()}
                         </ul>
                     }.into_any()
                 })}
             </div>
         </section>
+    }
+}
+
+/// A failed area is told apart from one nobody scanned, and has room for its
+/// error.
+fn unmeasured_strip(area: &board::Unmeasured) -> impl IntoView {
+    let (holder, word) = if area.status == AreaStatus::Failed {
+        ("sb-nodata area-failed", "Failed")
+    } else {
+        ("sb-nodata", "No result")
+    };
+    view! {
+        <li class=holder>
+            <span class="sb-strip">
+                <span class="sb-cap"><i class="sb-glyph" aria-hidden="true"></i>{word}</span>
+                <span class="sb-paper">
+                    <span class="sb-title">{area.area}</span>
+                    <span class="sb-cell sb-why">{area.reason.clone()}</span>
+                </span>
+            </span>
+        </li>
     }
 }
 
