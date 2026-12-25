@@ -9,7 +9,7 @@
 use super::icons::IconChevron;
 use crate::components::{
     ConfigFileCard, IconCheck, IconInfo, IconMinus, IconWrench, IconX, SegmentedControl,
-    calculate_all_scores,
+    area_status_text, area_tile_class, area_tiles, calculate_all_scores,
 };
 use crate::designs::{self, AreaChoice, ConfigureView};
 use crate::pages::hardening_page::HardeningSection;
@@ -959,6 +959,9 @@ pub fn ConfigureSection() -> impl IntoView {
         });
     };
 
+    // What the last scan said about each area, in the order of the rows.
+    let tiles = Memo::new(move |_| app_state.scan_results.with(|r| area_tiles(r)));
+
     view! {
         <div class="configure-section">
             // Step 1 - once the review has a result to show, it takes full
@@ -1013,6 +1016,8 @@ pub fn ConfigureSection() -> impl IntoView {
                                 view! {
                                     <div
                                         class="plugin-row"
+                                        data-band=move || tiles.with(|t| area_tile_class(&t[i]))
+                                        data-state=move || tiles.with(|t| area_status_text(&t[i]))
                                         role="checkbox"
                                         aria-checked=move || signal.get().to_string()
                                         aria-label=name

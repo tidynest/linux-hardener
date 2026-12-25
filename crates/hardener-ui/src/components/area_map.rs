@@ -193,10 +193,11 @@ pub fn AreaMap() -> impl IntoView {
                     let class = format!("area-tile {}", area_tile_class(&tile));
                     let href = area_href(&tile);
                     let status = area_status_text(&tile);
+                    let state = status.clone();
                     let figure = (tile.status == AreaStatus::Scanned)
                         .then(|| tile.counts.live_total());
                     view! {
-                        <li class=class data-area=tile.id>
+                        <li class=class data-area=tile.id data-state=state>
                             <A href=href attr:class="area-tile-link">
                                 <span class="area-name">{tile.name}</span>
                                 {figure.map(|n| view! {
