@@ -1366,6 +1366,8 @@
 [data-design="front-panel"] .fp-glass {
   position: relative;
   flex: 1 0 auto;
+  /* The least height would otherwise widen the glass past its bezel. */
+  max-width: 100%;
   min-height: 200px;
   aspect-ratio: 620 / 252;
   border-radius: 3px 3px 0 0;

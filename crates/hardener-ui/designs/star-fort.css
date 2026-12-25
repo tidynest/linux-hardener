@@ -885,6 +885,13 @@
   }
 }
 
+/* The scan button takes room from the pages here. */
+@media (min-width: 1280px) and (max-width: 1499px) {
+  [data-design="star-fort"]:has(.analysis-page) .nav-link {
+    padding: 0 7px;
+  }
+}
+
 /* The line about the page goes below its name, and the plan is smaller. */
 @media (max-width: 1239px) {
   [data-design="star-fort"] .sf-plan-large .sf-score-max {
@@ -907,7 +914,7 @@
 }
 
 /* Too narrow for one row: The pages take a second one below the rest. */
-@media (max-width: 1239px) {
+@media (max-width: 1279px) {
   [data-design="star-fort"] {
     --block: 92px;
   }
@@ -945,6 +952,15 @@
   [data-design="star-fort"] :is(.posture-strip, .dashboard-subtitle, .score-scan-btn, .analysis-page > .page-head > .btn) {
     bottom: calc(var(--frame) + 43px);
     height: 46px;
+  }
+
+  /* Two lines have to hold the longest band, "Needs attention". */
+  [data-design="star-fort"]:has(.posture-strip):not(:has(.analysis-page, .dashboard-page)) .masthead {
+    --tail: 322px;
+  }
+
+  [data-design="star-fort"]:not(:has(.analysis-page)) .posture-strip {
+    width: 322px;
   }
 }
 
@@ -2138,6 +2154,12 @@
   padding: 13px 0;
   border-top: 1px solid var(--text);
   background-color: var(--bg-ground);
+}
+
+@media (min-width: 1100px) and (max-width: 1399px) {
+  [data-design="star-fort"] .tab-panel:has(> .findings-tab) {
+    --list: max(364px, 26vw);
+  }
 }
 
 @media (max-width: 1399px) {
@@ -3894,6 +3916,11 @@
 [data-design="star-fort"] :is(.design-grid, .theme-grid) {
   gap: 20px;
   padding: 0 var(--gutter) 8px;
+}
+
+/* Five designs on one row wherever the sheet has room for them. */
+[data-design="star-fort"] .design-grid {
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
 }
 
 [data-design="star-fort"] :is(.design-plate, .theme-swatch) {

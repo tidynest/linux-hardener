@@ -25,7 +25,7 @@
   },
   "bundle": {
     "active": true,
-    "license": "Apache-2.0 AND OFL-1.1",
+    "license": "Apache-2.0 AND OFL-1.1 AND LPPL-1.3c",
     "targets": [
       "appimage",
       "deb",
@@ -49,7 +49,10 @@
           "/usr/share/licenses/linux-hardener/LICENSE": "../LICENSE",
           "/usr/share/licenses/linux-hardener/LICENSE-noto-sans.txt": "../crates/hardener-compliance/src/fonts/LICENSE-noto-sans.txt",
           "/usr/share/licenses/linux-hardener/LICENSE-ibm-plex-sans.txt": "../crates/hardener-ui/fonts/LICENSE-ibm-plex-sans.txt",
-          "/usr/share/licenses/linux-hardener/LICENSE-martian-mono.txt": "../crates/hardener-ui/fonts/LICENSE-martian-mono.txt"
+          "/usr/share/licenses/linux-hardener/LICENSE-martian-mono.txt": "../crates/hardener-ui/fonts/LICENSE-martian-mono.txt",
+          "/usr/share/licenses/linux-hardener/LICENSE-noto.txt": "../crates/hardener-ui/fonts/LICENSE-noto.txt",
+          "/usr/share/licenses/linux-hardener/LICENSE-open-sans-condensed.txt": "../crates/hardener-ui/fonts/LICENSE-open-sans-condensed.txt",
+          "/usr/share/licenses/linux-hardener/LICENSE-hardener-schola.txt": "../crates/hardener-ui/fonts/LICENSE-hardener-schola.txt"
         }
       },
       "appimage": {
@@ -57,7 +60,10 @@
           "/usr/share/licenses/linux-hardener/LICENSE": "../LICENSE",
           "/usr/share/licenses/linux-hardener/LICENSE-noto-sans.txt": "../crates/hardener-compliance/src/fonts/LICENSE-noto-sans.txt",
           "/usr/share/licenses/linux-hardener/LICENSE-ibm-plex-sans.txt": "../crates/hardener-ui/fonts/LICENSE-ibm-plex-sans.txt",
-          "/usr/share/licenses/linux-hardener/LICENSE-martian-mono.txt": "../crates/hardener-ui/fonts/LICENSE-martian-mono.txt"
+          "/usr/share/licenses/linux-hardener/LICENSE-martian-mono.txt": "../crates/hardener-ui/fonts/LICENSE-martian-mono.txt",
+          "/usr/share/licenses/linux-hardener/LICENSE-noto.txt": "../crates/hardener-ui/fonts/LICENSE-noto.txt",
+          "/usr/share/licenses/linux-hardener/LICENSE-open-sans-condensed.txt": "../crates/hardener-ui/fonts/LICENSE-open-sans-condensed.txt",
+          "/usr/share/licenses/linux-hardener/LICENSE-hardener-schola.txt": "../crates/hardener-ui/fonts/LICENSE-hardener-schola.txt"
         }
       }
     }

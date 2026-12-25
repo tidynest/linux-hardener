@@ -2095,6 +2095,11 @@
   flex: 1;
 }
 
+/* Compliance scrolls in a low window. This bay keeps room for a strip. */
+[data-design="strip-board"] .sb-accepted {
+  min-height: 140px;
+}
+
 /* The worst finding is pulled half out of its bay: Start there. */
 [data-design="strip-board"] .sb-needs .sb-strips {
   margin-right: 14px;
@@ -2435,7 +2440,7 @@
   }
 
   [data-design="strip-board"] .compliance-list > .compliance-item {
-    grid-template-columns: 95px minmax(34px, 1fr) 38px 54px 96px;
+    grid-template-columns: 90px minmax(34px, 1fr) 38px 62px 88px;
   }
 }
 

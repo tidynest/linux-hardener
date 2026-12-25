@@ -78,6 +78,7 @@ fn a_worse_finding_leaves_a_wider_gap() {
 
 #[test]
 fn every_drawn_gap_has_an_anchor_and_a_fifth_is_not_drawn() {
+    assert_eq!(MOST_GAPS, 4);
     for k in 0..SIDES {
         for count in 0..=6 {
             let drawing = bastion(Detail::Plan, k, &standing(&vec![Gap::High; count]));
@@ -90,6 +91,8 @@ fn every_drawn_gap_has_an_anchor_and_a_fifth_is_not_drawn() {
 /// the sheet in that order too.
 #[test]
 fn anchors_run_down_the_sheet_in_label_order() {
+    let anchors = bastion(Detail::Plan, 1, &standing(&[Gap::High; 4])).anchors;
+    assert_eq!(anchors.len(), 4);
     for k in 1..SIDES {
         let drawing = bastion(Detail::Plan, k, &standing(&[Gap::High; 4]));
         assert!(

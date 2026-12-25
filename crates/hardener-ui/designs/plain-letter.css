@@ -430,7 +430,7 @@
   cursor: pointer;
 }
 
-:where([data-design="plain-letter"] .app-shell) :where(button, input, select):disabled {
+:where([data-design="plain-letter"] .app-shell) :where(button, input, select):is(:disabled, [aria-disabled="true"]) {
   cursor: default;
 }
 
@@ -553,11 +553,11 @@ html[data-design="plain-letter"] {
   color: var(--text);
 }
 
-[data-design="plain-letter"] :is(.btn, .link-button, .activity-link, .pl-word, .tab-button, .nav-link):hover:not(:disabled) {
+[data-design="plain-letter"] :is(.btn, .link-button, .activity-link, .pl-word, .tab-button, .nav-link):hover:not(:disabled, [aria-disabled="true"]) {
   background-image: var(--pen-heavy);
 }
 
-[data-design="plain-letter"] :is(.btn, .link-button, .pl-word):disabled {
+[data-design="plain-letter"] :is(.btn, .link-button, .pl-word):is(:disabled, [aria-disabled="true"]) {
   background-image: none;
   color: var(--text-soft);
 }
@@ -586,16 +586,16 @@ html[data-design="plain-letter"] {
   pointer-events: none;
 }
 
-[data-design="plain-letter"] :is(.btn-primary, .btn-danger):hover:not(:disabled) {
+[data-design="plain-letter"] :is(.btn-primary, .btn-danger):hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--bg-raised);
 }
 
-[data-design="plain-letter"] :is(.btn-primary, .btn-danger):disabled {
+[data-design="plain-letter"] :is(.btn-primary, .btn-danger):is(:disabled, [aria-disabled="true"]) {
   color: var(--text-soft);
   font-weight: 400;
 }
 
-[data-design="plain-letter"] :is(.btn-primary, .btn-danger):disabled::before {
+[data-design="plain-letter"] :is(.btn-primary, .btn-danger):is(:disabled, [aria-disabled="true"])::before {
   -webkit-mask-image: var(--mark-box-off);
   mask-image: var(--mark-box-off);
 }
@@ -1240,7 +1240,7 @@ html[data-design="plain-letter"] {
 
 [data-design="plain-letter"] .compliance-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 3rem 4.9rem 7rem;
+  grid-template-columns: minmax(0, 1fr) 3rem 4.9rem 7.6rem;
   align-items: baseline;
   padding: 0.29rem 0;
   border-top: var(--rule);
@@ -3494,7 +3494,7 @@ html[data-design="plain-letter"][data-theme="fortress"] {
   }
 
   [data-design="plain-letter"] .compliance-item {
-    grid-template-columns: minmax(0, 1fr) 2.8rem 4.6rem 6.7rem;
+    grid-template-columns: minmax(0, 1fr) 2.7rem 4.5rem 7.4rem;
   }
 
   [data-design="plain-letter"] :is(.review-group-details > summary, .review-group-compliant) {

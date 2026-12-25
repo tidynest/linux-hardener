@@ -19,6 +19,7 @@ fn the_trace_is_symmetric_with_the_salient_in_the_middle() {
 
 #[test]
 fn neighbouring_sectors_join_without_a_gap() {
+    assert_eq!(SIDES, 9);
     let pen = Pen { scale: 1.0 };
     for line in [&SECTOR.trace, &SECTOR.glacis, &SECTOR.covered_way] {
         for k in 0..SIDES {
@@ -43,6 +44,7 @@ fn each_line_lies_outside_the_one_before_it() {
 
 #[test]
 fn the_wall_has_one_thickness_along_every_side() {
+    assert_eq!(SECTOR.inner.len(), SECTOR.trace.len());
     for i in 0..6 {
         let (a, b) = (SECTOR.trace[i], SECTOR.trace[i + 1]);
         let inwards = (b - a).unit().normal();

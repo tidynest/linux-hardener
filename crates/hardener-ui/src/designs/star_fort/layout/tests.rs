@@ -11,6 +11,7 @@ const SIZES: [(f64, f64); 4] = [
 
 #[test]
 fn the_plan_stays_between_its_columns() {
+    assert!(SECTOR.extent() > 1.0);
     for (width, height) in SIZES {
         let f = frame(width, height);
         assert!(
@@ -31,6 +32,8 @@ fn the_plan_stays_between_its_columns() {
 /// Four findings of two lines each on every area is the tallest label drawn.
 #[test]
 fn labels_neither_overlap_nor_leave_the_sheet() {
+    let labels: usize = COLUMNS.iter().map(|column| column.len()).sum();
+    assert_eq!(labels, SIDES);
     for (width, height) in SIZES {
         let f = frame(width, height);
         for tall in [44.0, 90.0, 110.0] {

@@ -166,10 +166,14 @@ fn the_list_says_how_much_of_it_is_shown() {
 
 #[test]
 fn every_area_has_a_name_for_a_sentence() {
-    for (id, name) in crate::components::area_tiles(&[])
-        .iter()
-        .map(|t| (t.id, t.name))
-    {
-        assert_ne!(area_in_a_sentence(id, "missing"), "missing", "{name}");
+    let tiles = crate::components::area_tiles(&[]);
+    assert_eq!(tiles.len(), 9);
+    for tile in tiles {
+        assert_ne!(
+            area_in_a_sentence(tile.id, "missing"),
+            "missing",
+            "{}",
+            tile.name
+        );
     }
 }
