@@ -90,11 +90,10 @@ pub(crate) fn manager_for_apply<'a>(
     checkpoint_name: &str,
 ) -> hardener_common::error::Result<&'a std::sync::Arc<hardener_core::CheckpointManager>> {
     ctx.checkpoint_manager().ok_or_else(|| {
-        hardener_common::error::HardeningError::State(format!(
-            "Apply refused, nothing was changed: No checkpoint store is open, so \
-             {checkpoint_name} could not be saved and the apply could not be rolled back. \
-             Run it through `hardener apply`, which opens the store, or preview it with \
-             `--dry-run`, which needs none"
+        hardener_common::error::HardeningError::ApplyRefused(format!(
+            "No checkpoint store is open, so {checkpoint_name} could not be saved and the \
+             apply could not be rolled back. Run it through `hardener apply`, which opens \
+             the store, or preview it with `--dry-run`, which needs none"
         ))
     })
 }
@@ -104,11 +103,10 @@ fn checkpoint_failed(
     checkpoint_name: &str,
     cause: hardener_common::error::HardeningError,
 ) -> hardener_common::error::HardeningError {
-    hardener_common::error::HardeningError::State(format!(
-        "Apply refused, nothing was changed: The checkpoint {checkpoint_name} could not be \
-         created, so the apply could not be rolled back. Fix the cause below, such as an \
-         unreadable file or a full disk, then apply again. A `--dry-run` needs no checkpoint. \
-         Cause: {cause}"
+    hardener_common::error::HardeningError::ApplyRefused(format!(
+        "The checkpoint {checkpoint_name} could not be created, so the apply could not be \
+         rolled back. Fix the cause below, such as an unreadable file or a full disk, then \
+         apply again. A `--dry-run` needs no checkpoint. Cause: {cause}"
     ))
 }
 

@@ -294,9 +294,10 @@ an established connection through a restart and a firewall keeps an established
 flow. So the session itself cannot show that the apply left a new login working.
 When `apply --ssh` or `batch apply --execute` includes `ssh` or `firewall`,
 hardener logs in once with a fresh `ssh` before the apply, and once more after it
-when either plugin changed something, failed part way, or errored. Each login is
-a new connection: `ControlMaster=no`, `ControlPath=none`, `BatchMode=yes`, the
-same key, port and host-key policy as the session, under a budget of twice the
+when either plugin changed something, failed part way, or errored. A plugin
+refused because its checkpoint could not be saved changed nothing, so it calls
+for no second login. Each login is a new connection: `ControlMaster=no`,
+`ControlPath=none`, `BatchMode=yes`, the same key, port and host-key policy as the session, under a budget of twice the
 connect timeout. A refused port is retried every second inside that budget,
 because sshd refuses connections for a moment while the apply restarts it.
 

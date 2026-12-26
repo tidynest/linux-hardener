@@ -572,10 +572,10 @@ hardened host still carries is in [upgrading](docs/guide/upgrading.md).
 ### Tests
 
 ```
-Rust workspace (cargo nextest run --workspace):  2849 passed, 0 failed, 46 skipped
+Rust workspace (cargo nextest run --workspace):  3066 passed, 0 failed, 47 skipped
 ```
 
-The 46 skipped tests need root, a live SSH host, or a specific firewall backend,
+The 47 skipped tests need root, a live SSH host, or a specific firewall backend,
 so they run only inside the test containers. Beyond the workspace suite there is
 a cross-distribution suite that applies and rolls back on seven booted
 containers, and a differential suite that compares the host before and after an
@@ -643,4 +643,4 @@ Project, OpenSSH, ssh-audit and others.
 **Contact**: tidynest@proton.me
 **Repository**: https://github.com/tidynest/linux-hardener
 
-**Last Updated**: 2026-12-25
+**Last Updated**: 2026-12-26

@@ -3,13 +3,16 @@ use std::collections::HashSet;
 
 /// The whole rendering each variant must produce for the payload it carries.
 ///
-/// The match is exhaustive on purpose: a fifteenth `HardeningError` variant
+/// The match is exhaustive on purpose: a sixteenth `HardeningError` variant
 /// fails to compile here rather than silently joining the untested set. The
 /// category prefixes are written out rather than derived from `error.rs`, so a
 /// prefix that is deleted, reworded or misspelt fails the assertion instead of
 /// moving with it.
 fn expected_rendering(err: &HardeningError) -> String {
     match err {
+        HardeningError::ApplyRefused(cause) => {
+            format!("Apply refused, nothing was changed: {cause}")
+        }
         HardeningError::Config(cause) => format!("Configuration error: {cause}"),
         HardeningError::Database(cause) => format!("Database error: {cause}"),
         HardeningError::Dependency(cause) => format!("Dependency error: {cause}"),
@@ -36,6 +39,7 @@ fn one_of_each_variant() -> Vec<HardeningError> {
     let json_err = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
 
     vec![
+        HardeningError::ApplyRefused("the disk is full".to_string()),
         HardeningError::Config("invalid setting".to_string()),
         HardeningError::Database("connection failed".to_string()),
         HardeningError::Dependency("circular dependency".to_string()),

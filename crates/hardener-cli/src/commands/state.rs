@@ -119,9 +119,10 @@ pub async fn checkpoint_manager_for_apply() -> Result<CheckpointManager> {
 fn apply_refusal(cause: &anyhow::Error) -> anyhow::Error {
     anyhow!(
         "Apply refused, nothing was changed: The checkpoint store could not be opened, so the \
-         apply could not be rolled back. For root, check that {SYSTEM_DATA_DIR} and \
-         {SYSTEM_KEY_DIR} can be written to and that the disk is not full, then apply again. \
-         A `--dry-run` needs no checkpoint. Cause: {cause:#}"
+         apply could not be rolled back. For root, check that the data directory \
+         {SYSTEM_DATA_DIR} and the configuration directory {SYSTEM_KEY_DIR} can be written to \
+         and that the disk is not full, then apply again. A `--dry-run` needs no checkpoint. \
+         Cause: {cause:#}"
     )
 }
 

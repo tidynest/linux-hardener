@@ -127,7 +127,7 @@ fn a_listing_that_failed_is_an_error_and_a_missing_directory_is_empty() {
 
     assert_eq!(
         listing_of(dir.path()).expect("the directory lists"),
-        [file.clone()]
+        std::slice::from_ref(&file)
     );
     assert!(
         listing_of(&dir.path().join("missing"))

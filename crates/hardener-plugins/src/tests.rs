@@ -145,8 +145,16 @@ async fn an_apply_without_a_checkpoint_is_refused_and_changes_nothing() {
 
             let refusal = match plugin.apply(&mut ctx, &Default::default()).await {
                 Ok(result) => panic!("{id} applied without a checkpoint: {result:?}"),
-                Err(refusal) => refusal.to_string(),
+                Err(refusal) => refusal,
             };
+            assert!(
+                matches!(
+                    refusal,
+                    hardener_common::error::HardeningError::ApplyRefused(_)
+                ),
+                "{id}: {refusal:?}"
+            );
+            let refusal = refusal.to_string();
 
             assert!(refusal.contains("nothing was changed"), "{id}: {refusal}");
             let remedy = if missing {

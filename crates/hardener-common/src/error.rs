@@ -10,6 +10,14 @@ use thiserror::Error;
 /// scanning, applying changes, and managing system state.
 #[derive(Error, Debug)]
 pub enum HardeningError {
+    /// An apply refused before it changed anything, because its checkpoint
+    /// could not be saved.
+    ///
+    /// Apart from `State`, so a caller can tell this from an apply that broke
+    /// off part way and may have changed the host.
+    #[error("Apply refused, nothing was changed: {0}")]
+    ApplyRefused(String),
+
     /// Configuration file or parameter is invalid.
     #[error("Configuration error: {0}")]
     Config(String),

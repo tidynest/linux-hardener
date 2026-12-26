@@ -1,6 +1,6 @@
 # Evidence Ledger
 
-**Last Updated**: 2026-12-25
+**Last Updated**: 2026-12-26
 
 This release does not claim to be proven bug-free. It claims something narrower
 and checkable: every capability it advertises carries a named piece of evidence
@@ -30,27 +30,24 @@ Numbers taken from commands rather than from prose. Re-measure before amending
 them; do not copy a figure from an older document.
 
 The heading date and the version row are from 2026-11-20. The count rows have
-moved since: the test counts were last measured on 2026-12-21 at `047eeaee`,
-on the #238 branch after 1.11.1, with `cargo test --workspace`. The nextest row
-follows from it by the identities below rather than from a nextest run.
+moved since: the test counts were last measured on 2026-12-26, on
+`feat/frontend-redesign` with `work/integration-1224` merged into it, with
+`cargo test --workspace`. The nextest row follows from it by the identities
+below rather than from a nextest run.
 
-**The tree has grown since that run, and the tree of 2026-12-25 has no
-clean run.** It declares 3108 tests, of which 47 are `#[ignore]`d. The two rows
-counted from the tree say so already. The rows a build produces still hold the
-2026-12-21 reading, so `validate_test_counts.py` fails until a run replaces them.
-The validator row below is that older reading too: There are still 30, and they
-do not all pass while the counts wait for a run.
+The validator row is not from that run. `validate_cross_document_facts.py` fails
+until the container GUI suite records its count of tests, so not all 30 pass.
 
 | Measurement | Command | Reading |
 |---|---|---|
 | Workspace version measured | `grep -m1 '^version' Cargo.toml` | 1.9.1 |
-| Tests the default suite runs | `cargo nextest run --workspace` | 2849 passed, 46 skipped |
-| Tests `cargo test` runs, doctests included (nextest total plus 6 doctests) | `cargo test --workspace`, summing every `test result:` line | 2855 passed, 0 failed, 53 ignored |
+| Tests the default suite runs | `cargo nextest run --workspace` | 3066 passed, 47 skipped |
+| Tests `cargo test` runs, doctests included (nextest total plus 6 doctests) | `cargo test --workspace`, summing every `test result:` line | 3072 passed, 0 failed, 54 ignored |
 | Doctests, which nextest does not run at all | `cargo test --doc --workspace` | 6 passed, 7 ignored |
-| Test binaries reporting a result | `cargo test --workspace` piped through `grep -c "^test result:"` | 67 |
+| Test binaries reporting a result | `cargo test --workspace` piped through `grep -c "^test result:"` | 68 |
 | Documentation and naming validators | `python3 scripts/validate/validate_all.py` | All 30 validations passed |
-| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 3108 |
-| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 3108 across 408 files |
+| Test annotations in the tree | `grep -rEc '^\s*#\[(tokio::)?test\]' crates src-tauri` summed | 3113 |
+| Tests the assertion check reads | `python3 scripts/validate/validate_test_assertions.py --all` | 3113 across 409 files |
 
 Three of these rows are re-derived from the tree on every `validate_all.py` run
 by `scripts/validate/validate_test_counts.py`: the annotation count, the
@@ -63,22 +60,22 @@ The rows a build produces are not re-measured there, and are not therefore
 unchecked: they are pinned to each other by the identities this section states,
 so a figure edited alone fails even though nothing about it was measured.
 
-On 2026-12-21 the gap between 2895 annotations and 2849 executions was exactly
-46, and all 46 were `#[ignore]`d tests. The tree now holds 47, listed by
+On 2026-12-26 the gap between 3113 annotations and 3066 executions was exactly
+47, and all 47 were `#[ignore]`d tests, listed by
 `cargo nextest list --workspace --run-ignored ignored-only`. Every one of them
 is named in the rows below. Nothing in the tree is skipped for a reason this
 ledger does not record.
 
 Two further reconciliations, because three of the rows above look like they
 disagree and do not. The annotation count and the assertion check's walk total
-are the same number, 3108, and they are meant to be: The check globs every `.rs`
+are the same number, 3113, and they are meant to be: The check globs every `.rs`
 file under `crates/*/src/` and `src-tauri/src/` rather than the file names unit
 tests are conventionally split out under, so every annotated test in the tree is
 one it reads. A walk total below the annotation count would mean tests were
 going unread, which is what issue #130 was. And `cargo test --workspace` reports
 6 more passes and 7 more ignores than `cargo nextest run --workspace` does;
 those 13 are doctests, which nextest does not run and which no annotation count
-covers. For that run, 2849 + 6 = 2855 and 46 + 7 = 53.
+covers. For that run, 3066 + 6 = 3072 and 47 + 7 = 54.
 
 ---
 
@@ -284,7 +281,7 @@ tables above, and a citation that resolves is all that check can ask for.
 
 | Claim | Evidence | Command | Ceiling |
 |---|---|---|---|
-| An error the tool surfaces renders a message naming its category and its cause | `crates/hardener-common/tests/error_tests.rs` (4 tests) | `cargo nextest run -p hardener-common --test error_tests` | **All 14 `HardeningError` variants are now asserted whole**, `assert_eq!` on the complete rendering rather than `contains` on the payload, so a deleted or misspelt category prefix fails. That closed three variants that had no Display test at all (`Executor`, `NotFound`, `Serialisation`) and one, `System`, whose assertion was weak enough that the misspelling `Sytem error: ` passed it; the control run that proves the new assertion fires used exactly that misspelling. `Serialisation` and `System` are reached through their `#[from]` conversions rather than constructed, because that is the only way either is ever reached, and both `From<anyhow::Error>` paths are covered: a chain carrying a `HardeningError` keeps its own variant, and one that does not renders as `Executor`. The eleven near-identical single-variant tests this replaced are gone, which is why the row's test count fell while its coverage rose. **The exhaustiveness guarantee forces an arm, not a case.** A fifteenth variant fails to compile in `expected_rendering`, verified by adding one; nothing then forces it into `one_of_each_variant()`, and the discriminant assertion catches a variant listed twice rather than one left out. The compile error is the prompt to add the case, not the proof that it was added. Nothing here reads a message as it reaches a terminal: every assertion is on `to_string()`, so what the CLI and the desktop actually print, including any wrapping or truncation, is proven by no test in this row. The payloads are fixtures too, so that `NotFound` renders its payload is proven and that the code puts a remedy in that payload at each call site is not. |
+| An error the tool surfaces renders a message naming its category and its cause | `crates/hardener-common/tests/error_tests.rs` (4 tests) | `cargo nextest run -p hardener-common --test error_tests` | **All 15 `HardeningError` variants are now asserted whole**, `assert_eq!` on the complete rendering rather than `contains` on the payload, so a deleted or misspelt category prefix fails. That closed three variants that had no Display test at all (`Executor`, `NotFound`, `Serialisation`) and one, `System`, whose assertion was weak enough that the misspelling `Sytem error: ` passed it; the control run that proves the new assertion fires used exactly that misspelling. `Serialisation` and `System` are reached through their `#[from]` conversions rather than constructed, because that is the only way either is ever reached, and both `From<anyhow::Error>` paths are covered: a chain carrying a `HardeningError` keeps its own variant, and one that does not renders as `Executor`. The eleven near-identical single-variant tests this replaced are gone, which is why the row's test count fell while its coverage rose. **The exhaustiveness guarantee forces an arm, not a case.** A new variant fails to compile in `expected_rendering`, verified by adding one; nothing then forces it into `one_of_each_variant()`, and the discriminant assertion catches a variant listed twice rather than one left out. The compile error is the prompt to add the case, not the proof that it was added. Nothing here reads a message as it reaches a terminal: every assertion is on `to_string()`, so what the CLI and the desktop actually print, including any wrapping or truncation, is proven by no test in this row. The payloads are fixtures too, so that `NotFound` renders its payload is proven and that the code puts a remedy in that payload at each call site is not. |
 
 ---
 

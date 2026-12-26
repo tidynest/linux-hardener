@@ -265,15 +265,16 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
     // before one. The login check reads `errored` to see a plugin that broke
     // before it could say what it changed.
     assert_eq!(
-        result.results.len() + result.errored.len(),
+        result.outcomes().count(),
         ids.len(),
-        "results: {:?}, errored: {:?}",
+        "results: {:?}, errored: {:?}, refused: {:?}",
         result
             .results
             .iter()
             .map(|(m, _)| &m.plugin_id)
             .collect::<Vec<_>>(),
-        result.errored
+        result.errored,
+        result.refused
     );
     assert!(
         result.audit.is_some(),
@@ -312,6 +313,9 @@ async fn every_plugin_that_ran_leaves_an_apply_entry_whether_or_not_it_succeeded
 ///
 /// The desktop reads the JSON and drops stderr, so the refusal has to be in the
 /// document: A plugin missing from it showed as a clean apply.
+///
+/// Nothing changed, so the ssh plugin among them calls for no login check. That
+/// check warned that the apply had changed SSH, under a refusal saying it had not.
 #[tokio::test]
 async fn an_apply_without_a_checkpoint_manager_is_refused_and_a_dry_run_is_not() {
     let ids = vec![
@@ -335,10 +339,12 @@ async fn an_apply_without_a_checkpoint_manager_is_refused_and_a_dry_run_is_not()
         assert!(host.log().files_written.is_empty(), "dry run: {dry_run}");
         assert!(result.results.is_empty(), "dry run: {dry_run}");
         if dry_run {
-            assert!(result.errored.is_empty(), "{:?}", result.errored);
+            assert!(result.refused.is_empty(), "{:?}", result.refused);
             assert_eq!(result.validation_reports.len(), ids.len());
         } else {
             assert!(result.had_failure);
+            assert_eq!(result.refused.len(), ids.len(), "{:?}", result.errored);
+            assert!(!needs_after_check(&result));
             let json = serde_json::to_string(&result.outcomes().collect::<Vec<_>>())
                 .expect("serialise as `apply_results` does");
             let shown: Vec<(PluginMetadata, ApplyResult)> =
@@ -476,6 +482,7 @@ pub(crate) fn host_result(
         had_failure: !errored.is_empty(),
         skipped: vec![],
         errored,
+        refused: vec![],
         audit: None,
     }
 }

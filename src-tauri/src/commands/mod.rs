@@ -34,47 +34,59 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::process::Command;
 use tracing::error;
 
+/// The program's own directories, and the label the GUI shows for each.
+const LABELLED_DIRS: [(&str, &str); 3] = [
+    ("/etc/linux-hardener", "[config]"),
+    ("/var/lib/linux-hardener", "[data]"),
+    ("/var/log/linux-hardener", "[log]"),
+];
+
 /// Strips internal filesystem paths from error messages before sending to the GUI.
 ///
-/// Replaces absolute paths with generic descriptions to avoid leaking
-/// system architecture details to the frontend (CWE-209).
+/// A path in one of [`LABELLED_DIRS`] keeps what is below that directory. Any
+/// other absolute path is cut to its last part, to avoid leaking system
+/// architecture details to the frontend (CWE-209).
 fn sanitise_error(msg: &str) -> String {
-    // Replace common internal paths with safe descriptions
-    let sanitised = msg
-        .replace("/etc/linux-hardener/", "[config]/")
-        .replace("/var/lib/linux-hardener/", "[data]/")
-        .replace("/var/log/linux-hardener/", "[log]/");
+    let mut result = String::with_capacity(msg.len());
+    let mut rest = msg;
+    while let Some(start) = rest.find('/') {
+        result.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let path = leading_path(rest);
+        result.push_str(&path_for_display(path));
+        rest = &rest[path.len()..];
+    }
+    result.push_str(rest);
+    result
+}
 
-    // Strip remaining absolute paths (keep the basename for context)
-    let mut result = String::with_capacity(sanitised.len());
-    let mut i = 0;
-    let chars: Vec<char> = sanitised.chars().collect();
-    while i < chars.len() {
-        if chars[i] == '/' && i + 1 < chars.len() && chars[i + 1].is_alphanumeric() {
-            // Scan ahead to end of path
-            let start = i;
-            let mut last_slash = i;
-            let mut j = i + 1;
-            while j < chars.len() && (chars[j].is_alphanumeric() || "/-_.".contains(chars[j])) {
-                if chars[j] == '/' {
-                    last_slash = j;
-                }
-                j += 1;
-            }
-            // Only replace multi-segment absolute paths (at least 2 slashes)
-            if last_slash > start {
-                let basename = &sanitised[last_slash + 1..j];
-                result.push_str(basename);
-            } else {
-                result.push_str(&sanitised[start..j]);
-            }
-            i = j;
-        } else {
-            result.push(chars[i]);
-            i += 1;
+/// The absolute path that `text`, which begins with a slash, starts with.
+///
+/// Only the slash itself when no letter or digit follows it. A full stop at the
+/// end belongs to the sentence, not to the path.
+fn leading_path(text: &str) -> &str {
+    if !text[1..].starts_with(char::is_alphanumeric) {
+        return &text[..1];
+    }
+    let end = text
+        .find(|c: char| !c.is_alphanumeric() && !"/-_.".contains(c))
+        .unwrap_or(text.len());
+    text[..end].trim_end_matches('.')
+}
+
+/// What the GUI shows for one absolute path.
+fn path_for_display(path: &str) -> String {
+    for (dir, label) in LABELLED_DIRS {
+        if let Some(below) = path.strip_prefix(dir)
+            && (below.is_empty() || below.starts_with('/'))
+        {
+            return format!("{label}{}", below.trim_start_matches('/'));
         }
     }
-    result
+    match path.rfind('/') {
+        Some(last) if last > 0 => path[last + 1..].to_string(),
+        _ => path.to_string(),
+    }
 }
 
 /// Wraps an error into a sanitised string safe for the GUI frontend.
@@ -709,3 +721,8 @@ mod export_destination_tests;
 /// commands return.
 #[cfg(test)]
 mod format_timestamp_tests;
+
+/// Tests for `sanitise_error`, which cuts filesystem paths out of an error
+/// before the GUI shows it.
+#[cfg(test)]
+mod sanitise_error_tests;
