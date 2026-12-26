@@ -1415,11 +1415,13 @@ async fn kernel_apply_reports_why_the_sysctl_directory_could_not_be_created() {
 /// failure.
 #[tokio::test]
 async fn kernel_apply_keeps_a_missing_sysctl_directory_out_of_the_checkpoint() {
-    let executor = Arc::new(fully_secure_kernel_executor().with_command(
-        "mkdir",
-        &["-p", SYSCTL_DIR],
-        command_output("", 0),
-    ));
+    // Unregistered rather than overridden with `with_path_exists`: The
+    // checkpoint reads the metadata, which that override leaves in place.
+    let executor = Arc::new(
+        fully_secure_kernel_executor()
+            .without_file(SYSCTL_DIR)
+            .with_command("mkdir", &["-p", SYSCTL_DIR], command_output("", 0)),
+    );
     let mut ctx = apply_context(executor.clone()).await;
 
     let result = KernelHardeningPlugin::new()
